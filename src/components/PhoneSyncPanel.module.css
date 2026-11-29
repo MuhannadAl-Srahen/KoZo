@@ -1,0 +1,67 @@
+/* Settings > Phone (PhoneSyncPanel.jsx). Sections look like every other Settings tab's. */
+.tab { composes: tabContent from '../pages/Settings.module.css'; }
+.section { composes: section from '../pages/Settings.module.css'; }
+.head { composes: sectionHeader from '../pages/Settings.module.css'; }
+.desc { composes: sectionDesc from '../pages/Settings.module.css'; }
+.quiet { font-size: var(--fs-xs); color: var(--text-muted); line-height: var(--lh-base); max-width: 72ch; }
+.muted { color: var(--text-muted); font-size: var(--fs-xs); }
+.warn { font-size: var(--fs-xs); color: var(--warning); }
+
+.btn { composes: btn btnSecondary btnSm from '../styles/controls.module.css'; }
+.btnGhost { composes: btn btnGhost btnSm from '../styles/controls.module.css'; }
+.btnDanger { composes: btn btnDanger btnSm from '../styles/controls.module.css'; }
+
+.pill {
+  margin-left: var(--sp-4); padding: 1px 8px; border-radius: var(--r-pill);
+  font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.04em;
+  background: var(--surface-3); color: var(--text-muted);
+}
+.pillOn { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
+.pillWarn { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+
+/* Signed out: Steam's own button. */
+.signIn { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-8); }
+.steamBtn {
+  display: inline-flex; align-items: center; gap: var(--sp-8);
+  padding: 8px var(--sp-16); border-radius: var(--r-pill);
+  background: #171d25; color: #fff; border: 1px solid #2a475e;
+  font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer;
+}
+.steamBtn:hover { background: #1b2838; border-color: #66c0f4; }
+
+/* Signed in: one line, synced when, and Sync now. */
+.statusRow {
+  display: flex; align-items: center; gap: var(--sp-10); flex-wrap: wrap;
+  padding: var(--sp-10) var(--sp-12); border-radius: var(--r-card);
+  background: var(--surface-2); border: 1px solid var(--border); max-width: 760px;
+}
+.statusText { flex: 1; min-width: 200px; font-size: var(--fs-sm); color: var(--text-secondary); }
+.statusText b { color: var(--text-primary); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 8px color-mix(in srgb, var(--success) 60%, transparent); flex-shrink: 0; }
+.dotWarn { background: var(--warning); box-shadow: none; }
+
+/* Open it on your phone: the QR code beside the steps. */
+.setup { display: flex; gap: var(--sp-16); align-items: flex-start; flex-wrap: wrap; }
+.qr { width: 148px; height: 148px; flex-shrink: 0; border-radius: var(--r-md); }
+.steps {
+  flex: 1; min-width: 220px; max-width: 560px; margin: 0; padding-left: 20px;
+  display: flex; flex-direction: column; gap: var(--sp-10);
+  font-size: var(--fs-sm); color: var(--text-secondary); line-height: var(--lh-base);
+}
+.steps li > span { display: block; }
+.steps b { color: var(--text-primary); }
+.steps li .btn { margin-top: 6px; }
+
+.devices { display: flex; flex-direction: column; gap: 4px; max-width: 760px; }
+.device {
+  display: flex; align-items: center; gap: var(--sp-10);
+  padding: 6px 10px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--border-subtle, var(--border));
+  color: var(--text-secondary); font-size: var(--fs-sm); min-height: 40px;
+}
+.deviceName { flex: 1; min-width: 0; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deviceName em { font-style: normal; color: var(--text-muted); }
+
+/* Your data online: each choice with what it does under it. */
+.choices { display: flex; flex-direction: column; gap: var(--sp-12); }
+.choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-6); }
+.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); }

@@ -204,10 +204,24 @@ export default function BackupsTab({ onManageSaves }) {
               {storage ? <span title={storage.base || ''}>{`${fmtSize(storage.bytes)} used${storage.free != null ? `, ${fmtSize(storage.free)} free` : ''}`}</span>
                 : <Skeleton w={150} h={11} style={{ marginTop: 3 }} />}
             </div>
-            <button type="button" className={b.btn} onClick={() => storage?.base && api()?.shell?.openPath?.(storage.base)} disabled={!storage}>
+            <button type="button" className={b.btn} onClick={() => storage?.base && api()?.shell?.openPath?.(storage.base)} disabled={!storage} title={storage?.base || ''}>
               <IconExternalLink size={14} /> Open
             </button>
           </div>
+          {/* Backups an older KoZo kept elsewhere (its "sync folder"): say where, and offer to
+              bring them into the backup folder. A copy between drives can pause KoZo a moment. */}
+          {storage?.apart && (
+            <div className={b.note} data-backups-apart="">
+              <IconAlertTriangle size={13} />
+              <span>
+                Your backups are in <b>{storage.base}</b>, not in {storage.home}.{' '}
+                <button type="button" className={b.linkBtn} disabled={!!busy}
+                  onClick={() => run('moveHome', () => api().saves.moveHome(), (d) => d ? `Backups moved to ${d}.` : null)}>
+                  {busy === 'moveHome' ? 'Moving… KoZo may pause while it copies' : `Move them to ${storage.home}`}
+                </button>
+              </span>
+            </div>
+          )}
 
           {!(placesKnown.copy && placesKnown.drive) && !copy?.configured && !drive?.connected && (
             <div className={b.place}>

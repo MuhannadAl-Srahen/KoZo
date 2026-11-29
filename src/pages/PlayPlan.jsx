@@ -92,18 +92,31 @@ function dragProps(item) {
   }
 }
 
+// A dropped game is a decision, not a miss (the maker: "should I finish the game to consider
+// it finished? what if I don't like it?"). It leaves the count, so a month with one can still
+// reach 100%, and the line says how many were dropped: "6 of 7 done · 2 dropped".
+function planCount({ total = 0, done = 0, dropped = 0 }) {
+  const counted = total - dropped
+  return {
+    pct: counted > 0 ? Math.round((done / counted) * 100) : 0,
+    text: counted > 0 ? `${done} of ${counted} done${dropped ? ` · ${dropped} dropped` : ''}` : `${dropped} dropped`,
+  }
+}
+
 // A month's rows in play order, and its numbers.
 function monthModel(rows) {
   const lanes = Object.fromEntries(LANES.map(l => [l.key, (rows || []).filter(i => laneOf(i.status) === l.key)]))
   const order = [...lanes.playing, ...lanes.next, ...lanes.done]
   const total = order.length
   const done = order.filter(i => i.status === 'finished').length
+  const count = planCount({ total, done, dropped: order.filter(i => i.status === 'dropped').length })
   return {
     lanes,
     order,
     total,
     done,
-    pct: total ? Math.round((done / total) * 100) : 0,
+    pct: count.pct,
+    countText: count.text,
     playedSec: order.reduce((a, i) => a + (i.month_seconds || 0), 0),
     maxSec: Math.max(0, ...lanes.playing.map(i => i.month_seconds || 0)),
     num: (item) => lanes.next.indexOf(item) + 1,
@@ -254,7 +267,7 @@ function MonthNav({ m, thisMonth, onChange, summary }) {
       <button className={s.navBtn} onClick={() => onChange(shiftMonth(m, 1))} aria-label="Next month"><IconChevronRight size={17} /></button>
       {m === thisMonth ? <span className={s.nowTag}>This month</span>
         : <button className={s.todayBtn} onClick={() => onChange(thisMonth)}>This month</button>}
-      {sm?.total > 0 && <span className={s.navStat}>{sm.done} of {sm.total} done</span>}
+      {sm?.total > 0 && <span className={s.navStat}>{planCount(sm).text}</span>}
     </div>
   )
 }
@@ -469,7 +482,7 @@ function MonthTitle({ m, model, isNow, onAdd, small, loading }) {
         <span className={s.mstats}>
           {loading ? <Skeleton w={120} h={11} />
             : model.total
-            ? <>{model.done} of {model.total} done{model.playedSec > 0 && <> · <IconClock size={12} /> {formatPlaytime(model.playedSec)}</>}</>
+            ? <>{model.countText}{model.playedSec > 0 && <> · <IconClock size={12} /> {formatPlaytime(model.playedSec)}</>}</>
             : 'Nothing planned'}
         </span>
       </div>
@@ -604,7 +617,7 @@ export default function PlayPlan() {
 
   async function loadSummary() {
     const r = await window.kozo?.api?.gameList?.planSummary?.()
-    if (r?.ok) setSummary(Object.fromEntries((r.data || []).map(m => [m.month, { total: m.total, done: m.done }])))
+    if (r?.ok) setSummary(Object.fromEntries((r.data || []).map(m => [m.month, { total: m.total, done: m.done, dropped: m.dropped || 0 }])))
     setSummaryLoaded(true)
   }
   async function loadBoard(m) {
@@ -1000,7 +1013,7 @@ export default function PlayPlan() {
                 <div className={s.pastList}>
                   {earlier.map(m => {
                     const sm = summary[m]
-                    const p = sm.total ? Math.round((sm.done / sm.total) * 100) : 0
+                    const { pct: p, text } = planCount(sm)
                     return (
                       <button key={m} className={s.pastRow} onClick={() => {
                         if (view === 'roadmap') setRmStart(m)
@@ -1008,7 +1021,7 @@ export default function PlayPlan() {
                       }}>
                         <span className={`${s.pastName} ${s.cap}`}>{formatMonthKey(m, 'long')}</span>
                         <span className={s.pastBar}><span style={{ width: `${p}%` }} /></span>
-                        <span className={s.pastText}>{sm.done} of {sm.total} done</span>
+                        <span className={s.pastText}>{text}</span>
                       </button>
                     )
                   })}

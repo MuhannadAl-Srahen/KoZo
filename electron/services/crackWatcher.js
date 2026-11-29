@@ -443,16 +443,64 @@ function buildCandidates(game) {
 // The install root + one level of subdirs — repacks often keep the emu config
 // beside the exe in Bin/ (or Retail/, Game/, …) rather than at the root.
 function configRoots(installPath) {
-  const roots = [installPath]
-  try {
-    for (const ent of fs.readdirSync(installPath, { withFileTypes: true })) {
-      if (ent.isDirectory() && !SKIP_DIRS.has(ent.name.toLowerCase())) {
-        roots.push(path.join(installPath, ent.name))
+  if (!installPath) return []
+  const roots = []
+  const add = (d) => { if (d && !roots.some(r => r.toLowerCase() === d.toLowerCase())) roots.push(d) }
+  const withChildren = (dir) => {
+    add(dir)
+    try {
+      let n = 0
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (ent.isDirectory() && !SKIP_DIRS.has(ent.name.toLowerCase())) { add(path.join(dir, ent.name)); if (++n > 25) break }
       }
-      if (roots.length > 25) break
+    } catch {}
+  }
+  withChildren(installPath)
+  // An Unreal game is stored by its exe's folder (Khazan: BBQ\Binaries\Win64), but a repack
+  // can keep the emulator where Unreal loads Steam from: Engine\Binaries\ThirdParty\Steamworks
+  // \<version>\Win64 under the game's top folder (with steam_settings beside it). KoZo said
+  // "No Steam emulator found" for Khazan while GSE was running there.
+  const top = gameTopDir(installPath)
+  if (top.toLowerCase() !== installPath.toLowerCase()) withChildren(top)
+  for (const d of steamworksDirs(top)) add(d)
+  // Unity loads Steam from <Game>_Data\Plugins\x86_64 (or x86), so an emulator replacing it,
+  // and its steam_settings or steam_emu.ini, sits there.
+  for (const dir of [installPath, top]) {
+    for (const name of subdirs(dir)) {
+      if (!/_Data$/i.test(name)) continue
+      for (const sub of ['Plugins', path.join('Plugins', 'x86_64'), path.join('Plugins', 'x86')]) {
+        const d = path.join(dir, name, sub)
+        if (exists(d)) add(d)
+      }
     }
-  } catch {}
+  }
   return roots
+}
+
+// The game's own top folder: past Unreal's <Project>\Binaries\<platform> to the folder holding
+// the project (and Engine, when it sits beside the project). Never past a drive's root.
+function gameTopDir(installPath) {
+  let dir = path.resolve(String(installPath || ''))
+  const parent = (d) => { const p = path.dirname(d); return p === d ? d : p }
+  if (/^(win64|win32|wingdk|winx64)$/i.test(path.basename(dir)) && /^binaries$/i.test(path.basename(parent(dir)))) {
+    const project = parent(parent(dir))
+    const up = parent(project)
+    dir = up !== project && exists(path.join(up, 'Engine')) ? up : project
+  }
+  return dir
+}
+
+// Unreal's Steamworks folders (Engine\Binaries\ThirdParty\Steamworks\Steamv157\Win64 ...).
+function steamworksDirs(top) {
+  const base = path.join(top, 'Engine', 'Binaries', 'ThirdParty', 'Steamworks')
+  const out = []
+  for (const v of subdirs(base)) {
+    for (const plat of ['Win64', 'Win32']) {
+      const d = path.join(base, v, plat)
+      if (exists(d)) out.push(d)
+    }
+  }
+  return out
 }
 
 // The folders that hold a tenoke.ini: the install folder or one level down.

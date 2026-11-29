@@ -15,6 +15,9 @@
 //   The repo is public, so they aren't written here: release builds get them
 //   from GitHub secrets, through the gitignored defaults.local.js below (see
 //   docs/google-drive.md).
+// - CLOUD_URL: KoZo's phone service (cloud/, Cloudflare Pages), where KoZo on the PC and
+//   the phone sign in through Steam and meet (services/cloudSync.js). Setting `cloud_url`
+//   or KOZO_CLOUD_URL (tests, wrangler pages dev) wins.
 // The Steam Web API key has no default: Steam limits each key to 100,000 calls
 // a day and its terms don't allow sharing one, and public profiles don't need it.
 
@@ -26,5 +29,6 @@ module.exports = {
   STEAMGRIDDB_KEY: '',
   GOOGLE_CLIENT_ID: '',
   GOOGLE_CLIENT_SECRET: '',
+  CLOUD_URL: 'https://kozo-7wc.pages.dev',
   ...local,
 }

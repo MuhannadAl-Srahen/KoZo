@@ -1,0 +1,15 @@
+{
+  "name": "KoZo",
+  "short_name": "KoZo",
+  "description": "Your Game List, Discounts, Upcoming and Library from KoZo, anywhere.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#10101a",
+  "theme_color": "#10101a",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

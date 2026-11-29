@@ -17,18 +17,8 @@ let _active = null   // { server, finish } of the in-flight sign-in, so a second
 
 function settingsQ() { return require('../db/queries/settings') }
 
-const NONCE_MAX_AGE_MS = 5 * 60 * 1000
-
-// Steam's nonce is "<ISO8601 timestamp><random>"; reject stale ones. The age is
-// measured on Steam's own clock (the Date header of its check_authentication
-// reply), not this PC's: with the PC clock a few hours off, every genuine
-// sign-in used to fail here, which only looked like "needs the Steam app".
-function nonceIsFresh(nonce, steamDateHeader, localNow = Date.now()) {
-  const nonceTs = Date.parse(String(nonce || '').slice(0, 20))
-  if (!Number.isFinite(nonceTs)) return false
-  const steamNow = Date.parse(steamDateHeader)
-  return Math.abs((Number.isFinite(steamNow) ? steamNow : localNow) - nonceTs) < NONCE_MAX_AGE_MS
-}
+// The checks on Steam's answer live in lib/openidCheck.js, shared with KoZo's phone service.
+const { nonceIsFresh, claimedSteamId, loginUrl, checkAuthBody, signatureValid, verifyAssertion } = require('../lib/openidCheck')
 
 async function fetchPersona(steamId) {
   try {
@@ -74,37 +64,19 @@ function signIn() {
         const url = new URL(req.url, 'http://127.0.0.1')
         if (url.pathname !== '/callback') { res.writeHead(404); res.end(); return }
         const params = url.searchParams
-        steamId = (params.get('openid.claimed_id') || '').match(/\/openid\/id\/(7656\d{13})/)?.[1] || null
+        steamId = claimedSteamId(params)
 
-        // Verify the assertion with Steam — never trust the redirect alone.
+        // Verify the assertion with Steam: never trust the redirect alone.
         if (steamId && params.get('openid.mode') === 'id_res') {
-          const body = new URLSearchParams()
-          for (const [k, v] of params) body.set(k, v)
-          body.set('openid.mode', 'check_authentication')
           const axios = require('axios')
-          const check = await axios.post('https://steamcommunity.com/openid/login', body.toString(), {
+          const check = await axios.post('https://steamcommunity.com/openid/login', checkAuthBody(params), {
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             timeout: 15000,
           })
-          const signatureOk = /is_valid\s*:\s*true/i.test(String(check.data))
-
-          // A valid signature only proves Steam signed SOMETHING — not that it
-          // signed this login, for this app, or the fields we actually read.
-          // Without these checks a signed assertion captured from anywhere
-          // could be replayed at this callback to set steam_user_id.
-          const signed = new Set((params.get('openid.signed') || '').split(','))
-          const signsWhatWeRead = ['claimed_id', 'identity', 'return_to', 'op_endpoint', 'response_nonce']
-            .every(f => signed.has(f))
-          const returnToOk  = params.get('openid.return_to') === attempt.returnTo
-          const endpointOk  = params.get('openid.op_endpoint') === 'https://steamcommunity.com/openid/login'
-          const nonceOk = nonceIsFresh(params.get('openid.response_nonce'), check.headers?.date)
-
-          valid = signatureOk && signsWhatWeRead && returnToOk && endpointOk && nonceOk
-          if (signatureOk && !valid) {
-            logger.warn('steamOpenId: assertion signed but rejected', {
-              signsWhatWeRead, returnToOk, endpointOk, nonceOk,
-            })
-          }
+          const signatureOk = signatureValid(check.data)
+          const v = verifyAssertion(params, { signatureOk, returnTo: attempt.returnTo, steamDate: check.headers?.date })
+          valid = v.ok
+          if (signatureOk && !valid) logger.warn('steamOpenId: assertion signed but rejected', v.checks)
         }
       } catch (e) {
         logger.warn('steamOpenId: callback failed', { message: e.message })
@@ -144,15 +116,7 @@ function signIn() {
       // Remembered so the callback can require the assertion to have been
       // issued for THIS attempt's return_to, not merely signed by Steam.
       attempt.returnTo = returnTo
-      const q = new URLSearchParams({
-        'openid.ns': 'http://specs.openid.net/auth/2.0',
-        'openid.mode': 'checkid_setup',
-        'openid.return_to': returnTo,
-        'openid.realm': `http://127.0.0.1:${port}`,
-        'openid.identity': 'http://specs.openid.net/auth/2.0/identifier_select',
-        'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select',
-      })
-      require('electron').shell.openExternal(`https://steamcommunity.com/openid/login?${q.toString()}`)
+      require('electron').shell.openExternal(loginUrl(returnTo, `http://127.0.0.1:${port}`))
     })
 
     // Give up after 5 minutes if the user abandons the browser tab.

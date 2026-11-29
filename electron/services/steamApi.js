@@ -165,7 +165,7 @@ async function searchGames(query) {
 async function findAppByName(name) {
   const results = await searchGames(name)
   if (!results.length) return null
-  const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const norm = s => (s || '').replace(/[™®©]/g, '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]/g, '')   // Ragnarök = Ragnarok
   const q = norm(name)
   if (q.length < 2) return null
   let best = null, bestScore = 0

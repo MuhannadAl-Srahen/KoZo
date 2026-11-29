@@ -2321,7 +2321,193 @@ function roundFiveTests() {
     gv.versionState({ version: '1.0130.1', date: 1 }, { build: 5, at: 9e12 }, null) === 'maybe')
 }
 
+// KoZo on your phone (services/cloudSync.js) and the Steam sign-in checks it shares with
+// the phone service (electron/lib/openidCheck.js).
+function phoneTests() {
+  const cs = require('../electron/services/cloudSync')
+  const oc = require('../electron/lib/openidCheck')
+  const games = [
+    { id: 1, name: 'Hades', steam_app_id: 1145360, install_path: 'C:/Games/Hades', exe_name: 'Hades.exe', launch_file: 'C:/x.bat', save_paths: '["C:/saves"]', banner_local_path: 'C:/k/1.jpg', total_playtime_seconds: 7200, completion_status: 'finished', _unlocked: 3, _total: 49, genres: '["Action"]' },
+    { id: 2, name: 'Secret', is_hidden: 1, total_playtime_seconds: 10 },
+    { id: 3, name: 'Gone', is_archived: 1, total_playtime_seconds: 10 },
+  ]
+  const lib = cs.buildLibrary(games, { sessionsBy: new Map([[1, 4]]), coverOf: () => 'img:' + 'a'.repeat(40) })
+  const text = JSON.stringify(lib)
+  check('phone: the library leaves out Hidden and removed games', lib.games.length === 1 && lib.games[0].name === 'Hades')
+  check('phone: no folders, files, saves or launchers go up', !/Games|Hades\.exe|\.bat|saves|install_path|exe_name|save_paths|launch_file/.test(text), text)
+  check('phone: hours, sessions, achievements and cover come along', lib.games[0].seconds === 7200 && lib.games[0].sessions === 4 && lib.games[0].ach.join('/') === '3/49' && lib.games[0].cover.startsWith('img:') && lib.games[0].genres[0] === 'Action')
+  const list = cs.buildList([{ id: 9, name: 'Silksong', steam_app_id: 1030300, status: 'upcoming', banner_url: 'https://cdn.example/x.jpg', release_watch: 1, price_target_cents: 999, price_target_cc: 'JO', price_target_hit: 0, game_banner_local_path: 'C:/k/9.jpg' },
+    { id: 10, name: 'Local', banner_url: 'javascript:alert(1)', game_banner_local_path: 'C:/k/10.jpg' }], { coverOf: r => r.id === 10 ? 'img:' + 'b'.repeat(40) : null })
+  check('phone: a list row keeps its art, tracking and alert', list.rows[0].art === 'https://cdn.example/x.jpg' && list.rows[0].track === true && list.rows[0].alert.cents === 999 && list.rows[0].alert.cc === 'JO')
+  check('phone: a bad art address is never sent; the local cover is used', list.rows[1].art === 'img:' + 'b'.repeat(40) && !JSON.stringify(list).includes('C:/'))
+  // The shape steamCalendar.get really returns: pictures under `art` (the phone showed none).
+  const up = cs.buildUpcoming([], { from: 0, to: 1, items: Array.from({ length: 12 }, (_, i) => ({ appid: i + 1, name: 'G' + i, day: Date.UTC(2026, 11, 3), art: { capsule: 'https://x/' + i, portrait: 'https://p/' + i }, tagIds: [1, 2], onWishlist: i === 0 })) })
+  check('phone: the calendar keeps 8 games a day', up.calendar.items.length === 8 && up.calendar.items[0].tagIds === undefined)
+  check('phone: calendar games keep their pictures', up.calendar.items[0].capsule === 'https://x/0' && up.calendar.items[0].portrait === 'https://p/0' && up.calendar.items[0].onWishlist === true)
+  check('phone: Discounts with no answer yet are empty, not missing', cs.buildDeals(null).deals.length === 0)
+  const call = (type, payload, rowId = 9) => cs.opToCall({ type, payload }, rowId)
+  const upd = call('list.update', { id: 9, fields: { status: 'finished', rating: 8 } })
+  check('phone: a status change runs the Game List handler, quietly', upd.channel === 'gameList:update' && upd.args[0] === 9 && upd.args[1].status === 'finished' && upd.args[1].rating === 8 && upd.args[2].quiet === true)
+  check('phone: a bad status or rating is refused', call('list.update', { fields: { status: 'deleted' } }).invalid && call('list.update', { fields: { rating: 11 } }).invalid && call('list.update', { fields: {} }).invalid)
+  check('phone: plan, untrack, remove, alerts map to their handlers', call('list.plan', { month: '2026-12' }).channel === 'gameList:planMonth' && call('list.plan', { month: 'soon' }).invalid &&
+    call('list.untrack', {}).channel === 'gameList:untrack' && call('list.remove', {}).channel === 'gameList:delete' &&
+    call('alert.set', { appid: 5, cents: 499 }).args.join() === '5,499,[object Object]' && call('alert.remove', { appid: 5 }).args[1] === null)
+  check('phone: nothing can start a game', call('games.launch', { id: 1 }).invalid && call('list.launch', {}).invalid)
+  // Steam sign-in checks, shared with the phone service.
+  const rt = 'http://127.0.0.1:5000/callback'
+  const fresh = new Date().toISOString().replace(/\.\d+Z$/, 'Z') + 'xyz'
+  const params = new URLSearchParams({ 'openid.mode': 'id_res', 'openid.op_endpoint': oc.STEAM_OP, 'openid.claimed_id': 'https://steamcommunity.com/openid/id/76561198000000001',
+    'openid.identity': 'https://steamcommunity.com/openid/id/76561198000000001', 'openid.return_to': rt, 'openid.response_nonce': fresh, 'openid.signed': 'op_endpoint,claimed_id,identity,return_to,response_nonce' })
+  const good = oc.verifyAssertion(params, { signatureOk: true, returnTo: rt, steamDate: new Date().toUTCString() })
+  check('sign-in: a fresh, signed answer for this return address passes', good.ok && good.steamId === '76561198000000001')
+  check('sign-in: unsigned, another return address, or old is refused', !oc.verifyAssertion(params, { signatureOk: false, returnTo: rt }).ok &&
+    !oc.verifyAssertion(params, { signatureOk: true, returnTo: 'http://127.0.0.1:6000/callback' }).ok &&
+    !oc.verifyAssertion(params, { signatureOk: true, returnTo: rt, now: Date.now() + 3600e3, steamDate: new Date(Date.now() + 3600e3).toUTCString() }).ok)
+  const fewer = new URLSearchParams(params); fewer.set('openid.signed', 'claimed_id,identity')
+  check('sign-in: an answer that does not sign what is read is refused', !oc.verifyAssertion(fewer, { signatureOk: true, returnTo: rt }).ok)
+  check('sign-in: the old nonce check gives the same answers', require('../electron/services/steamOpenId').nonceIsFresh(fresh, new Date().toUTCString()) && !oc.nonceIsFresh('2001-01-01T00:00:00Zx', new Date().toUTCString()))
+}
+
+// KoZo on your phone: changes shown at once, waiting for the PC (src/phone/pending.js).
+async function phonePendingTests() {
+  const { pathToFileURL } = require('url')
+  const pend = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'phone', 'pending.js')).href)
+  const rows = [{ id: 1, name: 'Celeste', steam_app_id: 504230, status: 'want_to_play', track: false }, { id: 2, name: 'Silksong', steam_app_id: 1030300, status: 'upcoming', track: true }]
+  const ops = [
+    { id: 'a1', type: 'list.add', payload: { name: 'Hades II', steam_app_id: 1145350, status: 'want_to_play' } },
+    { id: 'a2', type: 'list.update', payload: { id: 1, fields: { status: 'finished', rating: 9 } } },
+    { id: 'a3', type: 'list.untrack', payload: { id: 2 } },
+    { id: 'a4', type: 'list.update', payload: { id: 'op:a1', fields: { status: 'playing' } } },
+  ]
+  const out = pend.pendingRows(rows, ops)
+  check('phone app: an added game shows at once, marked waiting', out[0].name === 'Hades II' && out[0].waiting && out[0].id === 'op:a1')
+  check('phone app: a change to a game added on the phone applies to it', out[0].status === 'playing')
+  check('phone app: a status and rating change shows at once', out.find(r => r.id === 1).status === 'finished' && out.find(r => r.id === 1).rating === 9)
+  check('phone app: untracking an Upcoming-only game takes it off', !out.some(r => r.id === 2))
+  check('phone app: the PC copy is not changed', rows[0].status === 'want_to_play' && rows.length === 2)
+  check('phone app: a game already on the list is not added twice', pend.pendingRows(rows, [{ id: 'b', type: 'list.add', payload: { name: 'Celeste', steam_app_id: 504230 } }]).length === 2)
+  const t = 1000000
+  const settled = pend.settleOps([
+    { id: 'x', applied_at: t, result: { status: 'done' } },
+    { id: 'y', applied_at: t, result: { status: 'gone' } },
+    { id: 'z' },
+  ], t - 1, t + 1000)
+  check('phone app: an applied change waits for the new Game List', !settled.find(o => o.id === 'x').done && settled.find(o => o.id === 'y').done && !settled.find(o => o.id === 'z').done)
+  check('phone app: it is done once the PC sent a newer list', pend.settleOps([{ id: 'x', applied_at: t, result: { status: 'done' } }], t + 5, t + 10)[0].done)
+  check('phone app: a skipped change says why', /removed on your PC/.test(pend.failedNote({ result: { status: 'gone' } })) && pend.failedNote({ result: { status: 'done' } }) === null)
+}
+
+// The sidebar's groups (src/lib/navGroups.js): the maker asked to add more and change them.
+async function navGroupTests() {
+  const { pathToFileURL } = require('url')
+  const g = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'lib', 'navGroups.js')).href)
+  const paths = ['/', '/game-list', '/plan', '/finished', '/upcoming', '/like', '/deals', '/activity']
+  const nav0 = paths.map(p => ({ path: p, hidden: false, group: g.NAV_GROUPS[p] }))
+  const groups0 = g.cleanGroups(undefined)
+  const order = (nav) => nav.map(n => `${n.group}:${n.path}`).join(' ')
+  check('sidebar groups: none saved gives Play and Discover', groups0.length === 2 && groups0[0].name === 'Play' && groups0[1].id === 'Discover')
+  check('sidebar groups: a saved order from before groups keeps each tab in its group',
+    order(g.groupNav(nav0.map(n => ({ path: n.path, hidden: false })), groups0)) === order(nav0))
+  const bad = g.cleanGroups([{ id: 'Play', name: '  Mine  ' }, { id: 'Play', name: 'Twice' }, { id: '', name: 'No id' }, { id: 'x', name: '   ' }, { id: 'long', name: 'A'.repeat(60) }])
+  check('sidebar groups: names trimmed, doubles and blanks dropped, long names cut',
+    bad.length === 2 && bad[0].name === 'Mine' && bad[1].name.length === g.GROUP_NAME_MAX, JSON.stringify(bad))
+  const { groups: g1, id } = g.addGroup(groups0, '', 'gNew')
+  check('sidebar groups: a new group comes last, called New group', id === 'gNew' && g1.length === 3 && g1[2].name === 'New group')
+  check('sidebar groups: a second new group gets its own name', g.addGroup(g1, '', 'gNew2').groups[3].name === 'New group 2')
+  const n1 = g.moveTabTo(nav0, g1, '/finished', 'gNew', 0)
+  check('sidebar groups: a tab dragged into the new group lands there', n1.find(n => n.path === '/finished').group === 'gNew' && n1[n1.length - 1].path === '/finished')
+  const n2 = g.moveTabTo(n1, g1, '/deals', 'gNew', 0)
+  check('sidebar groups: dropped at the top of a group, it goes first', n2.filter(n => n.group === 'gNew').map(n => n.path).join() === '/deals,/finished')
+  const rows = g.sidebarRows(n2, g.renameGroup(g1, 'gNew', 'Money'), paths.map(p => ({ path: p, label: p })))
+  check('sidebar groups: the sidebar shows one title per group, renamed', rows.filter(r => r.head != null).map(r => r.head).join() === 'Play,Discover,Money', JSON.stringify(rows.map(r => r.head)))
+  check('sidebar groups: an empty name keeps the old one', g.renameGroup(g1, 'gNew', '   ')[2].name === 'New group')
+  const hiddenAll = n2.map(n => (n.group === 'gNew' ? { ...n, hidden: true } : n))
+  check('sidebar groups: a group with every tab hidden has no title', !g.sidebarRows(hiddenAll, g1, paths.map(p => ({ path: p, label: p }))).some(r => r.head === 'New group'))
+  const moved = g.moveGroup(g1, 'gNew', -1)
+  check('sidebar groups: a group moves up', moved.map(x => x.id).join() === 'Play,gNew,Discover')
+  check('sidebar groups: the sidebar follows the group order', g.groupNav(n2, moved).map(n => n.group).join().startsWith('Play,Play,Play,gNew,gNew,Discover'))
+  const rm = g.removeGroup(n2, g1, 'gNew')
+  check('sidebar groups: removing a group keeps its tabs, in the group above, after its own',
+    rm.groups.length === 2 && rm.nav.length === 8 && rm.nav.filter(n => n.group === 'Discover').map(n => n.path).join() === '/upcoming,/like,/activity,/deals,/finished', order(rm.nav))
+  const rmFirst = g.removeGroup(nav0, groups0, 'Play')
+  check('sidebar groups: removing the first group sends its tabs to the next', rmFirst.groups.length === 1 && rmFirst.nav.every(n => n.group === 'Discover'))
+  check('sidebar groups: the last group cannot be removed', g.removeGroup(rmFirst.nav, rmFirst.groups, 'Discover').groups.length === 1)
+  const up = g.moveTab(nav0, groups0, '/upcoming', -1)
+  check('sidebar groups: the arrow at a group\'s edge moves a tab into the group above, last', up.find(n => n.path === '/upcoming').group === 'Play' && up.filter(n => n.group === 'Play').pop().path === '/upcoming')
+  const down = g.moveTab(nav0, groups0, '/finished', 1)
+  check('sidebar groups: and down into the next group, first', down.filter(n => n.group === 'Discover')[0].path === '/finished')
+  const inside = g.moveTab(nav0, groups0, '/plan', -1)
+  check('sidebar groups: inside a group the arrows swap neighbours', inside.slice(0, 3).map(n => n.path).join() === '/,/plan,/game-list')
+  const lost = g.groupNav([{ path: '/deals', group: 'gone' }, { path: '/x', group: 'gone' }], groups0)
+  check('sidebar groups: a tab whose group is gone goes home, or to the first group', lost.find(n => n.path === '/deals').group === 'Discover' && lost.find(n => n.path === '/x').group === 'Play')
+  let many = groups0
+  for (let i = 0; i < 12; i++) many = g.addGroup(many, `G${i}`, `id${i}`).groups
+  check('sidebar groups: at most ' + g.MAX_GROUPS, many.length === g.MAX_GROUPS)
+}
+
+// KoZo on your phone: its own settings (src/phone/prefs.js).
+async function phonePrefsTests() {
+  const { pathToFileURL } = require('url')
+  const pp = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'phone', 'prefs.js')).href)
+  const d = pp.cleanPrefs(null)
+  check('phone settings: the defaults follow the PC, with full animations', d.theme === 'pc' && d.accent === 'pc' && d.motion === 'full' && d.autoRefresh && d.start === 'last')
+  const junk = pp.cleanPrefs({ theme: 'neon', accent: 'red', motion: 'wild', text: 'huge', start: 'nowhere', autoRefresh: 0 })
+  check('phone settings: anything unknown falls back', junk.theme === 'pc' && junk.accent === 'pc' && junk.motion === 'full' && junk.text === 'normal' && junk.start === 'last' && junk.autoRefresh === true)
+  check('phone settings: Same as my PC uses the PC\'s theme and color', JSON.stringify(pp.lookFor({ theme: 'nord', accent: '#ff0000' }, d)) === JSON.stringify({ theme: 'nord', accent: '#ff0000', motion: 'full', textScale: 1 }))
+  check('phone settings: a PC theme a phone can\'t draw shows as dark', pp.lookFor({ theme: 'tint' }, d).theme === 'midnight' && pp.lookFor({ theme: 'custom' }, d).theme === 'midnight')
+  check('phone settings: the PC\'s Match Windows follows the phone', pp.lookFor({ theme: 'system' }, d, true).theme === 'light' && pp.lookFor({ theme: 'system' }, d, false).theme === 'midnight')
+  check('phone settings: its own theme and color win over the PC\'s', (() => { const l = pp.lookFor({ theme: 'light', accent: '#ff0000' }, { theme: 'oled', accent: '#4ade80', text: 'large', motion: 'off' }); return l.theme === 'oled' && l.accent === '#4ade80' && l.textScale > 1 && l.motion === 'off' })())
+  check('phone settings: no color from the PC yet is KoZo\'s purple', pp.lookFor(null, d).accent === '#a78bfa')
+  check('phone settings: it opens where you left off, or on the page you pick', pp.startTab(d, 'deals') === 'deals' && pp.startTab(d, 'bogus') === 'home' && pp.startTab({ start: 'list' }, 'deals') === 'list')
+}
+
+// Repack layouts (the maker: Khazan said "No Steam emulator found", and Scan PC added God of War
+// Ragnarok as a name-only game the Steam copy then duplicated).
+function repackLayoutTests() {
+  const sgdb = require('../electron/services/steamGridDb')
+  const pc = require('../electron/services/pcScanner')
+  const cw = require('../electron/services/crackWatcher')
+  const fs = require('fs'), os = require('os')
+  check('names: accents and punctuation make no other game', sgdb.nameKey('God of War - Ragnarok') === sgdb.nameKey('God of War Ragnarök') && sgdb.nameKey('Pokémon') === sgdb.nameKey('Pokemon'))
+  check('names: other words are still another game', sgdb.nameKey('God of War') !== sgdb.nameKey('God of War Ragnarök'))
+
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-repack-'))
+  const mk = (rel, text) => { const p = path.join(base, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text) }
+  try {
+    // Khazan's layout: the game file in BBQ\Binaries\Win64, GSE in Unreal's Steamworks folder,
+    // its achievement list deleted by the repack's clean-up script.
+    const kz = path.join(base, 'Khazan')
+    mk('Khazan/BBQ/Binaries/Win64/BBQ-Win64-Shipping.exe', 'x')
+    mk('Khazan/Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64/steam_api64.dll', 'x')
+    mk('Khazan/Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64/steam_settings/steam_appid.txt', '2680010')
+    mk('Khazan/Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64/steam_settings/configs.user.ini', '[user::general]\naccount_name=Player\n')
+    const exeDir = path.join(kz, 'BBQ', 'Binaries', 'Win64')
+    check('repack: an Unreal game\'s emulator in Engine\\...\\Steamworks is found from the game file\'s folder', cw.detectEmulator(exeDir) === 'Goldberg')
+    const gi = cw.inspectGoldberg(exeDir)
+    check('repack: and its missing achievement list is noticed there', !!gi && /Steamworks/.test(gi.settingsDir) && gi.hasAchList === false, JSON.stringify(gi))
+    check('repack: Scan PC reads its app id there', pc.detectSteamAppId(kz, exeDir) === '2680010')
+    // Unity: CODEX / RUNE's steam_emu.ini in <Game>_Data\Plugins\x86_64.
+    mk('Unity Game/Game.exe', 'x')
+    mk('Unity Game/Game_Data/Plugins/x86_64/steam_emu.ini', '[Settings]\nAppId=1145360\n')
+    check('repack: a Unity game\'s steam_emu.ini in Plugins\\x86_64 gives its app id and emulator', pc.detectSteamAppId(path.join(base, 'Unity Game')) === '1145360' && /CODEX|RUNE/.test(cw.detectEmulator(path.join(base, 'Unity Game')) || ''))
+    // OnlineFix: the real id, never the fake 480.
+    mk('OF/game.exe', 'x'); mk('OF/OnlineFix.ini', '[Main]\nFakeAppId=480\nRealAppId=2322010\n')
+    check('repack: OnlineFix.ini gives its RealAppId', pc.detectSteamAppId(path.join(base, 'OF')) === '2322010')
+    mk('Spacewar/game.exe', 'x'); mk('Spacewar/steam_appid.txt', '480')
+    check('repack: 480 (Valve\'s test app) is never taken for the game', pc.detectSteamAppId(path.join(base, 'Spacewar')) === null)
+    mk('Bom/game.exe', 'x'); mk('Bom/steam_appid.txt', '﻿1593500\r\n')
+    check('repack: a steam_appid.txt saved with a BOM still reads', pc.detectSteamAppId(path.join(base, 'Bom')) === '1593500')
+  } finally {
+    try { fs.rmSync(base, { recursive: true, force: true }) } catch {}
+  }
+}
+
 ;(async () => {
+  repackLayoutTests()
+  await phonePrefsTests()
+  await navGroupTests()
+  phoneTests()
+  await phonePendingTests()
   roundFourTests()
   roundFiveTests()
   xpRuleTests()

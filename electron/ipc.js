@@ -19,8 +19,12 @@ function fail(err) {
 // An Error the user is meant to read, logged as info (see fail).
 function userError(message) { const e = new Error(message); e.expected = true; return e }
 
-// Flag the dataset as changed so auto-backup (if enabled) writes a fresh copy.
-function bk() { try { require('./services/autoBackup').markDirty() } catch {} }
+// Flag the dataset as changed so auto-backup (if enabled) writes a fresh copy, and the
+// phone gets the change (services/cloudSync.js; nothing happens when not signed in).
+function bk() {
+  try { require('./services/autoBackup').markDirty() } catch {}
+  try { require('./services/cloudSync').markDirty() } catch {}
+}
 
 // Send an event to EVERY open renderer. Using getAllWindows()[0] alone was unsafe:
 // after the app minimizes to tray and the window is recreated, [0] can be the
@@ -36,7 +40,11 @@ function broadcast(channel, payload) {
 
 // SQL predicate for games whose install status is MANAGED BY STEAM. A game must
 // have a steam_app_id, not be cracked, AND not belong to a foreign launcher —
+// Every handler is also kept by name, so a change made on the phone (services/cloudSync.js)
+// runs through exactly the code the PC's own buttons use: same checks, same side effects.
+const handlers = new Map()
 function handle(channel, fn) {
+  handlers.set(channel, fn)
   ipcMain.handle(channel, async (_, ...args) => {
     try {
       return ok(await fn(...args))
@@ -44,6 +52,11 @@ function handle(channel, fn) {
       return fail(err)
     }
   })
+}
+async function invoke(channel, ...args) {
+  const fn = handlers.get(channel)
+  if (!fn) return { ok: false, error: `No handler for ${channel}` }
+  try { return ok(await fn(...args)) } catch (err) { return fail(err) }
 }
 
 // ── Games ────────────────────────────────────────────────────────────────────
@@ -191,6 +204,82 @@ async function addLibraryGame(data, { quick = false } = {}) {
   return game
 }
 handle('games:add', (data) => addLibraryGame(data))
+// Add Game, before adding: the game KoZo already has for this, by Steam id, by folder (the
+// game file's folder, or one inside the other) or by the same words in the name (accents
+// aside). The maker scanned God of War Ragnarok (a game with no launcher, so no Steam id), then
+// added the Steam version with the same game file, and had it twice.
+handle('games:findSame', ({ steam_app_id, name, install_path } = {}) => {
+  const { sameGameFolder } = require('./services/pcScanner')
+  const { nameKey } = require('./services/steamGridDb')
+  const rows = require('./db/database').getDb().prepare('SELECT * FROM games').all()
+  if (steam_app_id) {
+    const byId = rows.find(g => String(g.steam_app_id) === String(steam_app_id))
+    if (byId) return { game: byId, by: 'steam' }
+  }
+  const dir = String(install_path || '').trim()
+  if (dir) {
+    const byDir = rows.find(g => g.install_path && sameGameFolder(g.install_path, dir))
+    if (byDir) return { game: byDir, by: 'folder' }
+  }
+  const key = nameKey(name)
+  const byName = key && rows.find(g => nameKey(g.name) === key)
+  return byName ? { game: byName, by: 'name' } : null
+})
+// Make a game KoZo has (added by Scan PC with no Steam id) the Steam game it is: its Steam id
+// and Steam's name (unless renamed by hand), the game file and folder picked in Add Game, its
+// Game List row with it, and Steam's art and achievements. Hours, sessions and unlocks stay.
+handle('games:linkSteam', async (id, { steam_app_id, name, exe_name, install_path, capsule } = {}) => {
+  const game = gamesQ.getGame(Number(id))
+  if (!game || !steam_app_id) return null
+  const patch = { steam_app_id: Number(steam_app_id), is_archived: 0 }
+  if (name && !game.name_edited) patch.name = String(name).trim()
+  if (exe_name && /\.exe$/i.test(exe_name)) patch.exe_name = exe_name.trim()
+  if (install_path) { patch.install_path = install_path.trim(); patch.is_installed = 1 }
+  if (!game.is_cracked && game.source !== 'steam') patch.source = 'steam'
+  gamesQ.updateGame(game.id, patch)
+  const db = require('./db/database').getDb()
+  db.prepare('UPDATE game_list SET steam_app_id = ?, name = COALESCE(?, name) WHERE game_id = ?').run(patch.steam_app_id, patch.name || null, game.id)
+  const fresh = gamesQ.getGame(game.id)
+  try { gameListQ.ensureListRowForGame(fresh) } catch {}
+  dropNameTwins(fresh)
+  const { downloadBanner } = require('./services/steamApi')
+  downloadBanner(fresh.steam_app_id, fresh.id, capsule ? [capsule] : [])
+    .then(p => { gamesQ.updateGame(fresh.id, { banner_local_path: p }); broadcast('game:updated', fresh.id) }).catch(() => {})
+  setImmediate(() => require('./services/achievementSync').fetchAndStoreAchievements(fresh.id).catch(() => {}))
+  bk()
+  broadcast('game:updated', fresh.id)
+  return gamesQ.getGame(fresh.id)
+})
+// A Game List row left behind under the game's other name (the scan's "God of War - Ragnarok"
+// beside Steam's "God of War Ragnarök"): no Steam id, not tied to a game, nothing of its own
+// (no rating, plan, favorite, price alert, release tracking, not finished or dropped) and the
+// same words as a row that has the Steam id. Deleted; anything with something of its own stays.
+function dropNameTwins(game) {
+  const { nameKey } = require('./services/steamGridDb')
+  const db = require('./db/database').getDb()
+  const withId = db.prepare('SELECT name FROM game_list WHERE steam_app_id IS NOT NULL AND game_id IS NOT NULL').all()
+  const keys = new Set(withId.map(r => nameKey(r.name)).filter(Boolean))
+  if (game?.name) keys.add(nameKey(game.name))
+  const loose = db.prepare(`SELECT id, name FROM game_list WHERE steam_app_id IS NULL AND game_id IS NULL
+    AND rating IS NULL AND planned_month IS NULL AND COALESCE(is_favorite, 0) = 0 AND price_target_cents IS NULL
+    AND COALESCE(release_watch, 0) = 0 AND status NOT IN ('finished', 'dropped')`).all()
+  let n = 0
+  for (const r of loose) {
+    if (!keys.has(nameKey(r.name))) continue
+    db.prepare('DELETE FROM game_list WHERE id = ?').run(r.id)
+    n++
+  }
+  if (n) logger.info(`games: removed ${n} Game List row(s) left under another name of a game`)
+  return n
+}
+// Once: rows left from before (the maker's "God of War - Ragnarok" beside "God of War Ragnarök").
+setImmediate(() => {
+  try {
+    if (settingsQ.getSetting('list_name_twins_v1') === '1') return
+    dropNameTwins(null)
+    settingsQ.setSetting('list_name_twins_v1', '1')
+  } catch (e) { logger.warn('list_name_twins_v1 failed', { message: e.message }) }
+})
 // Plan library games for a month: the plan lives on each game's Game List row
 // (created if missing), so the Library and Game List month filters agree.
 handle('games:planMonth', (gameIds, month) => {
@@ -459,10 +548,22 @@ handle('saves:storage', () => {
   let bytes = 0
   for (const g of games) { try { bytes += vault.usage(g) } catch {} }
   const root = require('./services/saveBackup').rootPath()
+  // Where the backups really are. An older KoZo's "sync folder" layout (the maker's:
+  // Documents\Kozo\Kozo Saves\Kozo\saves and pp-data) was never moved into the backup
+  // home, so Open showed D:\KoZo Backup with nothing of theirs in it. `apart`: they live
+  // outside the home; the page says so and offers to move them (saves:moveHome).
+  const homeDir = home.base()
+  const dataDir = settingsQ.getSetting('auto_backup_dir') || ''
+  const inside = (p, dir) => !!p && !!dir && (path.resolve(p).toLowerCase() + path.sep).startsWith(path.resolve(dir).toLowerCase() + path.sep)
+  const apart = !!homeDir && (!inside(root, homeDir) || (!!dataDir && !inside(dataDir, homeDir)))
+  let holder = path.dirname(root)
+  if (apart && dataDir) { while (holder && !inside(dataDir, holder) && path.dirname(holder) !== holder) holder = path.dirname(holder) }
   return {
     bytes,
     root,
-    base: home.base() || path.dirname(root),
+    base: apart ? holder : (homeDir || path.dirname(root)),
+    home: homeDir,
+    apart,
     free: home.freeSpace(root),
     lowSpaceAt: settingsQ.getSetting('save_low_space') || null,
     capGb: vault.capGb(),
@@ -478,6 +579,12 @@ handle('saves:refreshManifest', async () => {
 })
 // Find every game's saves now (the Backups page runs it when opened).
 handle('saves:detect', () => require('./services/saveDetect').confirmAll())
+// Move the backups into the backup home they should already be in (see saves:storage `apart`).
+handle('saves:moveHome', () => {
+  const homeDir = require('./services/backupHome').base()
+  if (!homeDir) throw new Error('KoZo has no backup folder yet')
+  return require('./services/backupHome').setBase(homeDir)
+})
 // Move all backups to a folder the user picks.
 handle('saves:moveBase', async () => {
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -1217,7 +1324,9 @@ handle('gameList:add', async (data) => {
   }
   const r = gameListQ.addGameListItem(data); bk(); dealsListChanged(); return r
 })
-handle('gameList:update', (id, data) => {
+// opts.quiet: a change from the phone. It asks nothing on the PC (no rating window, no
+// "plan it for this month" card): the phone already set the rating.
+handle('gameList:update', (id, data, opts = {}) => {
   if (data?.status || data?.rating !== undefined) require('./services/steamApi').clearTasteProfile()
   const prev = data?.status ? gameListQ.getGameListItem(id) : null
   const r = gameListQ.updateGameListItem(id, data)
@@ -1226,9 +1335,9 @@ handle('gameList:update', (id, data) => {
   // game's Finished flag on any unrelated edit (rename, rating, list membership).
   if (data?.status && data.status !== prev?.status) {
     try { require('./services/statusSync').syncFromGameList(id, data.status) } catch (e) { logger.warn('statusSync from game list failed', { message: e.message }) }
-    if (data.status === 'finished') require('./services/statusSync').announceFinished({ listId: id })
+    if (data.status === 'finished' && !opts.quiet) require('./services/statusSync').announceFinished({ listId: id })
     // Set Playing on the Game List: offer to plan it for this month (services/suggestions.js).
-    if (data.status === 'playing') {
+    if (data.status === 'playing' && !opts.quiet) {
       const linked = gameListQ.getGameListItem(id)?.game_id
       try { require('./services/suggestions').askPlan(linked ? { gameId: linked } : { listId: id }) } catch {}
     }
@@ -1328,7 +1437,8 @@ handle('gameList:statusCounts', () => {
 })
 handle('gameList:planSummary', () => require('./db/database').getDb().prepare(`
   SELECT planned_month AS month, COUNT(*) AS total,
-         SUM(CASE WHEN status = 'finished' THEN 1 ELSE 0 END) AS done
+         SUM(CASE WHEN status = 'finished' THEN 1 ELSE 0 END) AS done,
+         SUM(CASE WHEN status = 'dropped' THEN 1 ELSE 0 END) AS dropped
   FROM game_list WHERE planned_month IS NOT NULL
   GROUP BY planned_month ORDER BY planned_month
 `).all())
@@ -2059,20 +2169,32 @@ handle('scanner:addGames', async (games) => {
   const offSteam = list.filter(g => !g.steam_app_id)
   const matches = new Map()
   let nextMatch = 0
+  // A game with no launcher that is a Steam game is added AS that Steam game when its name is
+  // Steam's exactly (accents and punctuation aside: "God of War - Ragnarok" is "God of War
+  // Ragnarök"), so its page, art and achievements are Steam's and adding the Steam copy later
+  // finds it instead of making a second one (the maker's God of War Ragnarok).
+  const steamHits = new Map()
+  const { findAppByName } = require('./services/steamApi')
   await Promise.all(Array.from({ length: Math.min(4, offSteam.length) }, async () => {
     while (nextMatch < offSteam.length) {
       const g = offSteam[nextMatch++]
       const m = await Promise.race([sgdb.matchGame(g.name).catch(() => null), timeout(6000)])
       if (m) matches.set(g, m)
+      if (g.detected_type !== 'Cracked' && g.detected_type) continue
+      const name = (!g.name_edited && sgdb.officialName(m)) || g.name
+      const hit = await Promise.race([findAppByName(name).catch(() => null), timeout(6000)])
+      if (hit?.steam_app_id && sgdb.nameKey(hit.name) === sgdb.nameKey(name)) steamHits.set(g, hit)
     }
   }))
 
   const added = []
   const bannerJobs = []
   const coverJobs = []
-  for (const g of list) {
+  for (const g0 of list) {
+    const hit = steamHits.get(g0)
+    const g = hit ? { ...g0, steam_app_id: hit.steam_app_id, name: g0.name_edited ? g0.name : hit.name } : g0
     try {
-      const name = (!g.name_edited && sgdb.officialName(matches.get(g))) || g.name
+      const name = (!g.name_edited && !hit && sgdb.officialName(matches.get(g0))) || g.name
       // Skip true duplicates
       if (existingRows.some(r => sameGameFolder(r.install_path, g.install_path) || (sgdb.nameKey(name) && sgdb.nameKey(r.name) === sgdb.nameKey(name)))) continue
       if (g.steam_app_id && existingAppIds.has(String(g.steam_app_id))) continue
@@ -2124,7 +2246,7 @@ handle('scanner:addGames', async (games) => {
         // game3rb/AnkerGames-style unzipped games get achievement tracking too.
         const { autoImportSchemaByName } = require('./services/achievementSync')
         setImmediate(() => autoImportSchemaByName(game.id).catch(() => {}))
-        coverJobs.push({ game, match: matches.get(g) || null })
+        coverJobs.push({ game, match: matches.get(g0) || null })
       }
     } catch (e) {
       logger.warn('scanner:addGames failed for one game', { message: e.message, name: g.name })
@@ -2563,7 +2685,7 @@ async function findRunEntries() {
   const selfPath = String(app.getAppPath?.() || '').toLowerCase()
   const knownNames = new Set([
     'kozo', String(app.getName?.() || '').toLowerCase(),
-    'com.kozo.gametracker',                        // the AppUserModelID (main.js)
+    'com.kozo.gametracker', 'com.kozo.gametracker.dev', // the AppUserModelID (main.js; .dev in a dev run)
     'electron.app.kozo', 'electron.app.electron',  // Electron's default naming
   ].filter(Boolean))
 
@@ -3455,4 +3577,13 @@ handle('stats:repairStreak', () => {
 handle('stats:xpHistory', (limit) => require('./services/xp').xpHistory(limit || 25))
 handle('stats:badges', () => require('./services/badges').computeBadges())
 
-module.exports = { launchGame }
+// ── KoZo on your phone (services/cloudSync.js, cloud/) ─────────────────────────
+handle('cloud:status', () => require('./services/cloudSync').status())
+handle('cloud:signIn', () => require('./services/cloudSync').signIn())
+handle('cloud:signOut', () => require('./services/cloudSync').signOut())
+handle('cloud:syncNow', () => require('./services/cloudSync').syncNow())
+handle('cloud:devices', () => require('./services/cloudSync').devices())
+handle('cloud:removeDevice', (id) => require('./services/cloudSync').removeDevice(id))
+handle('cloud:deleteAll', () => require('./services/cloudSync').deleteAll())
+
+module.exports = { launchGame, invoke, broadcast }

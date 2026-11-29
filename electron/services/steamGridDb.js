@@ -68,8 +68,10 @@ async function searchGame(name) {
 // Pure: how well a search hit fits a name, 0 to 1, by the words they share. The first hit
 // isn't good enough: "Command and Conquer Generals Zero Hour" answers with the 1995 game.
 const NAME_NOISE = new Set(['and', 'the', 'of', 'a', 'an'])
+// Accents don't make another game: Steam's "God of War Ragnarök" is the folder's "God of War -
+// Ragnarok" (the scan added it a second time).
 function nameWords(s) {
-  return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ')
+  return String(s || '').replace(/[™®©]/g, ' ').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/&/g, ' and ').replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim().split(' ').filter(w => w && !NAME_NOISE.has(w))
 }
 function matchScore(name, hit) {

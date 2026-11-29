@@ -1,0 +1,11 @@
+# KoZo's phone service: one Cloudflare Pages project (the phone app in dist/, the API in
+# functions/) and one D1 database. See CLAUDE.md "Phone" for the commands.
+name = "kozo"
+compatibility_date = "2025-09-01"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kozo"
+# From `npx wrangler d1 create kozo` (2026-11-27, region EEUR).
+database_id = "202f6fc0-39b5-487d-9781-839738c0c07e"

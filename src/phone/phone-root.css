@@ -1,0 +1,9 @@
+/* The phone page scrolls like a web page; KoZo on the PC keeps html/body fixed
+   (global.css), which a phone can't use. */
+html, body, #root { height: auto; min-height: 100%; overflow: visible; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; }
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

@@ -9,10 +9,11 @@ import {
   IconDownload, IconUpload, IconDeviceFloppy, IconArchive, IconCloud,
   IconHistory, IconList, IconChartBar, IconBell, IconBolt, IconShieldCheck, IconCopy, IconChevronDown,
   IconStar, IconStethoscope, IconLock, IconCode, IconChevronRight, IconArrowUp, IconArrowDown, IconPhoto, IconLayoutCards, IconTextSize, IconLayoutSidebar,
-  IconPlugConnected, IconBrandGoogleDrive,
+  IconPlugConnected, IconBrandGoogleDrive, IconDeviceMobile, IconGripVertical, IconTrash, IconDroplet,
 } from '@tabler/icons-react'
 import { useAccentColor } from '../context/AccentColorContext'
-import { useAppearance, DEFAULT_APPEARANCE, FONTS, bgTone, bgToneHex, windowsIsLight, groupNav, NAV_GROUP_ORDER } from '../context/AppearanceContext'
+import { useAppearance, DEFAULT_APPEARANCE, FONTS, bgTone, bgToneHex, windowsIsLight } from '../context/AppearanceContext'
+import { groupNav, moveTab, moveTabTo, addGroup, renameGroup, moveGroup, removeGroup, newGroupId, GROUP_NAME_MAX, MAX_GROUPS } from '../lib/navGroups'
 import ColorPicker from '../components/ui/ColorPicker'
 import GameCard from '../components/GameCard'
 import { NAV_ITEMS } from '../components/Sidebar'
@@ -26,6 +27,7 @@ import DriveSetupModal, { DriveBlockedHint } from '../components/DriveSetupModal
 import SteamAccountsModal from '../components/modals/SteamAccountsModal'
 import WhatsNewModal from '../components/WhatsNewModal'
 import { Skeleton } from '../components/ui/Skeleton'
+import PhoneTab from '../components/PhoneSyncPanel'
 import s from './Settings.module.css'
 
 // ── Shared bits ──────────────────────────────────────────────────────────────
@@ -239,7 +241,7 @@ function GeneralTab() {
       <section className={s.section}>
         <div className={s.sectionHeader}>
           <IconRocket size={15} stroke={1.6} />
-          <span>Launch Behavior</span>
+          <span>Starting KoZo</span>
         </div>
         <div className={s.toggleList}>
           <ToggleRow
@@ -263,11 +265,11 @@ function GeneralTab() {
         <Message msg={startupMsg} />
       </section>
 
+      <GameStartSection />
+
       <NotificationsSection />
 
       <SuggestionsSection />
-
-      <ControllerShortcutSection />
 
       <GraphicsSection />
     </div>
@@ -328,23 +330,6 @@ function NotificationsSection() {
   )
 }
 
-// The controller combo lives in Settings > Shortcuts; a row here so it can be found.
-function ControllerShortcutSection() {
-  const [, setParams] = useSearchParams()
-  return (
-    <section className={s.section}>
-      <div className={s.sectionHeader}>
-        <IconDeviceGamepad2 size={15} stroke={1.6} />
-        <span>Controller</span>
-      </div>
-      <div className={s.padTools} style={{ marginTop: 0 }}>
-        <span className={s.padToolNote}>Choose, test or record the button combo that opens KoZo from anywhere, and see whether your controller is connected.</span>
-        <button type="button" className={s.testBtn} onClick={() => setParams({ tab: 'shortcuts' })}>Controller settings</button>
-      </div>
-    </section>
-  )
-}
-
 // Smart suggestions (electron/services/suggestions.js): the small card in the corner. Each kind
 // on or off; "Don't ask again" on a card turns its kind off here.
 const SUGGESTION_ROWS = [
@@ -397,7 +382,7 @@ function GameStartSection() {
   return (
     <section className={s.section}>
       <div className={s.sectionHeader}>
-        <IconRocket size={15} stroke={1.6} />
+        <IconDeviceGamepad2 size={15} stroke={1.6} />
         <span>When a game starts</span>
       </div>
       <div className={s.toggleList}>
@@ -1573,7 +1558,6 @@ function ScanPCTab() {
 function TrackingTab() {
   return (
     <div className={s.tabContent}>
-      <GameStartSection />
       <IdleSection />
       <ScanPCTab />
     </div>
@@ -1715,7 +1699,147 @@ function currentBgHex() {
   return '#' + rgb.slice(0, 3).map(n => Math.round(+n).toString(16).padStart(2, '0')).join('')
 }
 
-function LookCustomize() {
+// Settings > Layout > Sidebar: its look, and its groups and tabs (lib/navGroups.js; the sidebar's
+// right-click menu does the same). A tab moves by dragging it, or by its arrows, which cross into
+// the next group at a group's edge. A group is renamed in its own box, moved with its arrows and
+// removed with its tabs going to the group above. The maker: "could I add more category and
+// also have the ability to change these".
+function SidebarEditor() {
+  const { prefs, setPrefs } = useAppearance()
+  const groups = prefs.navGroups
+  const nav = groupNav(prefs.nav, groups)
+  const [drag, setDrag] = useState(null)       // the tab's path while it is dragged
+  const [drop, setDrop] = useState(null)       // { group, index }: where it would land
+  const [names, setNames] = useState({})       // group id -> the name being typed
+  const [fresh, setFresh] = useState(null)     // a group just added: its box takes the focus
+  const forget = (id) => setNames(n => { const c = { ...n }; delete c[id]; return c })
+  function commitName(id) {
+    if (names[id] != null) setPrefs(p => ({ ...p, navGroups: renameGroup(p.navGroups, id, names[id]) }))
+    forget(id)
+  }
+  function newGroup() {
+    const id = newGroupId()
+    setPrefs(p => { const r = addGroup(p.navGroups, '', id); return r.id ? { ...p, navGroups: r.groups } : p })
+    setFresh(id)
+  }
+  function over(e, group, index) {
+    if (!drag) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    if (drop?.group !== group || drop?.index !== index) setDrop({ group, index })
+  }
+  function overRow(e, group, k) {
+    if (!drag) return
+    const r = e.currentTarget.getBoundingClientRect()
+    over(e, group, k + (e.clientY > r.top + r.height / 2 ? 1 : 0))
+  }
+  function onDrop(e) {
+    e.preventDefault()
+    if (drag && drop) {
+      // The place counts the dragged tab itself; moveTabTo counts without it.
+      const from = nav.filter(n => n.group === drop.group).findIndex(n => n.path === drag)
+      const index = from >= 0 && from < drop.index ? drop.index - 1 : drop.index
+      setPrefs(p => ({ ...p, nav: moveTabTo(p.nav, p.navGroups, drag, drop.group, index) }))
+    }
+    setDrag(null); setDrop(null)
+  }
+  const toggleTab = (path) => setPrefs(p => ({ ...p, nav: p.nav.map(n => (n.path === path ? { ...n, hidden: !n.hidden } : n)) }))
+  return (
+    <section className={s.section} data-sidebar-editor="">
+      <div className={s.sectionHeader}><IconLayoutSidebar size={15} stroke={1.6} /><span>Sidebar</span></div>
+      <div className={s.segList}>
+        <Segmented label="Style" value={prefs.sidebar || 'full'} onChange={v => setPrefs({ sidebar: v })}
+          options={[{ value: 'full', label: 'Full' }, { value: 'rail', label: 'Slim (icons only)' }]} />
+        <Segmented label="Side" value={prefs.sidebarSide} onChange={v => setPrefs({ sidebarSide: v })}
+          options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} />
+        <Segmented label="Width" value={prefs.sidebarWidth} onChange={v => setPrefs({ sidebarWidth: v })}
+          options={[{ value: 180, label: 'Narrow' }, { value: 205, label: 'Normal' }, { value: 240, label: 'Wide' }]} />
+      </div>
+      <div className={s.subSection}>
+        <div className={s.sectionHeader}><span>Groups and tabs</span></div>
+        <p className={s.sectionDesc}>
+          Make your own groups: rename one by typing in its box, add a new one, and drag a tab into the group you want
+          (or use its arrows). Hidden tabs stay out of the sidebar. Right-clicking the sidebar does this too. Library always shows.
+        </p>
+        <div className={s.navList} data-nav-order="" onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDrop(null) }}>
+          {groups.map((g, gi) => {
+            const rows = nav.filter(n => n.group === g.id)
+            const neighbour = (groups[gi - 1] || groups[gi + 1])?.name
+            return (
+              <React.Fragment key={g.id}>
+                <div className={s.navGroupHead} data-nav-group={g.id} onDragOver={e => over(e, g.id, 0)} onDrop={onDrop}>
+                  <input className={s.navGroupName} value={names[g.id] ?? g.name} maxLength={GROUP_NAME_MAX}
+                    aria-label={`Name of the ${g.name} group`} autoFocus={fresh === g.id} spellCheck={false}
+                    onFocus={e => { if (fresh === g.id) { e.currentTarget.select(); setFresh(null) } }}
+                    onChange={e => setNames(n => ({ ...n, [g.id]: e.target.value }))}
+                    onBlur={() => commitName(g.id)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') e.currentTarget.blur()
+                      if (e.key === 'Escape') { e.stopPropagation(); forget(g.id); const el = e.currentTarget; setTimeout(() => el.blur(), 0) }
+                    }} />
+                  <span className={s.navGroupCount}>{rows.length} tab{rows.length === 1 ? '' : 's'}</span>
+                  <button type="button" className={s.navRowBtn} disabled={gi === 0} onClick={() => setPrefs(p => ({ ...p, navGroups: moveGroup(p.navGroups, g.id, -1) }))}
+                    aria-label={`Move the ${g.name} group up`} title="Move the group up"><IconArrowUp size={14} /></button>
+                  <button type="button" className={s.navRowBtn} disabled={gi === groups.length - 1} onClick={() => setPrefs(p => ({ ...p, navGroups: moveGroup(p.navGroups, g.id, 1) }))}
+                    aria-label={`Move the ${g.name} group down`} title="Move the group down"><IconArrowDown size={14} /></button>
+                  <button type="button" className={s.navRowBtn} disabled={groups.length < 2} data-nav-group-remove={g.id}
+                    onClick={() => setPrefs(p => { const r = removeGroup(p.nav, p.navGroups, g.id); return { ...p, nav: r.nav, navGroups: r.groups } })}
+                    aria-label={`Remove the ${g.name} group`} title={groups.length < 2 ? 'The sidebar needs one group' : `Remove the group. Its tabs go to ${neighbour}`}><IconTrash size={14} /></button>
+                </div>
+                {!rows.length && (
+                  <div className={`${s.navGroupEmpty} ${drop?.group === g.id ? s.dropInto : ''}`} onDragOver={e => over(e, g.id, 0)} onDrop={onDrop}>
+                    No tabs here yet. Drag one in.
+                  </div>
+                )}
+                {rows.map((n, k) => {
+                  const item = NAV_ITEMS.find(x => x.path === n.path)
+                  if (!item) return null
+                  const upTo = k === 0 ? groups[gi - 1]?.name : null
+                  const downTo = k === rows.length - 1 ? groups[gi + 1]?.name : null
+                  const mark = drop?.group === g.id ? (drop.index === k ? s.dropBefore : drop.index === k + 1 && k === rows.length - 1 ? s.dropAfter : '') : ''
+                  return (
+                    <div key={n.path} className={`${s.navRow} ${n.hidden ? s.navRowHidden : ''} ${drag === n.path ? s.navRowDragging : ''} ${mark}`}
+                      draggable data-nav-tab={n.path}
+                      onDragStart={e => { setDrag(n.path); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.path) }}
+                      onDragEnd={() => { setDrag(null); setDrop(null) }}
+                      onDragOver={e => overRow(e, g.id, k)} onDrop={onDrop}>
+                      <IconGripVertical size={14} className={s.navGrip} aria-hidden="true" />
+                      <item.Icon size={16} stroke={1.6} />
+                      <span className={s.navRowLabel}>{item.label}</span>
+                      <button type="button" className={s.navRowBtn} onClick={() => setPrefs(p => ({ ...p, nav: moveTab(p.nav, p.navGroups, n.path, -1) }))} disabled={gi === 0 && k === 0}
+                        aria-label={upTo ? `Move ${item.label} to ${upTo}` : `Move ${item.label} up`} title={upTo ? `Move to ${upTo}` : 'Up'}><IconArrowUp size={14} /></button>
+                      <button type="button" className={s.navRowBtn} onClick={() => setPrefs(p => ({ ...p, nav: moveTab(p.nav, p.navGroups, n.path, 1) }))} disabled={gi === groups.length - 1 && k === rows.length - 1}
+                        aria-label={downTo ? `Move ${item.label} to ${downTo}` : `Move ${item.label} down`} title={downTo ? `Move to ${downTo}` : 'Down'}><IconArrowDown size={14} /></button>
+                      <button type="button" className={s.navRowBtn} onClick={() => toggleTab(n.path)} disabled={n.path === '/'}
+                        aria-label={n.hidden ? `Show ${item.label}` : `Hide ${item.label}`} title={n.hidden ? 'Show' : 'Hide'}>
+                        {n.hidden ? <IconEyeOff size={14} /> : <IconEye size={14} />}
+                      </button>
+                    </div>
+                  )
+                })}
+              </React.Fragment>
+            )
+          })}
+        </div>
+        <div className={s.keyRow}>
+          <button type="button" className={s.testBtn} onClick={newGroup} disabled={groups.length >= MAX_GROUPS} data-nav-group-add=""
+            title={groups.length >= MAX_GROUPS ? `Up to ${MAX_GROUPS} groups` : undefined}>
+            <IconPlus size={14} stroke={1.8} /> New group
+          </button>
+          <button type="button" className={s.testBtn} onClick={() => setPrefs({ nav: DEFAULT_APPEARANCE.nav, navGroups: DEFAULT_APPEARANCE.navGroups })}>
+            <IconRefresh size={14} stroke={1.7} /> Back to Play and Discover
+          </button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// Settings > Appearance (how KoZo looks) and Settings > Layout (where things are). One component,
+// so both share the sample game, the look code and the background picker; `view` picks which
+// sections show, in that tab's order. The maker found the old single Appearance tab unorganized
+// ("some of them are not in its place"): sidebar options sat in two sections far apart.
+function Customize({ view }) {
   const { prefs, setPrefs } = useAppearance()
   const winLight = useWindowsLight()
   const [bgNow, setBgNow] = useState('#10101a')
@@ -1727,7 +1851,7 @@ function LookCustomize() {
   const [code, setCode] = useState('')
   const [codeMsg, setCodeMsg] = useState(null)
   function exportLook() {
-    const json = JSON.stringify({ v: 1, accent, prefs: { ...prefs, nav: undefined, bg: { ...prefs.bg, image: null, gameArt: null, gameId: null } } })
+    const json = JSON.stringify({ v: 1, accent, prefs: { ...prefs, nav: undefined, navGroups: undefined, bg: { ...prefs.bg, image: null, gameArt: null, gameId: null } } })
     const out = 'KOZO-' + btoa(unescape(encodeURIComponent(json)))
     navigator.clipboard?.writeText(out).then(() => setCodeMsg({ type: 'success', text: 'Copied. Paste it on another PC, or send it to a friend.' }))
       .catch(() => { setCode(out); setCodeMsg({ type: 'info', text: 'Copy the code from the box.' }) })
@@ -1737,42 +1861,25 @@ function LookCustomize() {
       const raw = code.trim().replace(/^KOZO-/, '')
       const data = JSON.parse(decodeURIComponent(escape(atob(raw))))
       if (!data?.prefs) throw new Error()
-      setPrefs(p => ({ ...p, ...data.prefs, nav: p.nav, bg: { ...p.bg, ...data.prefs.bg, image: p.bg.image, gameArt: p.bg.gameArt, gameId: p.bg.gameId } }))
+      setPrefs(p => ({ ...p, ...data.prefs, nav: p.nav, navGroups: p.navGroups, bg: { ...p.bg, ...data.prefs.bg, image: p.bg.image, gameArt: p.bg.gameArt, gameId: p.bg.gameId } }))
       if (data.accent) setAccent(data.accent)
       setCode(''); setCodeMsg({ type: 'success', text: 'Look applied.' })
     } catch { setCodeMsg({ type: 'error', text: "That code doesn't look right." }) }
   }
-  return (
-    <>
-      <section className={s.section}>
-        <div className={s.sectionHeader}><IconPalette size={15} stroke={1.6} /><span>Color</span></div>
-        <p className={s.sectionDesc}>The highlight color for buttons, active tabs and badges.</p>
-        <div className={s.swatchGrid}>
-          {presets.map(p => (
-            <button key={p.value} type="button" aria-pressed={accent === p.value}
-              className={`${s.swatch} ${accent === p.value ? s.swatchActive : ''}`}
-              style={{ '--sw': p.value }} onClick={() => setAccent(p.value)} title={p.label}>
-              <span className={s.swatchDot} />
-              {accent === p.value && <IconCheck size={12} stroke={2.5} className={s.swatchCheck} />}
-              <span className={s.swatchLabel}>{p.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className={s.colorRows}>
-          <div className={s.colorRow}>
-            <span className={s.segLabel}>Any color</span>
-            <ColorPicker value={accent} onChange={setAccent} presets={presets} label="Accent color" />
-            <span className={s.sectionDescQuiet}>Very dark colors are brightened so text stays readable.</span>
-          </div>
-          <div className={s.colorRow}>
-            <span className={s.segLabel}>Second color</span>
-            <ColorPicker value={prefs.accent2} onChange={v => setPrefs({ accent2: v })} presets={presets} label="Second color"
-              allowClear clearLabel="Same as accent" />
-            <span className={s.sectionDescQuiet}>Blends into progress bars, the XP ring, the Upcoming banner and the moving glow.</span>
-          </div>
-        </div>
-      </section>
+  const [games, setGames] = useState([])
+  useEffect(() => {
+    window.kozo?.api?.games?.list?.().then(r => {
+      if (r?.ok) setGames((r.data || []).filter(g => g.hero_local_path || g.banner_local_path))
+    })
+  }, [])
+  const setCard = (k, v) => setPrefs(p => ({ ...p, cards: { ...p.cards, [k]: v } }))
+  const setBg = (patch) => setPrefs(p => ({ ...p, bg: { ...p.bg, ...patch } }))
+  async function chooseImage() {
+    const r = await window.kozo?.api?.dialog?.pickWallpaper?.()
+    if (r?.ok && r.data) setBg({ mode: 'image', image: r.data })
+  }
 
+  const theme = (
       <section className={s.section}>
         <div className={s.sectionHeader}><IconPalette size={15} stroke={1.6} /><span>Theme</span></div>
         <div className={s.themeGrid}>
@@ -1805,7 +1912,38 @@ function LookCustomize() {
         </div>
         <p className={s.sectionDescQuiet}>Accent tint colors the background with your accent color. Match Windows uses Windows' own light or dark colors, and changes when Windows does.</p>
       </section>
-
+  )
+  const color = (
+      <section className={s.section}>
+        <div className={s.sectionHeader}><IconDroplet size={15} stroke={1.6} /><span>Color</span></div>
+        <p className={s.sectionDesc}>The highlight color for buttons, active tabs and badges.</p>
+        <div className={s.swatchGrid}>
+          {presets.map(p => (
+            <button key={p.value} type="button" aria-pressed={accent === p.value}
+              className={`${s.swatch} ${accent === p.value ? s.swatchActive : ''}`}
+              style={{ '--sw': p.value }} onClick={() => setAccent(p.value)} title={p.label}>
+              <span className={s.swatchDot} />
+              {accent === p.value && <IconCheck size={12} stroke={2.5} className={s.swatchCheck} />}
+              <span className={s.swatchLabel}>{p.label}</span>
+            </button>
+          ))}
+        </div>
+        <div className={s.colorRows}>
+          <div className={s.colorRow}>
+            <span className={s.segLabel}>Any color</span>
+            <ColorPicker value={accent} onChange={setAccent} presets={presets} label="Accent color" />
+            <span className={s.sectionDescQuiet}>Very dark colors are brightened so text stays readable.</span>
+          </div>
+          <div className={s.colorRow}>
+            <span className={s.segLabel}>Second color</span>
+            <ColorPicker value={prefs.accent2} onChange={v => setPrefs({ accent2: v })} presets={presets} label="Second color"
+              allowClear clearLabel="Same as accent" />
+            <span className={s.sectionDescQuiet}>Blends into progress bars, the XP ring, the Upcoming banner and the moving glow.</span>
+          </div>
+        </div>
+      </section>
+  )
+  const text = (
       <section className={s.section}>
         <div className={s.sectionHeader}><IconTextSize size={15} stroke={1.6} /><span>Text</span></div>
         <p className={s.sectionDesc}>One font for all of KoZo: menus, cards, titles and Big Picture.</p>
@@ -1834,41 +1972,24 @@ function LookCustomize() {
             options={[0.9, 1, 1.05, 1.1, 1.2].map(v => ({ value: v, label: `${Math.round(v * 100)}%` }))} />
         </div>
       </section>
-
+  )
+  const size = (
       <section className={s.section}>
-        <div className={s.sectionHeader}><IconLayoutCards size={15} stroke={1.6} /><span>Game page</span></div>
-        <p className={s.sectionDesc}>The layout of a game's own page. The switch at the top of every game page changes it too.</p>
-        <div className={s.cardStyles} role="radiogroup" aria-label="Game page layout">
-          {[
-            { value: 'store', label: 'Store', desc: 'Cover beside the name, your stats in a side panel' },
-            { value: 'cinematic', label: 'Cinematic', desc: 'Big art with the name and stats over it' },
-          ].map(c => (
-            <button key={c.value} type="button" role="radio" aria-checked={prefs.gamePage === c.value}
-              className={`${s.cardStyleTile} ${prefs.gamePage === c.value ? s.cardStyleOn : ''}`} onClick={() => setPrefs({ gamePage: c.value })}>
-              <span className={s.cardStyleText}><strong>{c.label}</strong><small>{c.desc}</small></span>
-              {prefs.gamePage === c.value && <IconCheck size={14} stroke={2.6} className={s.cardStyleCheck} />}
-            </button>
-          ))}
+        <div className={s.sectionHeader}>
+          <IconTextSize size={15} stroke={1.6} />
+          <span>Size and density</span>
+        </div>
+        <div className={s.segList}>
+          <Segmented label={`UI scale ${Math.round((prefs.scale || 1) * 100)}%`} value={prefs.scale} onChange={v => setPrefs({ scale: v })}
+            options={[{ value: 0.9, label: '90%' }, { value: 1, label: '100%' }, { value: 1.1, label: '110%' }, { value: 1.25, label: '125%' }]} />
+          <Segmented label="Spacing" value={prefs.density} onChange={v => setPrefs({ density: v })}
+            options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
+          <Segmented label="Corners" value={prefs.corners} onChange={v => setPrefs({ corners: v })}
+            options={[{ value: 'sharp', label: 'Sharp' }, { value: 'default', label: 'Default' }, { value: 'round', label: 'Round' }]} />
         </div>
       </section>
-
-      <section className={s.section}>
-        <div className={s.sectionHeader}><IconLayoutCards size={15} stroke={1.6} /><span>Game List window</span></div>
-        <p className={s.sectionDesc}>Where a game's status and play plan go in the window that opens from the Game List.</p>
-        <div className={s.cardStyles} role="radiogroup" aria-label="Game List window">
-          {[
-            { value: 'tab', label: 'Edit tab', desc: 'The Overview looks like Upcoming. Everything you change is in the Edit tab' },
-            { value: 'overview', label: 'On the Overview', desc: 'Status and play plan beside the trailer, one click less' },
-          ].map(c => (
-            <button key={c.value} type="button" role="radio" aria-checked={prefs.gameListEdit === c.value}
-              className={`${s.cardStyleTile} ${prefs.gameListEdit === c.value ? s.cardStyleOn : ''}`} onClick={() => setPrefs({ gameListEdit: c.value })}>
-              <span className={s.cardStyleText}><strong>{c.label}</strong><small>{c.desc}</small></span>
-              {prefs.gameListEdit === c.value && <IconCheck size={14} stroke={2.6} className={s.cardStyleCheck} />}
-            </button>
-          ))}
-        </div>
-      </section>
-
+  )
+  const cards = (
       <section className={s.section}>
         <div className={s.sectionHeader}><IconLayoutCards size={15} stroke={1.6} /><span>Game cards</span></div>
         <p className={s.sectionDesc}>How cards look in the Library and the Game List.</p>
@@ -1909,157 +2030,21 @@ function LookCustomize() {
           ))}
         </div>
       </section>
-
+  )
+  const effects = (
       <section className={s.section}>
-        <div className={s.sectionHeader}><IconLayoutSidebar size={15} stroke={1.6} /><span>Layout and effects</span></div>
+        <div className={s.sectionHeader}><IconSparkles size={15} stroke={1.6} /><span>Glow and scrollbars</span></div>
         <div className={s.segList}>
           <Segmented label="Accent glow" value={prefs.glow} onChange={v => setPrefs({ glow: v })}
             options={[{ value: 'off', label: 'Off' }, { value: 'soft', label: 'Soft' }, { value: 'strong', label: 'Strong' }]} />
-          <Segmented label="Sidebar side" value={prefs.sidebarSide} onChange={v => setPrefs({ sidebarSide: v })}
-            options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} />
-          <Segmented label="Sidebar width" value={prefs.sidebarWidth} onChange={v => setPrefs({ sidebarWidth: v })}
-            options={[{ value: 180, label: 'Narrow' }, { value: 205, label: 'Normal' }, { value: 240, label: 'Wide' }]} />
-          <Segmented label="Page width" value={prefs.pageWidth} onChange={v => setPrefs({ pageWidth: v })}
-            options={[{ value: 'full', label: 'Full window' }, { value: 'centered', label: 'Centered' }]} />
           <Segmented label="Moving glow" value={prefs.ambient} onChange={v => setPrefs({ ambient: v })}
             options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]} />
           <Segmented label="Scrollbars" value={prefs.scrollbar} onChange={v => setPrefs({ scrollbar: v })}
             options={[{ value: 'thin', label: 'Thin' }, { value: 'hidden', label: 'Hidden' }]} />
         </div>
       </section>
-
-      <section className={s.section}>
-        <div className={s.sectionHeader}><IconEye size={15} stroke={1.6} /><span>Show or hide</span></div>
-        <div className={s.toggleList}>
-          <ToggleRow label="Hidden games in the Library" desc="The Hidden tab. Off: hidden games are nowhere in the Library, still tracked and counted. Ctrl+K finds them." checked={!prefs.hideLibraryHiddenTab} onChange={v => setPrefs({ hideLibraryHiddenTab: !v })} />
-          <ToggleRow label="Removed games in the Library" desc="The Removed tab. Off: removed games are nowhere in the Library. Their hours stay, and Ctrl+K finds one to restore it from its page." checked={!prefs.hideLibraryRemovedTab} onChange={v => setPrefs({ hideLibraryRemovedTab: !v })} />
-          <ToggleRow label="Upcoming banner" desc="The big rotating banner and This week row on Upcoming." checked={!prefs.hideUpcomingHero} onChange={v => setPrefs({ hideUpcomingHero: !v })} />
-        </div>
-      </section>
-
-      <section className={s.section}>
-        <div className={s.sectionHeader}><IconCopy size={15} stroke={1.6} /><span>Share your look</span></div>
-        <p className={s.sectionDesc}>Copy your whole look (colors, theme, fonts, cards, layout) as a code, or paste one to use it.</p>
-        <div className={s.keyRow}>
-          <button type="button" className={s.testBtn} onClick={exportLook}><IconCopy size={13} /> Copy my look</button>
-          <div className={`${s.keyInputWrap} hasRing`}>
-            <input className={s.keyInput} placeholder="Paste a KOZO- code" value={code} onChange={e => setCode(e.target.value)} spellCheck={false} aria-label="Look code" />
-          </div>
-          <button type="button" className={s.testBtn} onClick={importLook} disabled={!code.trim()}>Use it</button>
-        </div>
-        {codeMsg && <StatusLine type={codeMsg.type}>{codeMsg.text}</StatusLine>}
-      </section>
-    </>
   )
-}
-
-function AppearanceCustomize() {
-  const { prefs, setPrefs } = useAppearance()
-  const [games, setGames] = useState([])
-  useEffect(() => {
-    window.kozo?.api?.games?.list?.().then(r => {
-      if (r?.ok) setGames((r.data || []).filter(g => g.hero_local_path || g.banner_local_path))
-    })
-  }, [])
-  const setCard = (k, v) => setPrefs(p => ({ ...p, cards: { ...p.cards, [k]: v } }))
-  const setBg = (patch) => setPrefs(p => ({ ...p, bg: { ...p.bg, ...patch } }))
-  // Up or down within its group; past the group's edge it moves into the next group (the first
-  // of DISCOVER going up becomes the last of PLAY), so the titles always stay over their tabs.
-  function moveNav(path, d) {
-    setPrefs(p => {
-      const nav = groupNav(p.nav)
-      const i = nav.findIndex(n => n.path === path)
-      if (i < 0) return p
-      const gi = NAV_GROUP_ORDER.indexOf(nav[i].group)
-      const same = nav.filter(n => n.group === nav[i].group)
-      const k = same.findIndex(n => n.path === path)
-      const edge = d < 0 ? k === 0 : k === same.length - 1
-      if (!edge) {
-        const j = nav.findIndex(n => n.path === same[k + d].path)
-        ;[nav[i], nav[j]] = [nav[j], nav[i]]
-        return { ...p, nav }
-      }
-      const to = NAV_GROUP_ORDER[gi + d]
-      if (!to) return p
-      const [it] = nav.splice(i, 1)
-      const moved = { ...it, group: to }
-      // Up: the end of the group above; down: the start of the group below.
-      const at = d < 0 ? nav.map(n => n.group).lastIndexOf(to) + 1 : nav.findIndex(n => n.group === to)
-      nav.splice(at < 0 ? nav.length : at, 0, moved)
-      return { ...p, nav: groupNav(nav) }
-    })
-  }
-  const toggleNav = (path) => setPrefs(p => ({ ...p, nav: p.nav.map(n => (n.path === path ? { ...n, hidden: !n.hidden } : n)) }))
-  async function chooseImage() {
-    const r = await window.kozo?.api?.dialog?.pickWallpaper?.()
-    if (r?.ok && r.data) setBg({ mode: 'image', image: r.data })
-  }
-
-  return (
-    <>
-      <section className={s.section}>
-        <div className={s.sectionHeader}>
-          <IconLayoutSidebar size={15} stroke={1.6} />
-          <span>Sidebar and start page</span>
-        </div>
-        <Segmented label="Style" value={prefs.sidebar || 'full'} onChange={v => setPrefs({ sidebar: v })}
-          options={[{ value: 'full', label: 'Full' }, { value: 'rail', label: 'Slim (icons only)' }]} />
-        <p className={s.sectionDesc}>Reorder the sidebar tabs or hide the ones you don't use. Move a tab past a title to put it in that group. Library always stays.</p>
-        <div className={s.navList} data-nav-order="">
-          {(() => {
-            const nav = groupNav(prefs.nav)
-            return NAV_GROUP_ORDER.map((group, gi) => {
-              const rows = nav.filter(n => n.group === group)
-              return (
-                <React.Fragment key={group}>
-                  <div className={s.navGroupHead}>{group}</div>
-                  {!rows.length && <div className={s.navGroupEmpty}>No tabs here yet. Move one in with the arrows.</div>}
-                  {rows.map((n, k) => {
-                    const item = NAV_ITEMS.find(x => x.path === n.path)
-                    if (!item) return null
-                    const upTo = k === 0 ? NAV_GROUP_ORDER[gi - 1] : null
-                    const downTo = k === rows.length - 1 ? NAV_GROUP_ORDER[gi + 1] : null
-                    const firstAll = gi === 0 && k === 0
-                    const lastAll = gi === NAV_GROUP_ORDER.length - 1 && k === rows.length - 1
-                    return (
-                      <div key={n.path} className={`${s.navRow} ${n.hidden ? s.navRowHidden : ''}`}>
-                        <item.Icon size={16} stroke={1.6} />
-                        <span className={s.navRowLabel}>{item.label}</span>
-                        <button type="button" className={s.navRowBtn} onClick={() => moveNav(n.path, -1)} disabled={firstAll}
-                          aria-label={upTo ? `Move ${item.label} to ${upTo}` : `Move ${item.label} up`} title={upTo ? `Move to ${upTo}` : 'Up'}><IconArrowUp size={14} /></button>
-                        <button type="button" className={s.navRowBtn} onClick={() => moveNav(n.path, 1)} disabled={lastAll}
-                          aria-label={downTo ? `Move ${item.label} to ${downTo}` : `Move ${item.label} down`} title={downTo ? `Move to ${downTo}` : 'Down'}><IconArrowDown size={14} /></button>
-                        <button type="button" className={s.navRowBtn} onClick={() => toggleNav(n.path)} disabled={n.path === '/'}
-                          aria-label={n.hidden ? `Show ${item.label}` : `Hide ${item.label}`} title={n.hidden ? 'Show' : 'Hide'}>
-                          {n.hidden ? <IconEyeOff size={14} /> : <IconEye size={14} />}
-                        </button>
-                      </div>
-                    )
-                  })}
-                </React.Fragment>
-              )
-            })
-          })()}
-        </div>
-        <Segmented label="Start page" value={prefs.startPage || '/'} onChange={v => setPrefs({ startPage: v })}
-          options={START_PAGES} wrap />
-      </section>
-
-      <section className={s.section}>
-        <div className={s.sectionHeader}>
-          <IconTextSize size={15} stroke={1.6} />
-          <span>Size and density</span>
-        </div>
-        <div className={s.segList}>
-          <Segmented label={`UI scale ${Math.round((prefs.scale || 1) * 100)}%`} value={prefs.scale} onChange={v => setPrefs({ scale: v })}
-            options={[{ value: 0.9, label: '90%' }, { value: 1, label: '100%' }, { value: 1.1, label: '110%' }, { value: 1.25, label: '125%' }]} />
-          <Segmented label="Spacing" value={prefs.density} onChange={v => setPrefs({ density: v })}
-            options={[{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }]} />
-          <Segmented label="Corners" value={prefs.corners} onChange={v => setPrefs({ corners: v })}
-            options={[{ value: 'sharp', label: 'Sharp' }, { value: 'default', label: 'Default' }, { value: 'round', label: 'Round' }]} />
-        </div>
-      </section>
-
+  const motion = (
       <section className={s.section}>
         <div className={s.sectionHeader}>
           <IconSparkles size={15} stroke={1.6} />
@@ -2075,7 +2060,8 @@ function AppearanceCustomize() {
             options={[{ value: 'heavy', label: 'Heavy' }, { value: 'soft', label: 'Soft' }, { value: 'off', label: 'Off' }]} />
         </div>
       </section>
-
+  )
+  const background = (
       <section className={s.section}>
         <div className={s.sectionHeader}>
           <IconPhoto size={15} stroke={1.6} />
@@ -2112,21 +2098,105 @@ function AppearanceCustomize() {
           )}
         </div>
       </section>
+  )
+  const share = (
+      <section className={s.section}>
+        <div className={s.sectionHeader}><IconCopy size={15} stroke={1.6} /><span>Share your look</span></div>
+        <p className={s.sectionDesc}>Copy your whole look (colors, theme, fonts, cards, layout) as a code, or paste one to use it.</p>
+        <div className={s.keyRow}>
+          <button type="button" className={s.testBtn} onClick={exportLook}><IconCopy size={13} /> Copy my look</button>
+          <div className={`${s.keyInputWrap} hasRing`}>
+            <input className={s.keyInput} placeholder="Paste a KOZO- code" value={code} onChange={e => setCode(e.target.value)} spellCheck={false} aria-label="Look code" />
+          </div>
+          <button type="button" className={s.testBtn} onClick={importLook} disabled={!code.trim()}>Use it</button>
+        </div>
+        {codeMsg && <StatusLine type={codeMsg.type}>{codeMsg.text}</StatusLine>}
+      </section>
+  )
+  const reset = (
       <div>
-        <button type="button" className={s.testBtn} onClick={() => setPrefs(DEFAULT_APPEARANCE)}>
+        <button type="button" className={s.testBtn} onClick={() => setPrefs(p => ({ ...DEFAULT_APPEARANCE, nav: p.nav, navGroups: p.navGroups, sidebar: p.sidebar, sidebarSide: p.sidebarSide, sidebarWidth: p.sidebarWidth, startPage: p.startPage, pageWidth: p.pageWidth, gamePage: p.gamePage, gameListEdit: p.gameListEdit, hideLibraryHiddenTab: p.hideLibraryHiddenTab, hideLibraryRemovedTab: p.hideLibraryRemovedTab, hideUpcomingHero: p.hideUpcomingHero }))}>
           <IconRefresh size={14} stroke={1.7} /> Reset appearance
         </button>
       </div>
-    </>
   )
+  const pages = (
+      <section className={s.section}>
+        <div className={s.sectionHeader}><IconLayoutGrid size={15} stroke={1.6} /><span>Pages</span></div>
+        <div className={s.segList}>
+          <Segmented label="Start page" value={prefs.startPage || '/'} onChange={v => setPrefs({ startPage: v })}
+            options={START_PAGES} wrap />
+          <Segmented label="Page width" value={prefs.pageWidth} onChange={v => setPrefs({ pageWidth: v })}
+            options={[{ value: 'full', label: 'Full window' }, { value: 'centered', label: 'Centered' }]} />
+        </div>
+      </section>
+  )
+  const gamePage = (
+      <section className={s.section}>
+        <div className={s.sectionHeader}><IconLayoutCards size={15} stroke={1.6} /><span>Game page</span></div>
+        <p className={s.sectionDesc}>The layout of a game's own page. The switch at the top of every game page changes it too.</p>
+        <div className={s.cardStyles} role="radiogroup" aria-label="Game page layout">
+          {[
+            { value: 'store', label: 'Store', desc: 'Cover beside the name, your stats in a side panel' },
+            { value: 'cinematic', label: 'Cinematic', desc: 'Big art with the name and stats over it' },
+          ].map(c => (
+            <button key={c.value} type="button" role="radio" aria-checked={prefs.gamePage === c.value}
+              className={`${s.cardStyleTile} ${prefs.gamePage === c.value ? s.cardStyleOn : ''}`} onClick={() => setPrefs({ gamePage: c.value })}>
+              <span className={s.cardStyleText}><strong>{c.label}</strong><small>{c.desc}</small></span>
+              {prefs.gamePage === c.value && <IconCheck size={14} stroke={2.6} className={s.cardStyleCheck} />}
+            </button>
+          ))}
+        </div>
+      </section>
+  )
+  const listWindow = (
+      <section className={s.section}>
+        <div className={s.sectionHeader}><IconLayoutCards size={15} stroke={1.6} /><span>Game List window</span></div>
+        <p className={s.sectionDesc}>Where a game's status and play plan go in the window that opens from the Game List.</p>
+        <div className={s.cardStyles} role="radiogroup" aria-label="Game List window">
+          {[
+            { value: 'tab', label: 'Edit tab', desc: 'The Overview looks like Upcoming. Everything you change is in the Edit tab' },
+            { value: 'overview', label: 'On the Overview', desc: 'Status and play plan beside the trailer, one click less' },
+          ].map(c => (
+            <button key={c.value} type="button" role="radio" aria-checked={prefs.gameListEdit === c.value}
+              className={`${s.cardStyleTile} ${prefs.gameListEdit === c.value ? s.cardStyleOn : ''}`} onClick={() => setPrefs({ gameListEdit: c.value })}>
+              <span className={s.cardStyleText}><strong>{c.label}</strong><small>{c.desc}</small></span>
+              {prefs.gameListEdit === c.value && <IconCheck size={14} stroke={2.6} className={s.cardStyleCheck} />}
+            </button>
+          ))}
+        </div>
+      </section>
+  )
+  const showHide = (
+      <section className={s.section}>
+        <div className={s.sectionHeader}><IconEye size={15} stroke={1.6} /><span>Show or hide</span></div>
+        <div className={s.toggleList}>
+          <ToggleRow label="Hidden games in the Library" desc="The Hidden tab. Off: hidden games are nowhere in the Library, still tracked and counted. Ctrl+K finds them." checked={!prefs.hideLibraryHiddenTab} onChange={v => setPrefs({ hideLibraryHiddenTab: !v })} />
+          <ToggleRow label="Removed games in the Library" desc="The Removed tab. Off: removed games are nowhere in the Library. Their hours stay, and Ctrl+K finds one to restore it from its page." checked={!prefs.hideLibraryRemovedTab} onChange={v => setPrefs({ hideLibraryRemovedTab: !v })} />
+          <ToggleRow label="Upcoming banner" desc="The big rotating banner and This week row on Upcoming." checked={!prefs.hideUpcomingHero} onChange={v => setPrefs({ hideUpcomingHero: !v })} />
+        </div>
+      </section>
+  )
+  const order = view === 'layout'
+    ? [<SidebarEditor key="sidebar" />, pages, gamePage, listWindow, showHide]
+    : [theme, color, text, size, cards, effects, motion, background, share, reset]
+  return <>{order.map((el, i) => <React.Fragment key={i}>{el}</React.Fragment>)}</>
 }
 
 // ── Tab: Appearance ──────────────────────────────────────────────────────────
 function AppearanceTab() {
   return (
     <div className={s.tabContent}>
-      <LookCustomize />
-      <AppearanceCustomize />
+      <Customize view="look" />
+    </div>
+  )
+}
+
+// ── Tab: Layout ──────────────────────────────────────────────────────────────
+function LayoutTab() {
+  return (
+    <div className={s.tabContent}>
+      <Customize view="layout" />
     </div>
   )
 }
@@ -2182,6 +2252,7 @@ const FEATURE_GROUPS = [
       { Icon: IconUser,      name: 'Your profile', go: '/profile',  desc: 'A profile page with a cropped avatar & banner, banner themes, a title, and a showcase of your favorite games.' },
       { Icon: IconBolt,      name: 'XP & levels', go: '/profile',   desc: 'Earn XP from playtime, rare achievements, play streaks and finished games, and a new title at every level from Rookie to Mythic, shown on your profile.' },
       { Icon: IconPalette,   name: 'Custom accent', go: 'tab:appearance', desc: 'Pick any accent (presets or custom hex), it themes the whole app, badges, and the live overlay.' },
+      { Icon: IconLayoutSidebar, name: 'Your own sidebar', go: 'tab:layout', desc: "Group the sidebar's tabs your way: rename the groups, add your own and drag tabs between them, or right-click the sidebar." },
     ],
   },
   {
@@ -2193,6 +2264,7 @@ const FEATURE_GROUPS = [
       { Icon: IconRocket,    name: 'Open KoZo from anywhere', go: 'tab:shortcuts', desc: 'Press Ctrl+Shift+K, or hold the Xbox button on a controller for a second (pick another combo in Shortcuts), to bring KoZo up (in Big Picture) even when it is closed to the tray.' },
       { Icon: IconDeviceTv,  name: 'Big Picture', go: '/big', desc: 'Full screen for the TV: big posters, your recent games and Up next, made for the controller.' },
       { Icon: IconBrandDiscord, name: 'Discord status', go: 'tab:accounts', desc: 'Discord shows the game you are playing, your KoZo level and your hours in it.' },
+      { Icon: IconDeviceMobile, name: 'KoZo on your phone', go: 'tab:phone', desc: 'Your Game List, Discounts, Upcoming and Library on your phone, anywhere, even with this PC off. Changes you make there reach this PC.' },
       { Icon: IconDeviceGamepad2, name: 'Controller control', go: 'tab:shortcuts', desc: 'Drive the whole app with a controller: D-pad to move, A to select, B to go back, X for options, Y to search, LB and RB to switch tabs.' },
     ],
   },
@@ -2424,18 +2496,20 @@ function AboutTab() {
 // ── Main ─────────────────────────────────────────────────────────────────────
 // Grouped like the sidebar: the app itself, your games, your data, help.
 const TABS = [
-  { key: 'general',    label: 'General',    group: 'App',   Icon: IconSettings,   desc: 'Starting with Windows and graphics.' },
-  { key: 'appearance', label: 'Appearance', group: 'App',   Icon: IconPalette,    desc: 'Colors, the sidebar, sizes, animations, a background picture and what cards show.' },
+  { key: 'general',    label: 'General',    group: 'App',   Icon: IconSettings,   desc: 'Starting with Windows, what KoZo does when a game starts, notifications, suggestions and graphics.' },
+  { key: 'appearance', label: 'Appearance', group: 'App',   Icon: IconPalette,    desc: 'Theme, colors, text, game cards, glow, animations and a background picture.' },
+  { key: 'layout',     label: 'Layout',     group: 'App',   Icon: IconLayoutSidebar, desc: 'The sidebar and its groups, the start page, and how game pages and windows are laid out.' },
   { key: 'shortcuts',  label: 'Shortcuts',  group: 'App',   Icon: IconKeyboard,   desc: 'Every keyboard shortcut and controller button.' },
-  { key: 'tracking',   label: 'Tracking',   group: 'Games', Icon: IconClock,      desc: 'How playtime is counted, and where KoZo looks for your games.' },
-  { key: 'accounts',   label: 'Connections', group: 'Games', Icon: IconPlugConnected, desc: 'Steam, Discord, covers and Google Drive.' },
+  { key: 'tracking',   label: 'Tracking',   group: 'Games', Icon: IconClock,      desc: 'How playtime is counted, where KoZo looks for your games, and achievement files on this PC.' },
+  { key: 'accounts',   label: 'Connections', group: 'Games', Icon: IconPlugConnected, desc: 'Steam, Discord, covers for games not on Steam, and Google Drive.' },
+  { key: 'phone',      label: 'Phone',      group: 'Games', Icon: IconDeviceMobile, desc: 'KoZo on your phone: your Game List, Discounts, Upcoming and Library anywhere, synced with this PC.' },
   { key: 'data',       label: 'Backups',    group: 'Data',  Icon: IconArchive,    desc: 'Your game saves and your library, backed up on their own.' },
   { key: 'storage',    label: 'Storage',    group: 'Data',  Icon: IconDeviceFloppy, desc: 'How much space your games use on each disk.' },
   { key: 'features',   label: 'Features',   group: 'Help',  Icon: IconLayoutGrid, desc: 'Everything KoZo can do, with a link to each.' },
   { key: 'about',      label: 'About',      group: 'Help',  Icon: IconInfoCircle, desc: 'Version, updates, diagnostics and the walkthrough.' },
 ]
 // Old tab names (links from other pages) land on their new home.
-const TAB_ALIASES = { steam: 'accounts', scan: 'tracking' }
+const TAB_ALIASES = { steam: 'accounts', scan: 'tracking', backups: 'data', sidebar: 'layout' }
 
 export default function Settings() {
   // `?tab=<key>` (or an old alias) opens that tab; links and the URL stay in step.
@@ -2475,6 +2549,8 @@ export default function Settings() {
           {tab === 'accounts'   && <SteamTab />}
           {tab === 'tracking'   && <TrackingTab />}
           {tab === 'appearance' && <AppearanceTab />}
+          {tab === 'layout'     && <LayoutTab />}
+          {tab === 'phone'      && <PhoneTab />}
           {tab === 'data'       && <BackupsTab onManageSaves={setSaveGame} />}
           {tab === 'storage'    && <StorageTab />}
           {tab === 'about'      && <AboutTab />}

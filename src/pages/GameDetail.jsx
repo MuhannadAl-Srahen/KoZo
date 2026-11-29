@@ -1036,6 +1036,7 @@ export default function GameDetail() {
           )}
           <div className={s.frame}>
             <div className={s.tabs}>
+              <span className={s.tabsBg} aria-hidden="true" />
               <Skeleton w={112} h={34} r={17} /><Skeleton w={150} h={34} r={17} /><Skeleton w={110} h={34} r={17} />
             </div>
             <div className={s.body}>
@@ -1408,7 +1409,7 @@ export default function GameDetail() {
 
         <div className={s.frame}>
           {/* Tabs (sticky while the page scrolls) */}
-          <div className={s.tabs}><div className={s.tabsScroll} role="tablist">
+          <div className={s.tabs}><span className={s.tabsBg} aria-hidden="true" /><div className={s.tabsScroll} role="tablist">
             {TABS.map(t => (
               <button key={t.key} role="tab" aria-selected={shownTab === t.key}
                 className={`${s.tab} ${shownTab === t.key ? s.tabActive : ''}`} onClick={() => setTab(t.key)}>

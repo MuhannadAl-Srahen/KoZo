@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { NavLink, useLocation } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   IconSearch,
   IconLayoutGrid,
@@ -11,11 +11,14 @@ import {
   IconFlag,
   IconChartBar,
   IconSettings, IconDeviceTv, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand,
-  IconDownload, IconLoader2, IconRefresh,
+  IconDownload, IconLoader2, IconRefresh, IconPencil, IconArrowUp, IconArrowDown, IconTrash, IconEyeOff,
+  IconFolderPlus, IconFolder, IconAdjustments,
 } from '@tabler/icons-react'
 import HoneycombLogo from './HoneycombLogo'
 import { fileUrl } from '../lib/utils'
-import { useAppearance, groupNav } from '../context/AppearanceContext'
+import { useAppearance } from '../context/AppearanceContext'
+import { sidebarRows, moveTabTo, groupNav, addGroup, renameGroup, moveGroup, removeGroup, newGroupId, GROUP_NAME_MAX, MAX_GROUPS } from '../lib/navGroups'
+import ContextMenu from './ui/ContextMenu'
 import s from './Sidebar.module.css'
 
 function initials(name) {
@@ -84,10 +87,29 @@ export const NAV_ITEMS = [
   { path: '/activity',      label: 'Activity',     Icon: IconChartBar },
 ]
 
-// A title over each group's first tab. The groups (PLAY, DISCOVER) and which tab is in which come
-// from Settings > Appearance (AppearanceContext groupNav), so the titles stay with any order.
-function withGroups(items) {
-  return items.map((it, i) => ({ ...it, head: i === 0 || items[i - 1].group !== it.group ? it.group : null }))
+// A title over each group's first tab. The groups (PLAY, DISCOVER and any the user adds) and
+// which tab is in which come from Settings > Layout or this sidebar's right-click menu
+// (lib/navGroups.js), so the titles stay with any order.
+
+// A group's title being renamed in place: Enter or leaving it saves, Escape cancels.
+function GroupNameInput({ name, onDone }) {
+  const ref = useRef(null)
+  useEffect(() => { ref.current?.focus(); ref.current?.select() }, [])
+  return (
+    <input
+      ref={ref}
+      className={s.groupInput}
+      defaultValue={name}
+      maxLength={GROUP_NAME_MAX}
+      aria-label="Group name"
+      data-sidebar-group-input=""
+      onKeyDown={e => {
+        if (e.key === 'Enter') { e.preventDefault(); onDone(e.currentTarget.value) }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onDone(null) }
+      }}
+      onBlur={e => onDone(e.currentTarget.value)}
+    />
+  )
 }
 
 function formatSessionTime(startedAt, idleSeconds = 0) {
@@ -119,11 +141,63 @@ function LiveElapsed({ startedAt, idleSeconds, idle }) {
 export default function Sidebar() {
   // Tab order and hidden tabs come from Settings → Appearance.
   const { prefs, setPrefs } = useAppearance()
-  const navItems = withGroups(groupNav(prefs.nav)
-    .filter(n => !n.hidden)
-    .map(n => { const item = NAV_ITEMS.find(i => i.path === n.path); return item && { ...item, group: n.group } })
-    .filter(Boolean))
+  const navigate = useNavigate()
+  const groups = prefs.navGroups
+  const navItems = sidebarRows(prefs.nav, groups, NAV_ITEMS)
   const rail = prefs.sidebar === 'rail'
+  // Right-click on a tab or a group title: { x, y, path?, group }.
+  const [menu, setMenu] = useState(null)
+  const [renaming, setRenaming] = useState(null)   // a group id
+  const editSidebar = () => navigate('/settings?tab=layout')
+  function finishRename(id, value) {
+    setRenaming(null)
+    if (value != null) setPrefs(p => ({ ...p, navGroups: renameGroup(p.navGroups, id, value) }))
+  }
+  function menuItems() {
+    if (!menu) return []
+    const g = groups.find(x => x.id === menu.group)
+    const gi = groups.findIndex(x => x.id === menu.group)
+    const others = groups.filter(x => x.id !== menu.group)
+    const edit = { label: 'Edit the sidebar…', Icon: IconAdjustments, onClick: editSidebar }
+    if (menu.path) {
+      const item = NAV_ITEMS.find(i => i.path === menu.path)
+      const moveTo = (id) => setPrefs(p => {
+        const count = groupNav(p.nav, p.navGroups).filter(n => n.group === id).length
+        return { ...p, nav: moveTabTo(p.nav, p.navGroups, menu.path, id, count) }
+      })
+      return [
+        { section: item?.label || 'Tab' },
+        { label: 'Move to', Icon: IconFolder, sub: [
+          ...others.map(x => ({ label: x.name, onClick: () => moveTo(x.id) })),
+          groups.length < MAX_GROUPS && { label: 'A new group', Icon: IconFolderPlus, onClick: () => {
+            const id = newGroupId()
+            setPrefs(p => {
+              const r = addGroup(p.navGroups, '', id)
+              return r.id ? { ...p, navGroups: r.groups, nav: moveTabTo(p.nav, r.groups, menu.path, r.id, 0) } : p
+            })
+            if (!rail) setRenaming(id)
+            else editSidebar()
+          } },
+        ] },
+        menu.path !== '/' && { label: `Hide ${item?.label || 'this tab'}`, Icon: IconEyeOff, onClick: () => setPrefs(p => ({ ...p, nav: p.nav.map(n => (n.path === menu.path ? { ...n, hidden: true } : n)) })) },
+        { divider: true },
+        g && !rail && { label: `Rename ${g.name}`, Icon: IconPencil, onClick: () => setRenaming(g.id) },
+        edit,
+      ]
+    }
+    if (!g) return [edit]
+    return [
+      { section: g.name },
+      !rail && { label: 'Rename', Icon: IconPencil, onClick: () => setRenaming(g.id) },
+      { label: 'Move up', Icon: IconArrowUp, disabled: gi === 0, onClick: () => setPrefs(p => ({ ...p, navGroups: moveGroup(p.navGroups, g.id, -1) })) },
+      { label: 'Move down', Icon: IconArrowDown, disabled: gi === groups.length - 1, onClick: () => setPrefs(p => ({ ...p, navGroups: moveGroup(p.navGroups, g.id, 1) })) },
+      groups.length > 1 && { label: 'Remove this group', Icon: IconTrash, danger: true,
+        confirm: `Remove? Its tabs go to ${(groups[gi - 1] || groups[gi + 1]).name}`,
+        onClick: () => setPrefs(p => { const r = removeGroup(p.nav, p.navGroups, g.id); return { ...p, nav: r.nav, navGroups: r.groups } }) },
+      { divider: true },
+      edit,
+    ]
+  }
   const [activeSession, setActiveSession] = useState(null)
   const [profile, setProfile] = useState({ name: 'Player', avatar: '' })
   // Tracked games released but not yet acknowledged → badge on "Upcoming".
@@ -298,10 +372,15 @@ export default function Sidebar() {
 
       {/* Navigation */}
       <nav className={s.nav}>
-        {navItems.map(({ path, label, Icon, head }) => (
+        {navItems.map(({ path, label, Icon, head, group }) => (
           <React.Fragment key={path}>
-            {head && <div className={s.groupHead}>{head}</div>}
+            {head != null && (renaming === group && !rail
+              ? <GroupNameInput name={head} onDone={(v) => finishRename(group, v)} />
+              : <div className={s.groupHead} data-sidebar-group={group} title={rail ? head : 'Right-click to rename or move this group'}
+                  onContextMenu={e => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, group }) }}
+                  onDoubleClick={() => !rail && setRenaming(group)}>{head}</div>)}
             <NavLink
+              onContextMenu={e => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, path, group }) }}
               to={path}
               end={path === '/'}
               data-gpnav=""
@@ -323,6 +402,7 @@ export default function Sidebar() {
           </React.Fragment>
         ))}
       </nav>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
 
       {/* Bottom */}
       <div className={s.bottomArea}>
