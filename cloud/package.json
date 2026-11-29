@@ -1,0 +1,15 @@
+{
+  "name": "kozo-cloud",
+  "private": true,
+  "type": "module",
+  "description": "KoZo's phone service (Cloudflare Pages + D1). Not part of the Electron app.",
+  "scripts": {
+    "dev": "wrangler pages dev --binding DEV=1",
+    "db:local": "wrangler d1 execute kozo --local --file schema.sql",
+    "db:remote": "wrangler d1 execute kozo --remote --file schema.sql",
+    "deploy": "wrangler pages deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.169.0"
+  }
+}

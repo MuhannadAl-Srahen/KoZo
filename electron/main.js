@@ -17,7 +17,10 @@ protocol.registerSchemesAsPrivileged([
 // (In a packaged build the .exe is KoZo.exe so child processes also read "KoZo";
 // in `npm run dev` the binary is electron.exe so children still show "Electron".)
 app.setName('KoZo')
-app.setAppUserModelId('com.kozo.gametracker')
+// A development run gets its own id. Sharing the installed app's made Windows file
+// KoZo's notifications under "Electron" with Electron's icon: a dev run left an
+// Electron.lnk in the Start Menu carrying com.kozo.gametracker (the maker's 1.14.0).
+app.setAppUserModelId(app.isPackaged ? 'com.kozo.gametracker' : 'com.kozo.gametracker.dev')
 try { process.title = 'KoZo' } catch {}
 
 // Single-instance lock — prevents a second launch (e.g. autostart + manual open)
@@ -195,6 +198,8 @@ function createWindow() {
     // A new KoZo released while it sat in the tray is found when the window opens, not only from
     // Settings (appUpdater, at most every 20 minutes).
     try { require('./services/appUpdater').checkOnShow() } catch {}
+    // Changes made on the phone show up when the window opens (services/cloudSync.js).
+    try { require('./services/cloudSync').onShow() } catch {}
     checkInstalled()
     armFastInstallCheck({ now: true, steam: 'force' })
   })
@@ -595,6 +600,8 @@ Close any program that may be using it and start KoZo again.`)
   // "It's out now!" — notify when a tracked upcoming game's release date passes.
   try { require('./services/releaseWatch').start() } catch {}
   try { require('./services/deals').start() } catch {}
+  // KoZo on your phone: does nothing until signed in (Settings > Phone).
+  try { require('./services/cloudSync').start() } catch {}
   // Smart suggestions: carry over last month's plan, games you stopped playing (once a day).
   try { require('./services/suggestions').start() } catch {}
   setTimeout(() => { watcher.runWhenIdle('suggestionsCheck', () => require('./services/suggestions').check()) }, 60000)

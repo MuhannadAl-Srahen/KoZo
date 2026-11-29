@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('kozo', {
   // Bumped with every preload/IPC change. The renderer compares it to its own
   // copy (src/components/UpdateBanner.jsx) to spot a main process that is
   // older than the UI it is showing (a dev session that was never restarted).
-  rev: 43,
+  rev: 45,
   // Settings → Appearance → UI scale.
   ui: {
     // The saved look ({ appearance, accent }), read at once before the first render, so
@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('kozo', {
       switchToSteam: (id) => ipcRenderer.invoke('games:switchToSteam', id),
       dismissSteamCopy: (id) => ipcRenderer.invoke('games:dismissSteamCopy', id),
       add: (data) => ipcRenderer.invoke('games:add', data),
+      findSame: (q) => ipcRenderer.invoke('games:findSame', q),
+      linkSteam: (id, data) => ipcRenderer.invoke('games:linkSteam', id, data),
       planMonth: (gameIds, month) => ipcRenderer.invoke('games:planMonth', gameIds, month),
       bulkUpdate: (ids, patch) => ipcRenderer.invoke('games:bulkUpdate', ids, patch),
       bulkRestore: (before) => ipcRenderer.invoke('games:bulkRestore', before),
@@ -180,6 +182,7 @@ contextBridge.exposeInMainWorld('kozo', {
       refreshManifest: () => ipcRenderer.invoke('saves:refreshManifest'),
       detect: () => ipcRenderer.invoke('saves:detect'),
       moveBase: () => ipcRenderer.invoke('saves:moveBase'),
+      moveHome: () => ipcRenderer.invoke('saves:moveHome'),
       restorePlan: () => ipcRenderer.invoke('saves:restorePlan'),
       restoreMany: (items) => ipcRenderer.invoke('saves:restoreMany', items),
       getAutoBackup: () => ipcRenderer.invoke('saves:getAutoBackup'),
@@ -228,6 +231,16 @@ contextBridge.exposeInMainWorld('kozo', {
       news: () => ipcRenderer.invoke('drive:news'),
       newsSeen: () => ipcRenderer.invoke('drive:newsSeen'),
       checkNews: () => ipcRenderer.invoke('drive:checkNews'),
+    },
+    // KoZo on your phone (services/cloudSync.js).
+    cloud: {
+      status: () => ipcRenderer.invoke('cloud:status'),
+      signIn: () => ipcRenderer.invoke('cloud:signIn'),
+      signOut: () => ipcRenderer.invoke('cloud:signOut'),
+      syncNow: () => ipcRenderer.invoke('cloud:syncNow'),
+      devices: () => ipcRenderer.invoke('cloud:devices'),
+      removeDevice: (id) => ipcRenderer.invoke('cloud:removeDevice', id),
+      deleteAll: () => ipcRenderer.invoke('cloud:deleteAll'),
     },
     deals: {
       list: (opts) => ipcRenderer.invoke('deals:list', opts),
@@ -384,6 +397,7 @@ contextBridge.exposeInMainWorld('kozo', {
       onAppUpdate: sub('app:update', pass),
       onReleasesChanged: sub('releases:changed', pass),
       onDriveStatus: sub('drive:status', pass),
+      onCloudChanged: sub('cloud:changed', pass),
       onDriveOffer: sub('drive:offer', pass),
       onDriveNews: sub('drive:news', pass),
       onDriveRestoreProgress: sub('drive:restoreProgress', pass),

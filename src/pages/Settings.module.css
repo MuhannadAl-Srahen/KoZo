@@ -1176,3 +1176,27 @@
 :global(html[data-motion]) .section:nth-of-type(2) { animation-delay: 30ms; }
 :global(html[data-motion]) .section:nth-of-type(3) { animation-delay: 60ms; }
 :global(html[data-motion]) .section:nth-of-type(n+4) { animation-delay: 90ms; }
+
+/* Layout > Sidebar > Groups and tabs (SidebarEditor): each group's title is a box to type its
+   name in, with its count and arrows; tabs drag between groups, a line shows where one lands. */
+.navList { max-width: 560px; }
+.navGroupHead {
+  display: flex; align-items: center; gap: var(--sp-6);
+  padding: var(--sp-8) var(--sp-12) var(--sp-6);
+}
+.navGroupName {
+  flex: 1; min-width: 0;
+  padding: 4px var(--sp-6); margin-left: calc(-1 * var(--sp-6));
+  font: inherit; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--text-secondary); background: transparent;
+  border: 1px solid transparent; border-radius: var(--r-input); outline: none;
+}
+.navGroupName:hover { border-color: var(--border); }
+.navGroupName:focus { color: var(--text-primary); background: var(--surface-3); border-color: var(--ab); }
+.navGroupCount { font-size: var(--fs-xs); color: var(--text-muted); letter-spacing: 0; text-transform: none; font-weight: 500; margin-right: var(--sp-4); white-space: nowrap; }
+.navRow[draggable] { cursor: grab; }
+.navGrip { color: var(--text-muted); flex-shrink: 0; margin-right: calc(-1 * var(--sp-4)); }
+.navRowDragging { opacity: 0.45; }
+.dropBefore { box-shadow: inset 0 2px 0 var(--a); }
+.dropAfter { box-shadow: inset 0 -2px 0 var(--a); }
+.dropInto { box-shadow: inset 0 0 0 1px var(--ab); color: var(--a); }

@@ -29,10 +29,12 @@ const PAGES = [
   { label: 'Big Picture', to: '/big' },
   { label: 'Settings', to: '/settings' },
   { label: 'Appearance', to: '/settings?tab=appearance', hint: 'Settings' },
+  { label: 'Layout and sidebar', to: '/settings?tab=layout', hint: 'Settings' },
   { label: 'Shortcuts', to: '/settings?tab=shortcuts', hint: 'Settings' },
   { label: 'Tracking', to: '/settings?tab=tracking', hint: 'Settings' },
   { label: 'Connections', to: '/settings?tab=accounts', hint: 'Settings' },
-  { label: 'Backups', to: '/settings?tab=backups', hint: 'Settings' },
+  { label: 'KoZo on your phone', to: '/settings?tab=phone', hint: 'Settings' },
+  { label: 'Backups', to: '/settings?tab=data', hint: 'Settings' },
   { label: 'Storage', to: '/settings?tab=storage', hint: 'Settings' },
   { label: 'About and updates', to: '/settings?tab=about', hint: 'Settings' },
 ]

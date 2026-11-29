@@ -342,7 +342,7 @@ function XpCardGhost() {
         </div>
       </div>
       <div className={s.xpBreakdown}>
-        {Array.from({ length: 4 }, (_, i) => (
+        {Array.from({ length: 5 }, (_, i) => (
           <Skeleton key={i} h={52} r="var(--r-input)" />
         ))}
       </div>
@@ -852,16 +852,19 @@ export default function Profile() {
 
                     {xp.streakRepair?.length > 0 && <StreakRepair days={xp.streakRepair} onDone={refreshStats} />}
 
-                    <div className={s.xpBreakdown}>
+                    {/* Five sources. The 100% bonus has no tile of its own (the maker: "remove this
+                        one"); it is counted in Achievements so the tiles still add up to the total,
+                        and How XP works explains it, like each rarity's XP. */}
+                    <div className={s.xpBreakdown} data-xp-sources="">
                       {[
                         { Icon: IconClock, label: 'Playtime', value: xp.breakdown.playtime, color: TINT_PLAY, sub: `${xp.playDays} days played` },
-                        { Icon: IconTrophy, label: 'Achievements', value: xp.breakdown.achievements, color: TINT_ACH, sub: `${xp.unlockCount} unlocked` },
-                        { Icon: IconAward, label: '100% games', value: xp.breakdown.perfect || 0, color: 'var(--rarity-ultra)', sub: xp.perfectCount ? `${xp.perfectCount} game${xp.perfectCount === 1 ? '' : 's'}` : 'none yet' },
+                        { Icon: IconTrophy, label: 'Achievements', value: xp.breakdown.achievements + (xp.breakdown.perfect || 0), color: TINT_ACH, sub: `${xp.unlockCount} unlocked`,
+                          tip: xp.breakdown.perfect ? `Includes +${xp.breakdown.perfect.toLocaleString()} for ${xp.perfectCount} game${xp.perfectCount === 1 ? '' : 's'} at 100%` : undefined },
                         { Icon: IconCircleCheckFilled, label: 'Finished', value: xp.breakdown.finished, color: TINT_GAMES, sub: `${xp.finishedCount} game${xp.finishedCount === 1 ? '' : 's'}${xp.replayCount ? `, ${xp.replayCount} again` : ''}` },
                         { Icon: IconTargetArrow, label: 'Milestones', value: xp.breakdown.milestones || 0, color: TINT_SESS, sub: milestoneSub(xp.milestones) },
                         { Icon: IconFlame, label: 'Streaks', value: xp.breakdown.streak, color: TINT_FIRE, sub: `best ${xp.longestStreak}d` },
                       ].map((b, i) => (
-                        <div key={b.label} className={s.xpSource} data-rise="" style={{ '--i': i + 1 }}>
+                        <div key={b.label} className={s.xpSource} data-rise="" style={{ '--i': i + 1 }} title={b.tip}>
                           <b.Icon size={15} stroke={1.7} style={{ color: b.color }} />
                           <span className={s.xpSourceVal}>+{b.value.toLocaleString()}</span>
                           <span className={s.xpSourceLabel} title={b.label}>{b.label}</span>
@@ -870,20 +873,6 @@ export default function Profile() {
                       ))}
                     </div>
 
-                    {/* Unlocks by rarity, and what each is worth: rarer is worth much more. */}
-                    {xp.byRarity && (
-                      <div className={s.xpRarity} data-xp-rarity="">
-                        {RARITY_ROWS.map(row => ({ ...row, xp: xp.rules?.rarity?.find(b => b.key === row.key)?.xp ?? row.xp })).map((r, i) => (
-                          <div key={r.key} className={s.xpRarityItem} data-rise="" style={{ '--rar': r.color, '--i': i + 3 }}
-                            title={`${r.name}: ${r.xp} XP each`}>
-                            <span className={s.xpRarityDot} />
-                            <span className={s.xpRarityName}>{r.name}</span>
-                            <span className={s.xpRarityCount}>{(xp.byRarity[r.key] || 0).toLocaleString()}</span>
-                            <span className={s.xpRarityEach}>{r.xp} XP each</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 )
               })()}

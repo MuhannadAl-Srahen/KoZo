@@ -779,6 +779,8 @@ function broadcast(channel, payload) {
   for (const w of require('electron').BrowserWindow.getAllWindows()) {
     try { if (!w.isDestroyed()) w.webContents.send(channel, payload) } catch {}
   }
+  // New prices reach the phone too (services/cloudSync.js; nothing when not signed in).
+  if (channel === 'deals:updated') { try { require('./cloudSync').markDirty() } catch {} }
 }
 
 // Sidebar badge: Game List games newly on sale since you last opened Deals.
@@ -876,6 +878,14 @@ function view(data) {
     const owned = ownedIds()
     return currentView(data, new Set(wantedIds(owned)), owned, new Set(targetRows().map(r => r.id)))
   } catch { return data }
+}
+
+// The stored answer as the Game List is now, without asking any store (the phone's copy,
+// services/cloudSync.js). null before the first answer.
+function stored() {
+  loadDisk()
+  if (!cache?.data) return null
+  return { at: cache.at || null, cc: cache.cc || null, data: view(cache.data) }
 }
 
 // The Game List changed (ipc.js: add, edit, delete, untrack, to the Library): an open
@@ -980,7 +990,7 @@ function start() {
   timer = setInterval(tick, 6 * 60 * 60 * 1000)
 }
 
-module.exports = { getDeals, moreDeals, saleMap, gamePrices, setTarget, refreshAlerts, lowInfo, markSeen, unseen, start, dealScore, wellReviewed, tasteMatch, tasteVector, forgetTaste, lowState, moneyText, targetState, alertChanges, cursorDone, freshIds,
+module.exports = { getDeals, moreDeals, saleMap, stored, gamePrices, setTarget, refreshAlerts, lowInfo, markSeen, unseen, start, dealScore, wellReviewed, tasteMatch, tasteVector, forgetTaste, lowState, moneyText, targetState, alertChanges, cursorDone, freshIds,
   listChanged, listState, removeFromList, currentView, ccFromCookies, storeCountry,
   alertAtLowest, isUsd, cheaperStore, lowestTarget, alertFixes, saleNews, unseenDetails, steamFloor,
   // For the checks in scripts/: what a price check says, without a store request.

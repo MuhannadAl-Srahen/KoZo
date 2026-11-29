@@ -436,10 +436,25 @@ app.whenReady().then(async () => {
     check('Game List window: one way into editing', steam.editButtons === 0, steam.editButtons)
     const plain = await open('Smoke Window Plain')
     check('Game List window: no Steam page keeps the small form', plain.width === Math.min(560, plain.room) && plain.tabs.length === 0 && /Status/i.test(plain.text), `${plain.width} of ${plain.room}`)
-    await ev(`location.hash = '#/settings?tab=appearance'; true`); await sleep(1800)
+    await ev(`location.hash = '#/settings?tab=layout'; true`); await sleep(1800)
     check('Settings: Game List window switch', await ev(`[...document.querySelectorAll('button[role=radio]')].some(b => b.innerText.includes('On the Overview'))`))
     await ev(`location.hash = '#/settings?tab=tracking'; true`); await sleep(1800)
     check('Settings: stop counting after switching away, 1 minute by default', await ev(`document.querySelector('[aria-label="Stop counting after switching away"] [aria-pressed=true]')?.innerText === '1m'`))
+    // Play Plan: a dropped game leaves the month's count (the maker: "what if I don't like it?").
+    const plan = await ev(`(async () => {
+      const d = new Date(), month = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')
+      const ids = []
+      for (const [name, status] of [['Smoke Window Plan Done', 'finished'], ['Smoke Window Plan Dropped', 'dropped'], ['Smoke Window Plan Next', 'want_to_play']]) {
+        const r = await ${api}.add({ name, steam_app_id: null, status, rating: null, game_id: null }); ids.push(r.data?.id ?? r.data)
+      }
+      await ${api}.planMonth(ids, month)
+      const sm = ((await ${api}.planSummary()).data || []).find(m => m.month === month) || {}
+      location.hash = '#/plan'
+      await new Promise(r => setTimeout(r, 2200))
+      return { sm, text: document.querySelector('.app-main')?.innerText || '' }
+    })()`)
+    const want = `${plan.sm.done} of ${plan.sm.total - plan.sm.dropped} done · ${plan.sm.dropped} dropped`
+    check('Play Plan: a dropped game leaves the count', plan.sm.dropped >= 1 && plan.text.includes(want), `${want} | ${JSON.stringify(plan.sm)}`)
     // Leave the list as it was: Pick for me below chooses from it.
     await ev(`(async () => {
       const rows = (await ${api}.list({ limit: 50 })).data?.items || []
@@ -684,12 +699,17 @@ app.whenReady().then(async () => {
       const wait = (ms) => new Promise(r => setTimeout(r, ms))
       const c = [...document.querySelectorAll('[data-scan-card]')].find(x => x.dataset.scanName.includes(${JSON.stringify(part)}))
       c.querySelector('[data-scan-exe]').click(); await wait(300)
-      const menu = document.querySelector('[role=menu]')?.innerText || ''
-      ${file ? `;[...document.querySelectorAll('[role=menu] button')].find(b => b.innerText.includes(${JSON.stringify(file)}))?.click(); await wait(300)` : ''}
-      return { menu, state: c.dataset.scanCard, text: c.innerText, hash: location.hash, dialogs: document.querySelectorAll('[role=dialog]').length, title: document.querySelector('[role=dialog] h2')?.innerText }
+      const menuEl = document.querySelector('[role=menu]')
+      const menu = menuEl?.innerText || ''
+      // A click by script works even under the window; a person needs the menu on top.
+      const mr = menuEl?.getBoundingClientRect()
+      const onTop = !!mr && menuEl.contains(document.elementFromPoint(mr.left + mr.width / 2, mr.top + Math.min(mr.height - 4, 30)))
+      ${file ?`;[...document.querySelectorAll('[role=menu] button')].find(b => b.innerText.includes(${JSON.stringify(file)}))?.click(); await wait(300)` : ''}
+      return { menu, onTop, state: c.dataset.scanCard, text: c.innerText, hash: location.hash, dialogs: document.querySelectorAll('[role=dialog]').length, title: document.querySelector('[role=dialog] h2')?.innerText }
     } catch (e) { return { error: String(e && e.stack || e) } } })()`)
     const unsure = await pickIn('Smoke Unsure', 'Other.exe')
-    check('Scan: the file menu lists the folder\'s files, size and folder', /Thing\.exe/.test(unsure.menu) && /Other\.exe/.test(unsure.menu) && /\bbin\b/.test(unsure.menu) && /Not sure/.test(unsure.menu) && /Browse for the file/.test(unsure.menu), unsure.menu)
+    check('Scan: the file menu opens on top of the results window', unsure.onTop, JSON.stringify(unsure))
+    check('Scan: the file menu lists the folder\'s files, size and folder',/Thing\.exe/.test(unsure.menu) && /Other\.exe/.test(unsure.menu) && /\bbin\b/.test(unsure.menu) && /Not sure/.test(unsure.menu) && /Browse for the file/.test(unsure.menu), unsure.menu)
     check('Scan: picking a file makes the game ready to add', unsure.state === 'new' && /Other\.exe/.test(unsure.text), JSON.stringify(unsure))
     const tools = await pickIn('Smoke Tools', 'WorldBuilder.exe')
     check('Scan: a tool can still be picked by hand, with a warning', tools.state === 'new' && /Looks like a tool/.test(tools.text) && /Tool/.test(tools.menu), JSON.stringify(tools))
@@ -1758,6 +1778,58 @@ app.whenReady().then(async () => {
     check('Light theme: the accent reads on white', !!light && light.accentOnWhite >= 4.5, JSON.stringify(light))
     const sys = await pickTheme('Match Windows')
     check("Match Windows: follows Windows, in Windows' own colors", !!sys && sys.theme === (sys.prefersLight ? 'light' : 'windark'), JSON.stringify(sys))
+    // Settings, reorganized (the maker: "a lot of the options are not organized and some of them
+    // are not in their place"): Appearance is the look, Layout the sidebar and pages.
+    const heads = async (tab) => { await go('#/settings?tab=' + tab, 1200); return ev(`[...document.querySelectorAll('.app-main section')].map(x => x.querySelector('span')?.innerText.trim() || '')`) }
+    const look = await heads('appearance'), lay = await heads('layout'), gen = await heads('general'), trk = await heads('tracking')
+    check('Settings: Appearance is only the look', ['Theme', 'Game cards', 'Animations'].every(h => look.includes(h)) && !look.includes('Sidebar') && !look.includes('Game page'), look.join('|'))
+    check('Settings: Layout has the sidebar, pages, game page and windows', ['Sidebar', 'Pages', 'Game page', 'Game List window'].every(h => lay.includes(h)), lay.join('|'))
+    check('Settings: "When a game starts" is in General, not Tracking; no second Controller there', gen.includes('When a game starts') && !trk.includes('When a game starts') && !gen.includes('Controller'), gen.join('|') + ' / ' + trk.join('|'))
+    const phoneTab = (await heads('phone')).join('|')
+    await go('#/settings?tab=accounts', 1200)
+    const conn = await ev(`document.querySelector('.app-main')?.innerText || ''`)
+    check('Settings: the phone has its own tab, out of Connections', /KoZo on your phone/.test(phoneTab) && !/KoZo on your phone/.test(conn), phoneTab)
+
+    // The sidebar's groups (the maker: "could I add more category and also have the ability to
+    // change these"): add one, name it, move a tab into it; the sidebar shows it.
+    await go('#/settings?tab=layout', 1200)
+    const groupsBefore = await ev(`document.querySelectorAll('[data-nav-group]').length`)
+    await ev(`document.querySelector('[data-nav-group-add]').click(); true`); await sleep(400)
+    const typed = await ev(`(async () => {
+      const inputs = [...document.querySelectorAll('[data-nav-group] input')]
+      const i = inputs[inputs.length - 1]
+      if (!i || document.activeElement !== i) return 'no focus'
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      set.call(i, 'Smoke Stuff'); i.dispatchEvent(new Event('input', { bubbles: true }))
+      i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await new Promise(r => setTimeout(r, 300))
+      // Activity is the last tab: its down arrow moves it into the new group.
+      const down = document.querySelector('[data-nav-tab="/activity"] button[aria-label^="Move Activity to"]')
+      if (!down) return 'no arrow'
+      down.click()
+      await new Promise(r => setTimeout(r, 400))
+      return 'ok'
+    })()`)
+    const side = await ev(`(async () => ({
+      heads: [...document.querySelectorAll('aside [data-sidebar-group]')].map(h => h.innerText.trim().toLowerCase()),
+      saved: JSON.parse((await window.kozo.api.settings.get('appearance')).data),
+    }))()`)
+    const made = side.saved.navGroups?.[2]
+    check('Sidebar groups: a new group, named and holding a tab, shows in the sidebar', typed === 'ok' && side.heads.join() === 'play,discover,smoke stuff' && side.saved.navGroups.length === groupsBefore + 1 && side.saved.nav.find(n => n.path === '/activity').group === made?.id, typed + ' ' + JSON.stringify({ heads: side.heads, groups: side.saved.navGroups }))
+    // Right-click on a group title offers Rename and moving it.
+    const menu = await ev(`(async () => {
+      const h = document.querySelector('aside [data-sidebar-group]')
+      h.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 120 }))
+      await new Promise(r => setTimeout(r, 300))
+      const out = [...document.querySelectorAll('[role=menu] button')].map(b => b.innerText.trim())
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await new Promise(r => setTimeout(r, 200))
+      return out
+    })()`)
+    check('Sidebar groups: right-click a title to rename or move it', menu.includes('Rename') && menu.includes('Move down') && menu.some(t => /Edit the sidebar/.test(t)), JSON.stringify(menu))
+    if (made) { await ev(`document.querySelector('[data-nav-group-remove="${made.id}"]')?.click(); true`); await sleep(400) }
+    const after = await ev(`(async () => JSON.parse((await window.kozo.api.settings.get('appearance')).data))()`)
+    check('Sidebar groups: removing a group keeps its tabs', after.navGroups.length === 2 && after.nav.length === 8 && after.nav.find(n => n.path === '/activity').group === 'Discover', JSON.stringify(after.nav))
     await ev(`window.kozo.api.settings.set('appearance', ${JSON.stringify(lookBefore)}); location.hash = '#/'; location.reload(); true`); await sleep(2200)
   }
 
@@ -2007,7 +2079,8 @@ app.whenReady().then(async () => {
     const guide = await ev(`document.querySelector('[data-xp-guide]')?.innerText || ''`)
     check('playthrough: Profile explains every way to earn XP', /Ultra Rare\s*500/i.test(guide) && /new playthrough/i.test(guide) && /Milestones/i.test(guide), guide.slice(0, 200))
     await escape()
-    check('playthrough: Profile shows unlocks by rarity', await ev(`!!document.querySelector('[data-xp-rarity]')`))
+    // Rarity XP and the 100% bonus live in How XP works (checked above); the card keeps five sources.
+    check('playthrough: Profile level card shows five XP sources, no rarity row', await ev(`!document.querySelector('[data-xp-rarity]') && document.querySelectorAll('[data-xp-sources] > *').length === 5`))
     // Played twice before KoZo, never in it (the maker's Sekiro): this is the 3rd time.
     const sek = await ev(`window.kozo.api.games.add({ name: 'Smoke Sekiro', exe_name: 'sekiro.exe', install_path: 'C:\\\\SmokeGames\\\\Sekiro', source: 'manual' }).then(r => r.data.id)`)
     await go('#/game/' + sek, 2000)

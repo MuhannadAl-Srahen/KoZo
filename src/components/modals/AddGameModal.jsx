@@ -86,6 +86,10 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
   const [errors, setErrors]           = useState({})
   const [exeWarn, setExeWarn]         = useState(false)
   const [dupWarn, setDupWarn]         = useState(false)   // false, or the game already in KoZo
+  // The same game added another way (Scan PC, no Steam id), found by its folder or name:
+  // { game, by }. Adding the Steam version offers to make that entry the Steam game.
+  const [same, setSame]               = useState(null)
+  const [addAnyway, setAddAnyway]     = useState(false)
   const [showPicker, setShowPicker]   = useState(false)
   // Games that aren't on Steam, found on SteamGridDB (needs the user's key).
   const [sgdbResults, setSgdbResults] = useState([])
@@ -129,6 +133,8 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
     setSource(detectLauncherFromPath(prefillInstallPath) || 'manual')
     setErrors({})
     setDupWarn(false)
+    setSame(null)
+    setAddAnyway(false)
     if (!prefillExe)         setExeName('')
     if (!prefillInstallPath) setInstallPath('')
   }
@@ -147,6 +153,8 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
     setBannerPath('')
     setErrors({})
     setDupWarn(false)
+    setSame(null)
+    setAddAnyway(false)
     // Deliberately NOT guessed. This used to invent the executable from the
     // title — "Hollow Knight" became "hollowknigh.exe" (truncated at 12 chars)
     // — and processWatcher matches sessions purely on exe name, so the game
@@ -174,6 +182,8 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
     setSource(detectLauncherFromPath(installPath) || 'manual')
     setErrors({})
     setDupWarn(false)
+    setSame(null)
+    setAddAnyway(false)
     if (!prefillExe) setExeName('')
     if (!prefillInstallPath) setInstallPath('')
   }
@@ -195,13 +205,35 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
     return null
   }, [name, exeName, installPath])
 
-  // The game KoZo already has with this Steam id, or null. A removed one (archived) is
-  // offered back instead of a dead end ("I removed it, installed it again, and can't add it").
-  async function checkDuplicate(appId) {
-    if (!appId) return null
-    const res = await window.kozo?.api?.games?.list()
-    if (!res?.ok) return null
-    return res.data.find(g => String(g.steam_app_id) === String(appId)) || null
+  // The game KoZo already has for this: by Steam id, by folder or by name (games:findSame), or
+  // null. A removed one (archived) is offered back instead of a dead end ("I removed it, installed
+  // it again, and can't add it").
+  async function findSame() {
+    const r = await window.kozo?.api?.games?.findSame?.({
+      steam_app_id: selected?.steam_app_id ?? null,
+      name: typeof name === 'string' ? name.trim() : '',
+      install_path: typeof installPath === 'string' ? installPath.trim() : '',
+    })
+    return r?.ok ? r.data : null
+  }
+
+  // The scanned entry becomes the Steam game: no second copy (the maker's God of War Ragnarok).
+  async function useSteamFor(game) {
+    setSaving(true)
+    const safeTrim = (v) => (typeof v === 'string' ? v.trim() : '')
+    const r = await window.kozo?.api?.games?.linkSteam?.(game.id, {
+      steam_app_id: selected.steam_app_id,
+      name: safeTrim(name) || selected.name,
+      exe_name: safeTrim(exeName),
+      install_path: safeTrim(installPath),
+      capsule: selected?.capsule || null,
+    })
+    setSaving(false)
+    if (r?.ok && r.data) {
+      if (launchFile) await window.kozo?.api?.games?.update?.(game.id, { launch_file: launchFile })
+      onAdded?.(r.data)
+      onClose()
+    } else setErrors({ save: r?.error || 'Could not update the game. Try again.' })
   }
 
   async function bringBack(game) {
@@ -216,7 +248,8 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
     onAdded?.(game)
   }
 
-  async function handleSave() {
+  async function handleSave(opts) {
+    const force = opts?.force === true || addAnyway
     const newErrors = {}
     if (!name.trim())    newErrors.name = 'Game name is required'
     // A Steam game launches through steam://run/<appid>, so the exe is only
@@ -228,10 +261,9 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
 
     setSaving(true)
     try {
-      if (selected?.steam_app_id) {
-        const dup = await checkDuplicate(selected.steam_app_id)
-        if (dup) { setDupWarn(dup); setSaving(false); return }
-      }
+      const found = await findSame()
+      if (found?.by === 'steam') { setDupWarn(found.game); setSaving(false); return }
+      if (found && !force) { setSame(found); setSaving(false); return }
 
       const safeTrim = (v) => (typeof v === 'string' ? v.trim() : '')
       const res = await window.kozo?.api?.games?.add({
@@ -398,6 +430,22 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
         <>
           <hr className={s.divider} />
 
+          {same && (
+            <div className={s.warning} data-add-same={same.by}>
+              <IconAlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span style={{ flex: 1 }}>
+                {same.by === 'folder' ? <>This folder is already in your Library as <b>{same.game.name}</b>.</>
+                  : <><b>{same.game.name}</b> is already in your Library.</>}
+                {selected?.steam_app_id && !same.game.steam_app_id
+                  ? ' Make it the Steam game instead of adding it twice? Its hours, sessions and achievements stay.'
+                  : ' Add it again only if it really is another game.'}
+              </span>
+              {selected?.steam_app_id && !same.game.steam_app_id && (
+                <button type="button" className={s.dupBtn} onClick={() => useSteamFor(same.game)} disabled={saving} data-add-link-steam="">Use the Steam game</button>
+              )}
+              <button type="button" className={s.dupBtn} onClick={() => { setAddAnyway(true); setSame(null); handleSave({ force: true }) }} disabled={saving}>Add it anyway</button>
+            </div>
+          )}
           {dupWarn && !dupWarn.is_archived && (
             <div className={s.warning}>
               <IconAlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} />

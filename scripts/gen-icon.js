@@ -32,9 +32,12 @@ function pngChunk(type, data) {
   return Buffer.concat([len, t, data, crc])
 }
 
-function makeHoneycombPng(size) {
+// `background` [r, g, b] fills the square (the phone's home-screen icons, which must not be
+// see-through), and `fill` is how much of it the honeycomb takes (a phone crops the edges).
+function makeHoneycombPng(size, { background = null, fill = 0.92 } = {}) {
   const [r, g, b] = [167, 139, 250]   // #a78bfa
   const pixels = Buffer.alloc(size * size * 4, 0)
+  if (background) for (let i = 0; i < size * size; i++) pixels.set([...background, 255], i * 4)
 
   const S = 9, VIS = 7.7
   const W = S * Math.sqrt(3)
@@ -51,7 +54,7 @@ function makeHoneycombPng(size) {
   )
 
   const halfExtent = W + VIS
-  const scale = (size * 0.92) / (2 * halfExtent)
+  const scale = (size * fill) / (2 * halfExtent)
   const cxp = size / 2, cyp = size / 2
 
   function inHex(verts, px, py) {
@@ -76,8 +79,13 @@ function makeHoneycombPng(size) {
       }
       if (cover > 0) {
         const i = (y * size + x) * 4
-        pixels[i] = r; pixels[i + 1] = g; pixels[i + 2] = b
-        pixels[i + 3] = Math.round((cover / (SS * SS)) * 255)
+        const a = cover / (SS * SS)
+        if (background) {
+          pixels[i] = Math.round(r * a + background[0] * (1 - a)); pixels[i + 1] = Math.round(g * a + background[1] * (1 - a)); pixels[i + 2] = Math.round(b * a + background[2] * (1 - a))
+        } else {
+          pixels[i] = r; pixels[i + 1] = g; pixels[i + 2] = b
+          pixels[i + 3] = Math.round(a * 255)
+        }
       }
     }
   }
@@ -100,8 +108,13 @@ function makeHoneycombPng(size) {
   ])
 }
 
-const outDir = path.join(__dirname, '..', 'build')
-fs.mkdirSync(outDir, { recursive: true })
-const out = path.join(outDir, 'icon.png')
-fs.writeFileSync(out, makeHoneycombPng(256))
-console.log('Wrote', out)
+module.exports = { makeHoneycombPng }
+
+// Run directly (npm run build): the app icon. Required (vite.phone.config.js): just the drawing.
+if (require.main === module) {
+  const outDir = path.join(__dirname, '..', 'build')
+  fs.mkdirSync(outDir, { recursive: true })
+  const out = path.join(outDir, 'icon.png')
+  fs.writeFileSync(out, makeHoneycombPng(256))
+  console.log('Wrote', out)
+}

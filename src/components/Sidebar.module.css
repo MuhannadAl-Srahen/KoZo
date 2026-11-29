@@ -391,3 +391,15 @@
 }
 .rail .searchBtn { width: 40px; margin: 0 auto var(--sp-8); padding: 0; justify-content: center; }
 .rail .searchText, .rail .searchKbd { display: none; }
+
+/* Group titles: long names end in an ellipsis; renaming one in place (right-click, Rename, or a
+   double-click) swaps the title for this box. */
+.groupHead { overflow: hidden; text-overflow: ellipsis; cursor: default; user-select: none; }
+.groupInput {
+  margin: var(--sp-8) var(--sp-6) var(--sp-2);
+  padding: 4px var(--sp-6);
+  font: inherit; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--text-primary); background: var(--surface-3);
+  border: 1px solid var(--ab); border-radius: var(--r-input); outline: none; min-width: 0;
+}
+.rail .groupInput { display: none; }

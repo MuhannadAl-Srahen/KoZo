@@ -174,14 +174,45 @@ function detectType(folderPath) {
   return 'Cracked'
 }
 
-function detectSteamAppId(folderPath) {
-  const hints = [
-    path.join(folderPath, 'steam_settings', 'steam_appid.txt'),
-    path.join(folderPath, 'steam_appid.txt'),
-    path.join(folderPath, 'appid.txt'),
-  ]
-  for (const h of hints) {
-    try { const t = fs.readFileSync(h, 'utf8').trim(); if (/^\d+$/.test(t)) return t } catch {}
+// The Steam app id a crack left behind, so a game with no launcher is added as the Steam game
+// it is (its page, art and achievements) instead of a name-only entry that the Steam copy
+// later duplicates (the maker's God of War Ragnarok). Cracks keep it beside the game file, in
+// the folder's top, one folder down, in Unreal's Steamworks folder or Unity's Plugins:
+// steam_appid.txt, Goldberg's steam_settings, CODEX / RUNE steam_emu.ini, OnlineFix.ini's
+// RealAppId, CreamAPI, ALI213 / 3DM SteamConfig.ini, the ColdClient loader. 480 is Valve's test
+// app every emulator falls back to, never the game.
+const APPID_TXT = ['steam_appid.txt', 'appid.txt', path.join('steam_settings', 'steam_appid.txt')]
+const APPID_INI = [
+  ['steam_emu.ini', /^\s*AppId\s*=\s*(\d+)/im],
+  ['OnlineFix.ini', /^\s*RealAppId\s*=\s*(\d+)/im],
+  ['cream_api.ini', /^\s*appid\s*=\s*(\d+)/im],
+  ['SteamConfig.ini', /^\s*AppId\s*=\s*(\d+)/im],
+  ['ColdClientLoader.ini', /^\s*AppId\s*=\s*(\d+)/im],
+  ['CPY.ini', /^\s*AppID\s*=\s*(\d+)/im],
+  ['steam_api.ini', /^\s*AppId\s*=\s*(\d+)/im],
+]
+function appIdDirs(folderPath, exeDir) {
+  const dirs = []
+  const add = (d) => { if (d && !dirs.some(x => x.toLowerCase() === d.toLowerCase())) dirs.push(d) }
+  const kids = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name).slice(0, 40) } catch { return [] } }
+  add(exeDir); add(folderPath)
+  for (const k of kids(folderPath)) if (!/^(_?redist|__installer|directx|vcredist|support|commonredist)$/i.test(k)) add(path.join(folderPath, k))
+  const sw = path.join(folderPath, 'Engine', 'Binaries', 'ThirdParty', 'Steamworks')
+  for (const v of kids(sw)) for (const plat of ['Win64', 'Win32']) add(path.join(sw, v, plat))
+  for (const base of [folderPath, exeDir]) {
+    for (const k of kids(base)) if (/_Data$/i.test(k)) for (const sub of ['Plugins', path.join('Plugins', 'x86_64'), path.join('Plugins', 'x86')]) add(path.join(base, k, sub))
+  }
+  return dirs.filter(Boolean)
+}
+function detectSteamAppId(folderPath, exeDir = null) {
+  const ok = (v) => v && /^\d+$/.test(v) && v !== '480' && v !== '0'
+  for (const dir of appIdDirs(folderPath, exeDir)) {
+    for (const f of APPID_TXT) {
+      try { const t = fs.readFileSync(path.join(dir, f), 'utf8').replace(/^﻿/, '').trim(); if (ok(t)) return t } catch {}
+    }
+    for (const [f, re] of APPID_INI) {
+      try { const m = fs.readFileSync(path.join(dir, f), 'utf8').match(re); if (ok(m?.[1])) return m[1] } catch {}
+    }
   }
   return null
 }
@@ -476,7 +507,7 @@ function buildEntry(gamePath, lenient) {
   let appid = null
   const acf = type === 'Steam' ? lookupAcf(gamePath) : null
   if (type === 'Steam') appid = acf?.appid || detectSteamAppId(gamePath)
-  else appid = detectSteamAppId(gamePath)
+  else appid = detectSteamAppId(gamePath)   // looked for again beside the game file, below
 
   // Steam names its own games (the folder can be a codename); other stores' folders are already
   // clean; only de-cruft cracked repacks.
@@ -503,6 +534,7 @@ function buildEntry(gamePath, lenient) {
     : directExes.length ? directExes : usable
   const bestName = pickBestExe(pool, folderName, acf?.name)
   const bestExe  = pool.find(e => e.name === bestName) || pool[0]
+  if (!appid && bestExe?.dir) appid = detectSteamAppId(gamePath, bestExe.dir)
 
   // Store games keep the game-root install path (they launch via the client and
   // crack scanning expects the root). Cracked games point at the exe's actual
@@ -632,4 +664,4 @@ function getDefaultScanPaths() {
   return [...new Set(found)]
 }
 
-module.exports = { steamNameFor, scanFolder, getDefaultScanPaths, pickBestExe, isGameExe, isHelperExe, isJunkFolder, cleanGameName, tidyFolderName, collectExes, sameGameFolder, namesTheGame, exeChoices }
+module.exports = { detectSteamAppId, steamNameFor, scanFolder, getDefaultScanPaths, pickBestExe, isGameExe, isHelperExe, isJunkFolder, cleanGameName, tidyFolderName, collectExes, sameGameFolder, namesTheGame, exeChoices }

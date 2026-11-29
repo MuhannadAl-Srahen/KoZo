@@ -52,6 +52,14 @@
   align-items: center;
   justify-content: center;
 }
+/* Dark themes: the art fades out instead of ending on a solid --bg. The moving glow and a
+   wallpaper sit behind the page, so a solid end drew a straight line where they started,
+   right above the game page's tabs (it read as their glow being cut). Light keeps its
+   clean edge (below). */
+:global(:root:not([data-theme="light"])) .heroArt {
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
 
 .heroIcon {
   position: relative;
@@ -294,14 +302,33 @@
 .menuDeleteBtn { composes: btn btnSm btnDanger from '../styles/controls.module.css'; }
 
 /* ── Tabs (sticky) ───────────────────────────────────────────────────── */
+/* The active pill's glow must never be cut (the maker, twice). Three things cut it:
+   the art above (it was layered over the tabs, see .hero at the end), the strip's own
+   solid box (it read as a dark box over a tinted page), and, once stuck, the scroll
+   panel's top edge. So: the strip is painted only while stuck (.tabsBg, a scroll-state
+   query), and its top padding holds the strongest glow (--glow-room) with a negative
+   margin, so at rest the pills stay where they were and the extra room is see-through. */
 .tabs {
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
-  padding: var(--sp-10) 0;
+  container-type: scroll-state;
+  padding: var(--glow-room) 0 var(--sp-10);
+  margin-top: calc(var(--sp-10) - var(--glow-room));
   margin-bottom: var(--sp-16);
-  background: var(--bg);
   border-bottom: 1px solid var(--border);
+}
+.tabsBg { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+@container scroll-state(stuck: top) {
+  .tabsBg { background: var(--bg); }
+  /* Light: see-through, so it doesn't sit there as a gray box. */
+  :global(:root[data-theme="light"]) .tabsBg {
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
+    backdrop-filter: blur(12px) saturate(1.2);
+  }
+}
+@supports not (container-type: scroll-state) {
+  .tabsBg { background: var(--bg); }
 }
 /* The row scrolls sideways on a narrow window. A scroller clips everything outside its
    padding box in BOTH directions, which cut the active tab's glow off in a hard line
@@ -319,12 +346,7 @@
   pointer-events: none;
 }
 .tabsScroll > * { pointer-events: auto; }
-/* Light: the strip lets the page show through, so it doesn't sit there as a gray box. */
-:global(:root[data-theme="light"]) .tabs {
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
-  backdrop-filter: blur(12px) saturate(1.2);
-  border-bottom-color: var(--border-subtle);
-}
+:global(:root[data-theme="light"]) .tabs { border-bottom-color: var(--border-subtle); }
 .tab { composes: btn from '../styles/controls.module.css'; }
 .tabs .tab {
   gap: var(--sp-6); padding: var(--sp-8) var(--sp-16); border: 1px solid transparent; border-radius: var(--r-pill);
@@ -869,9 +891,12 @@ button.monthPicked { background: color-mix(in srgb, var(--a) 12%, transparent); 
 .content { flex: 1; min-height: 0; padding: var(--sp-16) var(--gutter) var(--content-pb); }
 .contentInner { composes: contentInner from '../styles/page.module.css'; }
 
-/* Header blocks sit above the sticky tabs, so their menus open over them. */
+/* Header blocks sit above the sticky tabs, so their menus open over them. They have
+   no background, so the tabs' glow still shows through them. The cinematic art itself
+   stays BELOW the tabs: it was raised over them and its dark bottom cut the active
+   pill's glow off in a straight line (the maker's screenshot of 1.14.0). */
 .storeHead, .cineInfo, .topBar { z-index: calc(var(--z-sticky) + 2); }
-.page[data-layout="cinematic"] .hero { position: relative; z-index: calc(var(--z-sticky) + 1); }
+.page[data-layout="cinematic"] .hero { position: relative; }
 /* Cinematic: the text lines up with the window's left edge, not a centred
    column, however wide the window is. */
 .page[data-layout="cinematic"] .frame { max-width: none; }
