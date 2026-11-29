@@ -12,6 +12,7 @@ New in 1.15.0
 
 Fixed in 1.15.0
 • Achievements from games with no launcher: KoZo finds the emulator where many repacks keep it, in an Unreal game's Steamworks folder or a Unity game's Plugins folder, and puts back the achievement list a repack's clean-up script deletes, so unlocks are saved again.
+• Save backups find more games' real saves: an Unreal game's save under its code name (The First Berserker: Khazan's was missed), a save kept straight in Steam's folder for the game, and a game that closed while KoZo was off is backed up when KoZo starts again. KoZo's own backup folder is never taken for a game's save.
 • Scan PC reads a game's Steam id from more emulator files and adds it as the Steam game it is, with its page, art and achievements. Names with accents match too: God of War - Ragnarok is God of War Ragnarök.
 • A Game List entry left behind under a game's other name is removed.
 • The glow of the selected tab on a game's page is no longer cut off.

@@ -1260,6 +1260,10 @@ async function resolveOrphanSessions() {
           db.prepare('UPDATE games SET total_playtime_seconds = MAX(0, total_playtime_seconds - ?) WHERE id = ?').run(dur, orphan.game_id)
         }
         logger.info(`Capped orphan session for "${orphan.game_name}" at ${dur}s (game not running)`)
+        // The game closed while KoZo was off, so no after-play backup ran: take it now, looking
+        // for the folders it wrote to up to now. The maker's Need for Speed Heat saved for an hour
+        // after KoZo went down and none of it was backed up.
+        if (game) { try { require('./autoSaveBackup').backupGameAfterSession(game, { started_at: orphan.started_at, ended_at: new Date().toISOString() }) } catch {} }
       }
     } catch (e) {
       // One bad row must not strand the rest.

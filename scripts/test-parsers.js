@@ -2502,7 +2502,41 @@ function repackLayoutTests() {
   }
 }
 
+// Save backups found where the maker's games really save (2026-11-29 check of his backups).
+function saveLocationTests() {
+  const fs = require('fs'), os = require('os')
+  const sd = require('../electron/services/saveDetect')
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-saves-'))
+  const keep = { LOCALAPPDATA: process.env.LOCALAPPDATA, KOZO_STEAM_PATH: process.env.KOZO_STEAM_PATH }
+  const mk = (rel, text = 'x') => { const p = path.join(base, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p }
+  try {
+    // Khazan: an Unreal code name (BBQ) the title never says.
+    process.env.LOCALAPPDATA = path.join(base, 'Local')
+    mk('Local/BBQ/Saved/SaveGames/SaveGame00_Player.sav')
+    mk('Local/BBQ/Saved/Config/WindowsNoEditor/Engine.ini')
+    const khazan = { name: 'The First Berserker: Khazan', install_path: path.join(base, 'Games', 'Khazan', 'BBQ', 'Binaries', 'Win64'), exe_name: 'BBQ-Win64-Shipping.exe' }
+    check('saves: an Unreal game\'s code name comes from its folder and its file', JSON.stringify(sd.unrealProjectNames(khazan)) === '["BBQ"]')
+    const dirs = sd.unrealSaveDirs(khazan)
+    check('saves: its save folder under the code name is found', dirs.length === 1 && /BBQ[\\/]Saved[\\/]SaveGames$/.test(dirs[0]), JSON.stringify(dirs))
+    check('saves: a game with no code name finds none', sd.unrealSaveDirs({ install_path: path.join(base, 'Games', 'Plain'), exe_name: 'Plain.exe' }).length === 0)
+    // Phantom Blade Zero: a save straight in Steam's app folder, no "remote".
+    process.env.KOZO_STEAM_PATH = path.join(base, 'Steam')
+    mk('Steam/userdata/111/4115450/92264886555')
+    mk('Steam/userdata/222/999/remotecache.vdf')
+    const cloud = sd.steamCloudDirs({ steam_app_id: 4115450 }).filter(d => d.startsWith(base))
+    check('saves: a save straight in Steam\'s app folder counts', cloud.length === 1 && /4115450$/.test(cloud[0]), JSON.stringify(cloud))
+    check('saves: Steam\'s own remotecache.vdf alone is not a save', sd.steamCloudDirs({ steam_app_id: 999 }).filter(d => d.startsWith(base)).length === 0)
+    // Naruto: KoZo's backup folder must never be a game's save.
+    const roots = [path.resolve('C:/Users/X/Documents/Kozo/Kozo Saves/Kozo').toLowerCase()]
+    check('saves: a folder inside KoZo\'s backups is never a save', sd.insideBackups('C:/Users/X/Documents/Kozo/Kozo Saves/Kozo/saves/NARUTO', roots) && !sd.insideBackups('C:/Users/X/Documents/NARUTO', roots))
+  } finally {
+    for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    try { fs.rmSync(base, { recursive: true, force: true }) } catch {}
+  }
+}
+
 ;(async () => {
+  saveLocationTests()
   repackLayoutTests()
   await phonePrefsTests()
   await navGroupTests()

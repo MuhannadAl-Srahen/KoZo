@@ -69,11 +69,65 @@ function steamCloudDirs(game) {
   for (const root of roots) {
     for (const u of safeList(path.join(root, 'userdata'))) {
       if (!u.isDirectory()) continue
-      const remote = path.join(root, 'userdata', u.name, String(game.steam_app_id), 'remote')
-      if (isDir(remote) && safeList(remote).length) out.push(remote)
+      const appDir = path.join(root, 'userdata', u.name, String(game.steam_app_id))
+      const remote = path.join(appDir, 'remote')
+      if (isDir(remote) && safeList(remote).length) { out.push(remote); continue }
+      // Some games keep their save straight in the app's folder, with no "remote" (the maker's
+      // Phantom Blade Zero: userdata\<account>\4115450\92264886555); Steam's own bookkeeping
+      // files don't count.
+      if (isDir(appDir) && safeList(appDir).some(e => e.isFile() && !/^remotecache\.vdf$|\.vdf$/i.test(e.name) && !isJunk(e.name))) out.push(appDir)
     }
   }
   return out
+}
+
+// ── 2b. Unreal's own save folder, under the project's code name ─────────────
+// An Unreal game saves to %LOCALAPPDATA%\<Project>\Saved\SaveGames (some repacks to
+// <game folder>\<Project>\Saved\SaveGames), and <Project> is often a code name the game's
+// title never says: Khazan's is BBQ. Ludusavi's path is the Steam build's ("The First
+// Berserker Khazan"), so the maker's repack copy saved where nothing looked, and KoZo backed up
+// only the emulator's 1-byte playtime.txt. The code name is read from the game's own files: the
+// folder above Binaries\Win64, or the "<Project>-Win64-Shipping.exe" name.
+function unrealProjectNames(game) {
+  const names = new Set()
+  const parts = String(game?.install_path || '').split(/[\\/]/).filter(Boolean)
+  const bi = parts.findIndex(p => /^binaries$/i.test(p))
+  if (bi > 0) names.add(parts[bi - 1])
+  const m = /^(.+?)-(Win64|WinGDK|Win32)-(Shipping|Test|Development)\.exe$/i.exec(String(game?.exe_name || ''))
+  if (m) names.add(m[1])
+  return [...names].filter(n => n && !/^(engine|binaries|win64|game|games)$/i.test(n))
+}
+function unrealSaveDirs(game) {
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
+  const parts = String(game?.install_path || '').split(/[\\/]/)
+  const bi = parts.findIndex(p => /^binaries$/i.test(p))
+  const top = bi > 1 ? parts.slice(0, bi - 1).join(path.sep) : null
+  const out = []
+  for (const n of unrealProjectNames(game)) {
+    for (const d of [path.join(local, n, 'Saved', 'SaveGames'), top && path.join(top, n, 'Saved', 'SaveGames')]) {
+      if (d && isDir(d) && safeList(d).some(e => !isJunk(e.name))) out.push(d)
+    }
+  }
+  return out
+}
+
+// KoZo's own backup folders are never a game's save: the maker's Naruto backup listed its own
+// backup folder as a save, so each backup copied the one before.
+function backupFolders() {
+  const out = []
+  try {
+    const st = require('../db/queries/settings')
+    for (const k of ['backup_base', 'saves_backup_dir', 'auto_backup_dir', 'sync_folder', 'backup_copy_dir']) {
+      const v = st.getSetting(k)
+      if (v) out.push(path.resolve(v).toLowerCase())
+    }
+  } catch {}
+  try { out.push(path.resolve(require('./saveBackup').rootPath()).toLowerCase()) } catch {}
+  return out
+}
+function insideBackups(p, roots = backupFolders()) {
+  const k = path.resolve(String(p || '')).toLowerCase()
+  return roots.some(r => k === r || k.startsWith(r + path.sep))
 }
 
 // Everything known for a game, newest knowledge first. Paths that exist only.
@@ -88,6 +142,7 @@ function detect(game) {
     found.push({ key: k, path: path.resolve(p), how })
   }
   try { for (const h of require('./saveManifest').pathsFor(game)) add(h.path, 'known') } catch {}
+  for (const p of unrealSaveDirs(game)) add(p, 'known')
   for (const p of emulatorDirs(game)) add(p, 'emulator')
   // The folder the game's current crack saves to, also when it sits inside the
   // game's own folder (TENOKE's SteamData), which emulatorDirs leaves out.
@@ -197,7 +252,11 @@ function learnFromSession(game, startedAt, endedAt) {
     if (!Number.isFinite(from)) return []
     const files = changedFiles(game, from, to)
     const { buildMatcher } = require('./saveFinder')
-    const dirs = pickChangedFolders(files, { score: buildMatcher(game), installPath: game.install_path || null })
+    // The game's Unreal code name (Khazan's BBQ) is as good as its title.
+    const base = buildMatcher(game)
+    const code = new Set(unrealProjectNames(game).map(n => n.toLowerCase()))
+    const score = (name) => (code.has(String(name).toLowerCase()) ? 100 : base(name))
+    const dirs = pickChangedFolders(files, { score, installPath: game.install_path || null })
       .map(d => path.resolve(d.replace(/\//g, path.sep)))
     if (dirs.length) logger.info(`saveDetect: "${game.name}" wrote to`, { dirs })
     return dirs
@@ -231,8 +290,10 @@ const TOO_BIG = 1024 ** 3
 // never confirmed on its own. Returns the confirmed list.
 function confirmFor(game, extra = []) {
   const asb = require('./autoSaveBackup')
-  const have = asb.getSavePaths(game)
+  const roots = backupFolders()
+  const have = asb.getSavePaths(game).filter(p => !insideBackups(p, roots))
   const found = [...detect(game).map(f => f.path), ...extra].filter(p => {
+    if (insideBackups(p, roots)) return false
     if (saveBytes(p, TOO_BIG) <= TOO_BIG) return true
     logger.info(`saveDetect: "${game.name}" ${p} is too big to be only saves, not used`)
     return false
@@ -245,7 +306,8 @@ function confirmFor(game, extra = []) {
     for (let i = merged.length - 1; i >= 0; i--) if (merged[i].toLowerCase().startsWith(k + path.sep)) merged.splice(i, 1)
     merged.push(p)
   }
-  if (merged.length !== have.length || merged.some((p, i) => p !== have[i])) {
+  const before = asb.getSavePaths(game)
+  if (merged.length !== before.length || merged.some((p, i) => p !== before[i])) {
     asb.setSavePaths(game.id, merged)
     logger.info(`saveDetect: "${game.name}" saves at`, { paths: merged })
   }
@@ -261,4 +323,4 @@ function confirmAll() {
   return { games: games.length, withSaves: n }
 }
 
-module.exports = { saveBytes, detect, emulatorDirs, steamCloudDirs, confirmFor, confirmAll, learnFromSession, changedFiles, pickChangedFolders, isJunk }
+module.exports = { unrealProjectNames, unrealSaveDirs, insideBackups, saveBytes, detect, emulatorDirs, steamCloudDirs, confirmFor, confirmAll, learnFromSession, changedFiles, pickChangedFolders, isJunk }
