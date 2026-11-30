@@ -61,7 +61,9 @@ export default function WhatsNewModal({ version, notes, url, upcoming = false, o
             <div key={i} className={s.section}>
               {sec.title && <h3 className={s.head}><IconTool size={13} stroke={2} /> {sec.title}</h3>}
               <ul className={s.fixed}>
-                {sec.items.map((it, j) => <li key={j}>{it.title ? <><b>{it.title}:</b> {it.text}</> : it.text}</li>)}
+                {/* A fixes-only release (1.15.1) is still one item per fix; the release build's
+                    check counted none, and 1.15.1 was never published. */}
+                {sec.items.map((it, j) => <li key={j} data-whatsnew-item="">{it.title ? <><b>{it.title}:</b> {it.text}</> : it.text}</li>)}
               </ul>
             </div>
           ) : (
