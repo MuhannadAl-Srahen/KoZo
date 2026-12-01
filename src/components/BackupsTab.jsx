@@ -3,12 +3,15 @@ import {
   IconShield, IconShieldCheck, IconAlertTriangle, IconDeviceDesktop, IconBrandGoogleDrive, IconRefresh, IconLoader2,
   IconExternalLink, IconChevronRight, IconChevronDown, IconHistory, IconDownload, IconFolder,
   IconArchive, IconCheck, IconCloudOff, IconFileZip, IconBrandGoogle, IconBrandDropbox, IconBrandApple, IconCloud, IconCloudUp,
+  IconRestore, IconSearch, IconInfoCircle, IconAdjustments, IconDeviceDesktopUp, IconDeviceFloppy,
 } from '@tabler/icons-react'
 import Modal, { modalStyles as ms } from './ui/Modal'
 import { DriveBlockedHint } from './DriveSetupModal'
 import DriveOffer from './DriveOffer'
 import { fileUrl, timeAgo } from '../lib/utils'
 import { Skeleton } from './ui/Skeleton'
+import { matchesSearch } from '../lib/searchRank'
+import st from '../pages/Settings.module.css'
 import b from './BackupsTab.module.css'
 
 // Settings → Backups. KoZo finds every game's saves and backs them up before
@@ -19,7 +22,10 @@ import b from './BackupsTab.module.css'
 // own in Connections > Advanced); without one the Drive row stays hidden. One
 // file with everything (kozoPack.js) works for everyone, and so does a copy in a
 // folder the user picks (backupCopy.js): their own cloud sync folder or a USB
-// stick. This page only shows that it's working and how to get things back.
+// stick. This page shows that it's working, how to put one game's save back, where the backups
+// are and how to get everything back on a new PC. It's built from the same sections, list rows
+// and switch as the other Settings tabs (the maker: it "don't match the design of the KoZo
+// application", and getting a save back was "a bit complicated").
 
 const CLOUD_ICONS = { google: IconBrandGoogleDrive, dropbox: IconBrandDropbox, icloud: IconBrandApple, mega: IconCloud }
 
@@ -50,8 +56,10 @@ export default function BackupsTab({ onManageSaves }) {
   const [msg, setMsg] = useState(null)
   const [found, setFound] = useState([])
   const [restoreAll, setRestoreAll] = useState(false)
-  const [showQuiet, setShowQuiet] = useState(false)
+  const [query, setQuery] = useState('')
+  const [showAll, setShowAll] = useState(false)
   const [packProgress, setPackProgress] = useState(null)
+  const [moveProgress, setMoveProgress] = useState(null)   // { done, total } bytes while backups move
   const [copy, setCopy] = useState(null)       // the copy folder's status
   const [clouds, setClouds] = useState([])     // cloud folders found on this PC
   const [offPcOpen, setOffPcOpen] = useState(false)
@@ -75,8 +83,9 @@ export default function BackupsTab({ onManageSaves }) {
     api()?.saves?.detect?.().then(() => loadOverview())
     const off = window.kozo?.events?.onDriveStatus?.((st) => setDrive(st))
     const offPack = window.kozo?.events?.onPackProgress?.((p) => setPackProgress(p))
+    const offMove = window.kozo?.events?.onSavesMoveProgress?.((p) => setMoveProgress(p))
     const offCopy = window.kozo?.events?.onBackupCopyStatus?.((st) => setCopy(st))
-    return () => { try { off?.(); offPack?.(); offCopy?.() } catch {} }
+    return () => { try { off?.(); offPack?.(); offCopy?.(); offMove?.() } catch {} }
   }, [])
 
   async function run(key, fn, done) {
@@ -180,75 +189,153 @@ export default function BackupsTab({ onManageSaves }) {
   else if (lowSpace) { title = 'The backup drive is almost full'; sub = 'New backups wait until there is 2 GB free. Free some space or move the backups.'; warn = true }
   else if (!withSaves.length) { title = 'Ready'; sub = 'KoZo backs up a game\'s saves the first time you play it.' }
   else if (!backedUp.length) { title = `${waiting.length} game${waiting.length === 1 ? '' : 's'} waiting for a first backup`; sub = 'KoZo knows where the saves are, and backs them up the next time you play.' }
-  else { title = `${backedUp.length} game${backedUp.length === 1 ? '' : 's'} protected`; sub = `Backed up before and after every session${lastAt ? `, last ${timeAgo(lastAt)}` : ''}.${waiting.length ? ` ${waiting.length} more waiting for a first backup.` : ''}` }
+  else { title = `${backedUp.length} game${backedUp.length === 1 ? '' : 's'} protected`; sub = `Backed up before and after every session${lastAt ? `. Last backup ${timeAgo(lastAt)}` : ''}.${waiting.length ? ` ${waiting.length} more waiting for a first backup.` : ''}` }
+
+  // Put a save back: the games with backups first (newest first), then the ones waiting for a
+  // first backup. Five show, the rest behind Show all; a search finds any.
+  const ordered = [...backedUp].sort((a, x) => String(x.latestAt || '').localeCompare(String(a.latestAt || ''))).concat(waiting)
+  const shown = query.trim() ? ordered.filter(g => matchesSearch(g.name, query)) : showAll ? ordered : ordered.slice(0, 5)
+  const open = (g) => onManageSaves?.({ id: g.id, name: g.name })
+  const pct = (p) => (p ? ` ${Math.round((p.done / Math.max(1, p.total)) * 100)}%` : '')
 
   return (
-    <div className={b.page}>
-      {/* Is everything safe, and where is it? */}
-      <section className={`${b.card} ${b.status} ${warn ? b.statusWarn : ''}`}>
-        <div className={b.statusTop}>
-          <span className={b.shield}>{warn ? <IconAlertTriangle size={26} /> : backedUp.length ? <IconShieldCheck size={26} /> : <IconShield size={26} />}</span>
-          {/* Until the saves are counted the card doesn't say "Ready": it may not be. */}
-          <div className={b.statusText}>
-            {overview || !auto || lowSpace ? <><h3>{title}</h3><p>{sub}</p></>
-              : <><Skeleton w={170} h={20} /><Skeleton w="min(360px, 90%)" h={12} style={{ marginTop: 8 }} /></>}
-          </div>
-          <Switch on={auto} onChange={toggleAuto} label="Back up automatically" />
+    <div className={st.tabContent} data-backups="">
+      {/* 1. Is it on, and is everything safe? */}
+      <section className={st.section}>
+        <div className={st.sectionHeader}>
+          {warn ? <IconAlertTriangle size={15} stroke={1.6} /> : <IconShieldCheck size={15} stroke={1.6} />}
+          <span>Automatic backups</span>
         </div>
-
-        <div className={b.places}>
-          <div className={b.place}>
-            <span className={b.placeIcon}><IconDeviceDesktop size={17} /></span>
-            <div className={b.placeText}>
-              <strong>This PC</strong>
-              {storage ? <span title={storage.base || ''}>{`${fmtSize(storage.bytes)} used${storage.free != null ? `, ${fmtSize(storage.free)} free` : ''}`}</span>
-                : <Skeleton w={150} h={11} style={{ marginTop: 3 }} />}
+        <div className={st.toggleList}>
+          <div className={st.toggleRow} onClick={() => toggleAuto(!auto)}>
+            <div className={st.toggleInfo}>
+              {/* Until the saves are counted it doesn't say "Ready": it may not be. */}
+              {overview || !auto || lowSpace
+                ? <><div className={st.toggleLabel}>{title}</div><div className={st.toggleDesc}>{sub}</div></>
+                : <><Skeleton w={170} h={14} /><Skeleton w="min(360px, 90%)" h={11} style={{ marginTop: 6 }} /></>}
             </div>
-            <button type="button" className={b.btn} onClick={() => storage?.base && api()?.shell?.openPath?.(storage.base)} disabled={!storage} title={storage?.base || ''}>
-              <IconExternalLink size={14} /> Open
+            <button type="button" role="switch" aria-checked={auto} aria-label="Back up automatically"
+              className={`${st.toggle} ${auto ? st.toggleOn : ''}`} onClick={e => { e.stopPropagation(); toggleAuto(!auto) }}>
+              <span className={st.toggleThumb} />
             </button>
           </div>
-          {/* Backups an older KoZo kept elsewhere (its "sync folder"): say where, and offer to
-              bring them into the backup folder. A copy between drives can pause KoZo a moment. */}
+        </div>
+        {warn && overview && (
+          <div className={`${st.statusLine} ${st.statusWarning}`}><IconAlertTriangle size={14} className={st.statusIcon} /><span>{sub}</span></div>
+        )}
+        {msg && (
+          <div className={`${st.statusLine} ${msg.type === 'error' ? st.statusError : st.statusSuccess}`} data-backups-msg="">
+            {msg.type === 'error' ? <IconAlertTriangle size={14} className={st.statusIcon} /> : <IconCheck size={14} className={st.statusIcon} />}
+            <span>{msg.text}</span>
+          </div>
+        )}
+      </section>
+
+      {/* 2. Put a save back: the thing people come here for (the maker: "it's a bit complicated how
+          I can retrieve the saves"). One row per game, Restore opens its restore points. */}
+      <section className={st.section} data-backups-restore="">
+        <div className={st.sectionHeader}><IconRestore size={15} stroke={1.6} /><span>Put a save back</span></div>
+        <p className={st.sectionDesc}>
+          Pick a game to see its backups and restore one. The save there now is backed up first, so you can always
+          undo. Close the game before you restore.
+        </p>
+        {ordered.length > 5 && (
+          <div className={`${st.keyInputWrap} ${b.search} hasRing`}>
+            <IconSearch size={14} className={b.searchIcon} />
+            <input className={st.keyInput} placeholder="Find a game" value={query} onChange={e => setQuery(e.target.value)}
+              spellCheck={false} aria-label="Find a game in your backups" />
+          </div>
+        )}
+        {!overview ? (
+          <div className={st.connList}>{[0, 1, 2].map(i => <div key={i} className={st.connRow}><Skeleton w={38} h={38} r={10} /><div className={st.connText}><Skeleton w={160} h={12} /><Skeleton w={240} h={10} style={{ marginTop: 4 }} /></div></div>)}</div>
+        ) : ordered.length === 0 ? (
+          <div className={`${st.statusLine} ${st.statusNeutral}`}><IconInfoCircle size={14} className={st.statusIcon} /><span>No backups yet. Play a game and KoZo finds where it saves, then backs it up before and after every session.</span></div>
+        ) : (
+          <div className={st.connList}>
+            {shown.map(g => <GameRow key={g.id} g={g} onOpen={() => open(g)} />)}
+            {query.trim() && !shown.length && <div className={`${st.statusLine} ${st.statusNeutral}`}><span>No game called "{query.trim()}" has backups.</span></div>}
+          </div>
+        )}
+        <div className={st.keyRow}>
+          {!query.trim() && ordered.length > 5 && (
+            <button type="button" className={st.testBtn} onClick={() => setShowAll(v => !v)}>
+              <IconChevronDown size={14} className={showAll ? b.flip : ''} /> {showAll ? 'Show fewer' : `Show all ${ordered.length} games`}
+            </button>
+          )}
+          {backedUp.length > 1 && (
+            <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => setRestoreAll(true)} data-backups-restore-all="">
+              <IconHistory size={14} /> Put back several at once
+            </button>
+          )}
+        </div>
+        {quiet.length > 0 && (
+          <details className={b.quiet}>
+            <summary>Not played on this PC yet ({quiet.length})</summary>
+            <div className={st.connList}>{quiet.map(g => <GameRow key={g.id} g={g} quiet onOpen={() => open(g)} />)}</div>
+          </details>
+        )}
+      </section>
+
+      {/* 3. Where they are */}
+      <section className={st.section}>
+        <div className={st.sectionHeader}><IconDeviceDesktop size={15} stroke={1.6} /><span>Where they're kept</span></div>
+        <div className={st.connList}>
+          <div className={st.connRow}>
+            <span className={st.connIcon}><IconDeviceDesktop size={20} /></span>
+            <div className={st.connText}>
+              <strong>This PC</strong>
+              {storage ? <span className={st.connStatus} title={storage.base || ''}>{fmtSize(storage.bytes)} used{storage.free != null ? `, ${fmtSize(storage.free)} free` : ''}{storage.base ? <> in <b>{storage.base}</b></> : null}</span>
+                : <Skeleton w={150} h={11} style={{ marginTop: 3 }} />}
+            </div>
+            <div className={st.connActions}>
+              <button type="button" className={st.testBtn} onClick={() => storage?.base && api()?.shell?.openPath?.(storage.base)} disabled={!storage}>
+                <IconExternalLink size={14} /> Open
+              </button>
+            </div>
+          </div>
+          {/* Backups an older KoZo kept elsewhere (its "sync folder"): say where, and offer to bring
+              them into the backup folder. A copy between drives can pause KoZo a moment. */}
           {storage?.apart && (
-            <div className={b.note} data-backups-apart="">
-              <IconAlertTriangle size={13} />
-              <span>
-                Your backups are in <b>{storage.base}</b>, not in {storage.home}.{' '}
-                <button type="button" className={b.linkBtn} disabled={!!busy}
-                  onClick={() => run('moveHome', () => api().saves.moveHome(), (d) => d ? `Backups moved to ${d}.` : null)}>
-                  {busy === 'moveHome' ? 'Moving… KoZo may pause while it copies' : `Move them to ${storage.home}`}
-                </button>
-              </span>
+            <div className={`${st.statusLine} ${st.statusWarning} ${b.noteRow}`} data-backups-apart="">
+              <IconAlertTriangle size={14} className={st.statusIcon} />
+              <span className={b.noteText}>They're in an older KoZo folder, not in <b>{storage.home}</b>. They're safe there; moving them keeps everything in one place.</span>
+              <button type="button" className={st.testBtn} disabled={!!busy}
+                onClick={() => run('moveHome', () => api().saves.moveHome(), (d) => d ? `Backups moved to ${d}.` : null)}>
+                {busy === 'moveHome' ? <><IconLoader2 size={14} className="spin" /> Moving…{pct(moveProgress)}</> : <><IconFolder size={14} /> Move them</>}
+              </button>
+            </div>
+          )}
+          {/* A move runs in the background now; it froze KoZo for the whole copy before. */}
+          {moveProgress && (
+            <div className={`${st.statusLine} ${st.statusInfo}`} data-backups-moving="">
+              <IconLoader2 size={14} className={`${st.statusIcon} spin`} />
+              <span>Moving your backups{pct(moveProgress)} ({fmtSize(moveProgress.done)} of {fmtSize(moveProgress.total)}). You can keep using KoZo; nothing is deleted until each game is copied.</span>
             </div>
           )}
 
           {!(placesKnown.copy && placesKnown.drive) && !copy?.configured && !drive?.connected && (
-            <div className={b.place}>
-              <span className={b.placeIcon}><IconCloudUp size={17} /></span>
-              <div className={b.placeText}>
-                <strong>Off this PC</strong>
-                <Skeleton w={250} h={11} style={{ marginTop: 3 }} />
-              </div>
+            <div className={st.connRow}>
+              <span className={st.connIcon}><IconCloudUp size={20} /></span>
+              <div className={st.connText}><strong>Off this PC</strong><Skeleton w={250} h={11} style={{ marginTop: 3 }} /></div>
             </div>
           )}
           {placesKnown.copy && placesKnown.drive && !copy?.configured && !drive?.connected && (
-            <div className={`${b.place} ${drive?.error === 'signed_out' ? b.placeWarn : ''}`}>
-              <span className={b.placeIcon}><IconCloudUp size={17} /></span>
-              <div className={b.placeText}>
+            <div className={st.connRow}>
+              <span className={st.connIcon}><IconCloudUp size={20} /></span>
+              <div className={st.connText}>
                 <strong>Off this PC</strong>
-                <span>{drive?.error === 'signed_out' ? 'Google signed KoZo out. Set it up again.' : 'Not set up. If this PC dies, your backups go with it.'}</span>
+                <span className={`${st.connStatus} ${st.conn_warn}`}>{drive?.error === 'signed_out' ? 'Google signed KoZo out. Set it up again.' : 'Not set up. If this PC dies, your backups go with it.'}</span>
               </div>
-              <button type="button" className={`${b.btn} ${b.btnPrimary}`} onClick={() => setOffPcOpen(true)}>Set up</button>
+              <div className={st.connActions}><button type="button" className={st.testBtn} onClick={() => setOffPcOpen(true)}>Set up</button></div>
             </div>
           )}
 
           {copy?.configured && (
-            <div className={`${b.place} ${copyProblem ? b.placeWarn : ''}`}>
-              <span className={b.placeIcon}><IconCloudUp size={17} /></span>
-              <div className={b.placeText}>
+            <div className={st.connRow}>
+              <span className={st.connIcon}><IconCloudUp size={20} /></span>
+              <div className={st.connText}>
                 <strong>Cloud folder</strong>
-                <span title={copy.dir}>
+                <span className={`${st.connStatus} ${copyProblem ? st.conn_warn : st.conn_ok}`} title={copy.dir}>
                   {!copy.reachable ? `Can't reach ${copy.dir}. Plug it in or start its sync app.`
                     : copy.syncing ? `Copying to ${copy.dir}…`
                     : copy.error ? `Some files could not be copied to ${copy.dir}.`
@@ -256,77 +343,65 @@ export default function BackupsTab({ onManageSaves }) {
                     : copy.dir}
                 </span>
               </div>
-              <button type="button" className={b.btn} disabled={!!busy || copy.syncing}
-                onClick={() => run('copyNow', () => api().backup.copyNow(), (d) => d?.error ? null : 'Your backup copy is up to date.')}>
-                {busy === 'copyNow' || copy.syncing ? <IconLoader2 size={14} className="spin" /> : <IconRefresh size={14} />} Copy now
-              </button>
+              <div className={st.connActions}>
+                <button type="button" className={st.testBtn} disabled={!!busy || copy.syncing}
+                  onClick={() => run('copyNow', () => api().backup.copyNow(), (d) => d?.error ? null : 'Your backup copy is up to date.')}>
+                  {busy === 'copyNow' || copy.syncing ? <IconLoader2 size={14} className="spin" /> : <IconRefresh size={14} />} Copy now
+                </button>
+              </div>
             </div>
           )}
 
           {drive?.connected && (
-            <div className={`${b.place} ${driveProblem ? b.placeWarn : ''}`}>
-              <span className={`${b.placeIcon} ${b.driveIcon}`}><IconBrandGoogleDrive size={17} /></span>
-              <div className={b.placeText}>
-                <strong>Google Drive {drive.email ? <em>{drive.email}</em> : null}</strong>
-                <span>
+            <div className={st.connRow}>
+              <span className={`${st.connIcon} ${b.driveIcon}`}><IconBrandGoogleDrive size={20} /></span>
+              <div className={st.connText}>
+                <strong>Google Drive</strong>
+                <span className={`${st.connStatus} ${driveProblem ? st.conn_warn : st.conn_ok}`}>
                   {drive.error ? `Last copy failed: ${drive.error}`
                     : drive.syncing ? 'Copying…'
-                    : drive.lastSync ? `Copied ${timeAgo(drive.lastSync)}`
+                    : drive.lastSync ? <>Copied {timeAgo(drive.lastSync)}{drive.email ? <> to <b>{drive.email}</b></> : null}</>
                     : 'Connected. The first copy starts in a moment.'}
                 </span>
               </div>
-              <button type="button" className={b.btn} onClick={() => run('sync', () => api().drive.sync(), (d) => d?.error ? `Copy failed: ${d.error}` : 'Google Drive is up to date.')} disabled={busy === 'sync' || drive.syncing}>
-                {busy === 'sync' || drive.syncing ? <IconLoader2 size={14} className="spin" /> : <IconRefresh size={14} />} Copy now
-              </button>
+              <div className={st.connActions}>
+                <button type="button" className={st.testBtn} onClick={() => run('sync', () => api().drive.sync(), (d) => d?.error ? `Copy failed: ${d.error}` : 'Google Drive is up to date.')} disabled={busy === 'sync' || drive.syncing}>
+                  {busy === 'sync' || drive.syncing ? <IconLoader2 size={14} className="spin" /> : <IconRefresh size={14} />} Copy now
+                </button>
+              </div>
             </div>
           )}
         </div>
+        {drive?.last?.over && <p className={st.sectionDescQuiet}>Not every restore point fits in your Google Drive space for KoZo. The newest one of every game is there.</p>}
+        {drive?.last?.big?.length > 0 && <p className={st.sectionDescQuiet}>Kept on this PC only (over 2 GB): {drive.last.big.join(', ')}.</p>}
+      </section>
 
-        {drive?.last?.over && <p className={b.note}><IconAlertTriangle size={13} /> Not every restore point fits in your Google Drive space for KoZo. The newest one of every game is there.</p>}
-        {drive?.last?.big?.length > 0 && <p className={b.note}><IconCloudOff size={13} /> Kept on this PC only (over 2 GB): {drive.last.big.join(', ')}.</p>}
-        {msg && <p className={`${b.msg} ${msg.type === 'error' ? b.msgErr : ''}`}>{msg.type === 'error' ? <IconAlertTriangle size={13} /> : <IconCheck size={13} />} {msg.text}</p>}
-
-        <div className={b.quick}>
-          <button type="button" className={b.btn} disabled={!!busy} onClick={() => setGetBackOpen(true)}>
+      {/* 4. Another PC, or a new Windows */}
+      <section className={st.section}>
+        <div className={st.sectionHeader}><IconDeviceDesktopUp size={15} stroke={1.6} /><span>A new PC or a new Windows</span></div>
+        <p className={st.sectionDesc}>
+          Bring back your library, playtime and every save from Google Drive, a backup folder or a .kozo file. Or keep
+          everything in one file you can carry to another PC.
+        </p>
+        <div className={st.keyRow}>
+          <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => setGetBackOpen(true)}>
             <IconHistory size={14} /> Get everything back
           </button>
-          <button type="button" className={b.btn} disabled={!!busy} onClick={exportPack} title="Your library, playtime and every save backup in one .kozo file. Open it on any PC.">
+          <button type="button" className={st.testBtn} disabled={!!busy} onClick={exportPack} title="Your library, playtime and every save backup in one .kozo file. Open it on any PC.">
             {busy === 'packOut' ? <IconLoader2 size={14} className="spin" /> : <IconDownload size={14} />}
-            {busy === 'packOut' && packProgress ? `Saving… ${Math.round((packProgress.done / Math.max(1, packProgress.total)) * 100)}%` : 'Save everything to one file'}
+            {busy === 'packOut' ? `Saving…${pct(packProgress)}` : 'Save everything to one file'}
           </button>
         </div>
       </section>
 
-      {/* Closed until wanted */}
-      <details className={b.more}>
-        <summary>
-          <IconChevronRight size={14} className={b.moreChevron} /> Games
-          <small>{overview ? `${backedUp.length} backed up${waiting.length ? `, ${waiting.length} waiting` : ''}` : 'Looking for saves…'}</small>
+      {/* 5. Closed until wanted */}
+      <details className={`${st.section} ${st.foldSection}`}>
+        <summary className={st.sectionHeader}>
+          <IconAdjustments size={15} stroke={1.6} /><span>More options</span>
+          <IconChevronDown size={14} className={st.foldChev} />
         </summary>
         <div className={b.moreBody}>
-          {overview && withSaves.length === 0 && <p className={b.empty}>No saves found on this PC yet. Play a game and KoZo finds where it saves.</p>}
-          <div className={b.games}>
-            {withSaves.map(g => <GameRow key={g.id} g={g} onOpen={() => onManageSaves?.({ id: g.id, name: g.name })} />)}
-          </div>
-          {quiet.length > 0 && (
-            <>
-              <button type="button" className={b.fold} onClick={() => setShowQuiet(v => !v)} aria-expanded={showQuiet}>
-                <IconChevronDown size={14} className={showQuiet ? b.foldOpen : ''} /> Not played on this PC yet ({quiet.length})
-              </button>
-              {showQuiet && (
-                <div className={b.games}>
-                  {quiet.map(g => <GameRow key={g.id} g={g} quiet onOpen={() => onManageSaves?.({ id: g.id, name: g.name })} />)}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </details>
-
-      <details className={b.more}>
-        <summary><IconChevronRight size={14} className={b.moreChevron} /> More options</summary>
-        <div className={b.moreBody}>
-          <Row label="Keep at most on this PC" hint="The oldest automatic backups go first when it's full.">
+          <Row label="Keep at most on this PC" hint="The oldest automatic backups go first when it's full. The newest of every game always stays.">
             <Seg value={String(storage?.capGb ?? 2)} onChange={async v => { await api()?.saves?.setCap?.(Number(v)); loadStorage() }}
               options={[['1', '1 GB'], ['2', '2 GB'], ['5', '5 GB'], ['0', 'No limit']]} />
           </Row>
@@ -336,27 +411,27 @@ export default function BackupsTab({ onManageSaves }) {
                 options={[['0.5', '500 MB'], ['1', '1 GB'], ['2', '2 GB'], ['5', '5 GB']]} />
             </Row>
           )}
-          <div className={b.moreBtns}>
-            <button type="button" className={b.btn} disabled={!!busy}
+          <div className={st.keyRow}>
+            <button type="button" className={st.testBtn} disabled={!!busy}
               onClick={() => run('all', () => api().saves.backupAll(), (d) => `${d?.backedUp ?? 0} games backed up.`)}>
               {busy === 'all' ? <IconLoader2 size={14} className="spin" /> : <IconArchive size={14} />} Back up every game now
             </button>
             {(copy?.configured || drive?.connected) && (
-              <button type="button" className={b.btn} disabled={!!busy} onClick={() => setOffPcOpen(true)}>
+              <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => setOffPcOpen(true)}>
                 <IconCloudUp size={14} /> Change where copies go
               </button>
             )}
-            <button type="button" className={b.btn} disabled={!!busy}
+            <button type="button" className={st.testBtn} disabled={!!busy}
               onClick={() => run('move', () => api().saves.moveBase(), (d) => d ? `Backups moved to ${d}.` : null)}>
               <IconFolder size={14} /> Move backups on this PC
             </button>
             {copy?.configured && (
-              <button type="button" className={b.btn} disabled={!!busy} onClick={() => run('copyOff', () => api().backup.copyOff(), 'Stopped copying. The files already in that folder stay.')}>
+              <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => run('copyOff', () => api().backup.copyOff(), 'Stopped copying. The files already in that folder stay.')}>
                 <IconCloudOff size={14} /> Stop copying to my cloud folder
               </button>
             )}
             {drive?.connected && (
-              <button type="button" className={b.btn} onClick={() => run('disc', () => api().drive.disconnect(), 'Google Drive disconnected. The copy there stays.')}>
+              <button type="button" className={st.testBtn} onClick={() => run('disc', () => api().drive.disconnect(), 'Google Drive disconnected. The copy there stays.')}>
                 <IconCloudOff size={14} /> Disconnect Google Drive
               </button>
             )}
@@ -435,23 +510,27 @@ export default function BackupsTab({ onManageSaves }) {
   )
 }
 
+// One game in Put a save back: its cover, when it was last backed up, and Restore.
 function GameRow({ g, quiet, onOpen }) {
   const [broken, setBroken] = useState(false)
   const art = !broken && (g.art ? fileUrl(g.art) : g.artUrl)
   return (
-    <button type="button" className={`${b.game} ${quiet ? b.gameQuiet : ''}`} onClick={onOpen} data-gpnav="">
-      <span className={b.art}>{art ? <img src={art} alt="" loading="lazy" onError={() => setBroken(true)} /> : null}</span>
-      <span className={b.gameText}>
+    <div className={`${st.connRow} ${b.gameRow} ${quiet ? b.gameQuiet : ''}`} onClick={onOpen} data-gpnav="" data-backup-game={g.id}>
+      <span className={`${st.connIcon} ${b.art}`}>{art ? <img src={art} alt="" loading="lazy" onError={() => setBroken(true)} /> : <IconDeviceFloppy size={18} />}</span>
+      <div className={st.connText}>
         <strong>{g.name}</strong>
-        <small>
+        <span className={`${st.connStatus} ${g.count ? st.conn_ok : ''}`}>
           {quiet ? 'No save on this PC yet'
-            : g.count ? `Backed up ${timeAgo(g.latestAt)} · ${fmtSize(g.latestBytes)} · ${g.count} restore point${g.count === 1 ? '' : 's'}`
-            : 'Saves found, backs up when you play'}
-        </small>
-      </span>
-      {!quiet && <span className={`${b.dot} ${g.count ? b.dotOk : ''}`} />}
-      <IconChevronRight size={16} className={b.chev} />
-    </button>
+            : g.count ? `Last backup ${timeAgo(g.latestAt)} · ${g.count} restore point${g.count === 1 ? '' : 's'} · ${fmtSize(g.latestBytes)}`
+            : 'Saves found. KoZo backs them up when you play.'}
+        </span>
+      </div>
+      <div className={st.connActions}>
+        <button type="button" className={st.testBtn} onClick={e => { e.stopPropagation(); onOpen() }}>
+          {g.count ? <><IconRestore size={14} /> Restore</> : <><IconFolder size={14} /> Saves</>}
+        </button>
+      </div>
+    </div>
   )
 }
 

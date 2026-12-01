@@ -483,6 +483,82 @@ function migrateRoot(oldDir, newDir) {
   }
 }
 
+// The same move, without freezing KoZo. migrateRoot copies between drives in one blocking call
+// (fs.cpSync), so moving the maker's 1.5 GB from C: to D: left the window "Not Responding" until
+// it was done, and a KoZo closed in the middle could keep a half-copied file. Here each game is
+// copied file by file with fs.promises into "<game>.kozo-moving", renamed to its real name only
+// once every file is there with its size, and only then is the old copy removed. An interrupted
+// move leaves the old copy whole; the next move starts that game over. While it runs no backup
+// is taken (isMoving), so nothing is written into a folder on its way out.
+let moving = false
+function isMoving() { return moving }
+
+async function migrateRootAsync(oldDir, newDir, onProgress = () => {}) {
+  if (!oldDir || !newDir) return { moved: 0 }
+  const from = path.resolve(oldDir)
+  const to = path.resolve(newDir)
+  if (from.toLowerCase() === to.toLowerCase() || !fs.existsSync(from)) return { moved: 0 }
+  const fsp = fs.promises
+  moving = true
+  try {
+    await fsp.mkdir(to, { recursive: true })
+    // Everything to copy, for the progress.
+    const walk = async (dir, out = []) => {
+      for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) await walk(p, out)
+        else if (e.isFile()) { try { out.push({ p, size: (await fsp.stat(p)).size }) } catch {} }
+      }
+      return out
+    }
+    const games = (await fsp.readdir(from, { withFileTypes: true })).filter(e => e.isDirectory() && !e.name.endsWith('.kozo-moving'))
+    const plan = []
+    for (const g of games) plan.push({ name: g.name, files: await walk(path.join(from, g.name)) })
+    const total = plan.reduce((a, g) => a + g.files.reduce((x, f) => x + f.size, 0), 0)
+    let done = 0
+    let moved = 0
+    onProgress({ done, total })
+    for (const g of plan) {
+      const src = path.join(from, g.name)
+      const dest = path.join(to, g.name)
+      const size = g.files.reduce((x, f) => x + f.size, 0)
+      // Same drive: a rename, nothing to copy.
+      if (!fs.existsSync(dest)) {
+        try { await fsp.rename(src, dest); moved++; done += size; onProgress({ done, total }); continue } catch {}
+      }
+      const stage = dest + '.kozo-moving'
+      await fsp.rm(stage, { recursive: true, force: true })   // a move stopped halfway before
+      for (const f of g.files) {
+        const out = path.join(stage, path.relative(src, f.p))
+        await fsp.mkdir(path.dirname(out), { recursive: true })
+        await fsp.copyFile(f.p, out)
+        if ((await fsp.stat(out)).size !== f.size) throw new Error(`${f.p} did not copy whole`)
+        done += f.size
+        onProgress({ done, total })
+      }
+      if (!fs.existsSync(dest)) await fsp.rename(stage, dest)
+      else {
+        // The game is there already: add what it lacks, keep what it has.
+        const merge = async (a, b) => {
+          for (const e of await fsp.readdir(a, { withFileTypes: true })) {
+            const x = path.join(a, e.name), y = path.join(b, e.name)
+            if (!fs.existsSync(y)) { await fsp.mkdir(b, { recursive: true }); await fsp.rename(x, y) }
+            else if (e.isDirectory()) await merge(x, y)
+          }
+        }
+        await merge(stage, dest)
+        await fsp.rm(stage, { recursive: true, force: true })
+      }
+      await fsp.rm(src, { recursive: true, force: true })
+      moved++
+    }
+    if (moved > 0) logger.info(`saveBackup: moved ${moved} backup folder(s) from "${from}" to "${to}" (${Math.round(total / 1048576)} MB) without blocking`)
+    return { moved, bytes: total }
+  } finally {
+    moving = false
+  }
+}
+
 // The folders under the backups, by name.
 function folderNames() {
   try { return fs.readdirSync(rootPath(), { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name) } catch { return [] }
@@ -509,4 +585,4 @@ function adoptFolders(names, resolve) {
   ownedDirCache.clear()
 }
 
-module.exports = { backupSave, listBackups, restoreBackup, deleteBackup, autoBackupGame, rootPath, migrateRoot, gameDir, existingGameDir, folderNames, adoptFolders }
+module.exports = { backupSave, listBackups, restoreBackup, deleteBackup, autoBackupGame, rootPath, migrateRoot, migrateRootAsync, isMoving, gameDir, existingGameDir, folderNames, adoptFolders }

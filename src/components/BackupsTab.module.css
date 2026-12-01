@@ -186,3 +186,28 @@
 :global(html[data-motion]) .page > :nth-child(2) { animation-delay: 30ms; }
 :global(html[data-motion]) .page > :nth-child(3) { animation-delay: 60ms; }
 :global(html[data-motion]) .page > :nth-child(n+4) { animation-delay: 90ms; }
+
+/* ── Built like the other Settings tabs (2026-11-30) ── sections, list rows and the switch come
+   from pages/Settings.module.css; these are only what the rows here add. */
+.gameRow { cursor: pointer; transition: background-color 0.15s, border-color 0.15s; }
+.gameRow:hover { background: var(--surface-3); border-color: var(--border-strong, var(--border)); }
+.gameRow .art { width: 32px; height: 42px; border-radius: 7px; background: var(--surface-3); display: grid; place-items: center; color: var(--text-muted); }
+.gameQuiet .art { opacity: 0.55; filter: grayscale(0.6); }
+
+.search { position: relative; max-width: 360px; }
+.search input { padding-left: 32px; }
+.searchIcon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
+.flip { transform: rotate(180deg); }
+
+.quiet > summary { cursor: pointer; list-style: none; font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary); }
+.quiet > summary::-webkit-details-marker { display: none; }
+.quiet > summary::before { content: '▸ '; color: var(--text-muted); }
+.quiet[open] > summary::before { content: '▾ '; }
+.quiet[open] > summary { margin-bottom: var(--sp-8); }
+
+.noteRow { display: flex; align-items: center; gap: var(--sp-10); flex-wrap: wrap; }
+.noteText { flex: 1; min-width: 220px; }
+.noteRow button { flex-shrink: 0; }
+
+/* More options sits in a Settings fold now: no padding of its own. */
+.moreBody { padding: 0; margin-top: var(--sp-6); }

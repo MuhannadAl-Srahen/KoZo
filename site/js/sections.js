@@ -59,7 +59,10 @@
     var a = clamp(y / heroH)                     // the hero leaving
     var b = clamp((y - dive.offsetTop) / len)    // through the dive
 
-    var open = smooth(span(b, 0.02, 0.26))       // the hexagon opening
+    // The dive used to be 4.8 screens with long still stretches: the maker scrolled for two
+    // seconds, the scrollbar moved and nothing on the page did. Now it's shorter, the stops
+    // between screens are short, and the screen in view keeps moving (--k below).
+    var open = smooth(span(b, 0.02, 0.28))       // the hexagon opening
     var zoom = 1 + smooth(a) * 0.45 + open * open * 3.4
     var hive = window.kozoHive
     if (hive) hive.setCamera(zoom, smooth(a), open >= 1)
@@ -77,10 +80,15 @@
     diveOpen.style.setProperty('--enter', (1 + (1 - open) * 0.18).toFixed(3))
 
     // Inside: each next screen opens in the same hexagon shape.
-    var next1 = smooth(span(b, 0.47, 0.58))
-    var next2 = smooth(span(b, 0.73, 0.84))
+    var next1 = smooth(span(b, 0.42, 0.56))
+    var next2 = smooth(span(b, 0.70, 0.84))
     beats[1].style.setProperty('--r', (next1 * full).toFixed(1) + 'px')
     beats[2].style.setProperty('--r', (next2 * full).toFixed(1) + 'px')
+    // Each screen drifts for as long as it's in view: the picture zooms in slowly and the
+    // caption rises, so every turn of the wheel shows something.
+    beats[0].style.setProperty('--k', span(b, 0.1, 0.56).toFixed(4))
+    beats[1].style.setProperty('--k', span(b, 0.42, 0.84).toFixed(4))
+    beats[2].style.setProperty('--k', span(b, 0.70, 1).toFixed(4))
 
     if (b > 0.3 && !diveDone) { diveDone = true; game.unlock('hive') }
   })
@@ -365,9 +373,9 @@
 
   // ── Make it yours ───────────────────────────────────────────────────────────
   var LOOKS = [
-    { name: 'Hot Pink', color: '#f472b6', img: 'assets/shots/look-pink.webp', cap: 'Hot Pink, Poster cards, slim sidebar' },
-    { name: 'Electric Blue', color: '#60a5fa', img: 'assets/shots/look-blue.webp', cap: 'Electric Blue, Glass cards, Midnight theme' },
-    { name: 'Amber', color: '#fbbf24', img: 'assets/shots/look-amber.webp', cap: 'Amber, Minimal cards, your own background color' },
+    { name: 'Pink', color: '#f472b6', img: 'assets/shots/look-pink.webp', cap: 'Pink, Poster cards, slim sidebar' },
+    { name: 'Blue', color: '#60a5fa', img: 'assets/shots/look-blue.webp', cap: 'Blue, Glass cards, Midnight theme' },
+    { name: 'Your own', color: '#fbbf24', img: 'assets/shots/look-amber.webp', cap: 'A color of your own, Minimal cards, your own background color' },
     { name: 'Lime', color: '#9fff02', img: 'assets/shots/look-lime.webp', cap: 'Lime, Classic cards, black background' },
     { name: 'Light', color: '#9fff02', img: 'assets/shots/look-light.webp', cap: 'The Light theme, Classic cards' },
   ]

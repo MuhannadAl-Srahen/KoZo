@@ -589,6 +589,16 @@ Close any program that may be using it and start KoZo again.`)
   // Card-size cover copies whose cover is gone (services/cardCovers.js).
   setTimeout(() => { watcher.runWhenIdle('cardCoversCleanup', () => require('./services/cardCovers').cleanup()) }, 90000)
 
+  // KoZo's shortcuts in the accent color (services/shortcutIcon.js): an update reinstalls
+  // them with the exe's purple icon, so they're repainted once a start (installed app only).
+  setTimeout(() => {
+    watcher.runWhenIdle('shortcutIcons', () => {
+      let hex = null
+      try { hex = require('./db/queries/settings').getSetting('accent_color') } catch {}
+      require('./services/shortcutIcon').update(hex).catch(e => require('./logger').debug('shortcut icons failed', { message: e.message }))
+    })
+  }, 60000)
+
   // Upcoming's data, ready before the first visit (network only, and nothing at
   // all while its cache is fresh).
   setTimeout(() => {

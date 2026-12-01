@@ -164,6 +164,29 @@ function setBase(dir) {
   return b
 }
 
+// The same, without freezing KoZo (saveBackup.migrateRootAsync): for the buttons that move
+// backups (Move them, Move backups on this PC, restoring from a folder). `onProgress` gets
+// { done, total } in bytes. The settings change only once every game is there.
+async function setBaseAsync(dir, onProgress) {
+  if (isVolatile(dir)) throw new Error('That folder gets cleaned out (Temp, Downloads or Desktop). Pick another one')
+  const s = settings()
+  const b = path.join(dir, path.basename(dir).toLowerCase() === 'kozo backup' ? '' : 'KoZo Backup')
+  const copy = require('./backupCopy')
+  if (copy.dir() && copy.overlaps(b, copy.dir())) throw new Error('Your backup copy is in that folder. Pick a different one, or stop copying first')
+  await fs.promises.mkdir(b, { recursive: true })
+  const saveBackup = require('./saveBackup')
+  await saveBackup.migrateRootAsync(saveBackup.rootPath(), path.join(b, 'Saves'), onProgress)
+  const dataOld = s.getSetting('auto_backup_dir')
+  await fs.promises.mkdir(path.join(b, 'Data'), { recursive: true })
+  if (dataOld) { try { await fs.promises.copyFile(path.join(dataOld, 'kozo-autobackup.json'), path.join(b, 'Data', 'kozo-autobackup.json')) } catch {} }
+  s.setSetting('backup_base', b)
+  s.setSetting('saves_backup_dir', path.join(b, 'Saves'))
+  s.setSetting('auto_backup_dir', path.join(b, 'Data'))
+  s.setSetting('sync_folder', '')
+  try { require('./autoBackup').writeNow({ force: true }) } catch {}
+  return b
+}
+
 // Free space on the drive holding `p`, in bytes (null if unknown).
 function freeSpace(p) {
   try { const st = fs.statfsSync(path.parse(path.resolve(p)).root); return st.bavail * st.bsize } catch { return null }
@@ -183,4 +206,4 @@ function findExisting() {
   return out
 }
 
-module.exports = { ensure, setBase, base, isVolatile, chooseBase, freeSpace, findExisting, fixedDrives, fixedDrivesAsync }
+module.exports = { ensure, setBase, setBaseAsync, base, isVolatile, chooseBase, freeSpace, findExisting, fixedDrives, fixedDrivesAsync }

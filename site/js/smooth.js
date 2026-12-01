@@ -44,7 +44,8 @@
       if (p >= 1) { current = target = glideTo.to; glideTo = null }
     } else {
       target = clamp(target)
-      current += (target - current) * (1 - Math.pow(0.86, dt / 16.7))
+      // 0.86 left a long slow tail (still creeping a second later); this settles in about half a second.
+      current += (target - current) * (1 - Math.pow(0.8, dt / 16.7))
       if (Math.abs(target - current) < 0.5) current = target
     }
     window.scrollTo(0, current)

@@ -126,6 +126,18 @@ function fire() {
   try { onWake?.() } catch (e) { logger.warn('controllerWake: ' + e.message) }
 }
 
+// B held with KoZo in front (desktopProbe BACK): minimize, and Windows gives the front back
+// to the window that had it before KoZo, the game. Logged, so a "nothing happened" can be
+// read from the day's log.
+function backToGame() {
+  const win = require('../main').getMainWindow()
+  const shown = !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
+  logger.info('controller: B held, back to the game', { minimized: shown })
+  if (!shown) return false
+  win.minimize()
+  return true
+}
+
 // Settings: the next hold within 20 s is a test.
 function test() {
   testUntil = Date.now() + 20000
@@ -175,6 +187,6 @@ function status() {
 
 module.exports = {
   start, stop, setCombo, setHold, isOn, masks, fire, test, record, onButtons, onSlot, status,
-  setPendingWake, takeWake,
+  setPendingWake, takeWake, backToGame,
   comboMask, BUTTON_BITS,
 }

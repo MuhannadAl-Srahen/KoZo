@@ -339,7 +339,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .lede { max-width: 52ch; font-size: clamp(16.5px, 1.15vw, 19px); line-height: 1.5; color: color-mix(in srgb, var(--text) 86%, transparent); }
 
 /* ── The dive: the middle cell opens into the app, and each screen opens the same way ── */
-.dive { position: relative; height: 480vh; }
+.dive { position: relative; height: 330vh; }
 .dive-stage { position: sticky; top: 0; height: 100svh; overflow: hidden; }
 .dive-line {
   position: absolute;
@@ -387,7 +387,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .win-bar i:nth-of-type(3) { width: 11px; height: 11px; background: none; margin-left: 10px; background-image: linear-gradient(45deg, transparent 44%, var(--muted) 44%, var(--muted) 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--muted) 44%, var(--muted) 56%, transparent 56%); }
 .win-logo { width: 15px; height: 13px; }
 .win-logo polygon { fill: var(--a); }
-.win img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.win img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; transform: scale(calc(1 + var(--k, 0) * 0.07)); transform-origin: 50% 35%; }
 .beat figcaption {
   position: absolute;
   z-index: 2;
@@ -396,6 +396,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   width: min(40vw, 620px);
   display: grid;
   gap: 12px;
+  transform: translateY(calc((0.5 - var(--k, 0.5)) * 28px));
 }
 .beat-tag { font: 500 11px/1.4 var(--mono); font-stretch: 88%; letter-spacing: 0.1em; text-transform: uppercase; color: var(--a); }
 .beat h3 { font: 900 clamp(34px, 4.8vw, 82px)/0.94 var(--display); font-stretch: 72%; text-transform: uppercase; text-wrap: balance; text-shadow: 0 2px 28px rgba(0, 0, 0, 0.75); }
@@ -670,7 +671,8 @@ html.flat .dive-open { position: static; clip-path: none; background: none; disp
 html.flat .beat { position: static; clip-path: none; display: grid; gap: 18px; background: none; }
 html.flat .beat::before { display: none; }
 html.flat .win { position: static; width: 100%; transform: none; box-shadow: none; }
-html.flat .beat figcaption { position: static; width: auto; }
+html.flat .beat figcaption { position: static; width: auto; transform: none; }
+html.flat .win img { transform: none; }
 html.flat .beat h3 { text-shadow: none; }
 html.flat .rail-stage { position: static; height: auto; display: block; padding-block: 72px; }
 html.flat .rail-track { width: auto; overflow-x: auto; scroll-snap-type: x mandatory; align-items: flex-start; padding-bottom: 14px; scrollbar-width: thin; }

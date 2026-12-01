@@ -994,3 +994,11 @@
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
+
+/* Several games dragged together (select mode): the carried cards fade, a label follows the pointer. */
+.cardCarried { opacity: 0.45; }
+.dragLabel {
+  position: fixed; top: -100px; left: -100px; padding: 6px 12px; border-radius: var(--r-pill);
+  background: var(--a); color: var(--accent-ink, #0b0b10); font-size: 13px; font-weight: 700; white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}

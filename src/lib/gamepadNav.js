@@ -3,6 +3,7 @@
 //   D-pad / left stick : move the focus ring (cards, buttons, tabs, fields)
 //   A                  : select (a text field gets focus)
 //   B                  : close the open menu or dialog, else go back
+//   B held             : back to your game (KoZo minimizes, Windows hands the game the screen)
 //   X                  : options (the focused card's right-click menu)
 //   Y                  : jump to the page's search box
 //   LB / RB            : previous / next sidebar tab
@@ -25,6 +26,10 @@ const REPEAT_MS = 140
 const STICK_THRESHOLD = 0.55
 const SCROLL_DEADZONE = 0.2
 const SCROLL_SPEED = 26        // px per poll at full tilt
+// Holding B this long minimizes KoZo, so the game you came from is back in front (the
+// maker: opened KoZo over a game, then couldn't get back without Alt+Tab or the mouse).
+// A shorter press is Back, on release, so a hold never goes back a page first.
+export const B_HOLD_MS = 700
 
 const SELECTOR = [
   '[data-gpnav]', 'button', 'a[href]', 'input:not([type="hidden"])', 'textarea', 'select',
@@ -46,6 +51,8 @@ let _active = false            // controller in use: ring + hint bar shown
 // calling it makes Chromium start polling every controller (virtual ones from
 // Steam Input or DS4Windows included) for the rest of the session.
 let _padSeen = false
+let _bDownAt = 0               // when B went down (0 = not held)
+let _bFired = false            // this hold already sent KoZo away
 
 function connected() {
   try {
@@ -298,6 +305,14 @@ function pressEscape() {
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
 }
 
+// B held: KoZo steps aside. Minimizing gives the screen back to the window that was in
+// front before KoZo (the game); the wake combo brings KoZo back.
+function backToGame() {
+  window.dispatchEvent(new CustomEvent('kozo:pad-back-to-game'))
+  clearFocus()
+  window.kozo?.api?.app?.minimize?.()
+}
+
 function activate() {
   if (!_focused || !document.contains(_focused)) { moveFocus('down'); return }
   const tag = _focused.tagName
@@ -408,9 +423,17 @@ function poll() {
   if (Math.abs(ry) > SCROLL_DEADZONE) scrollBy(ry * SCROLL_SPEED)
 
   if (justPressed(gp, B.A)) activate()
-  if (justPressed(gp, B.B)) {
-    if (_scopeEl) pressEscape()
-    else { _navigate?.(-1); clearFocus() }
+  if (justPressed(gp, B.B)) { _bDownAt = now; _bFired = false }
+  if (_bDownAt && !_bFired && gp.buttons[B.B]?.pressed && now - _bDownAt >= B_HOLD_MS) {
+    _bFired = true
+    backToGame()
+  }
+  if (justReleased(gp, B.B)) {
+    if (_bDownAt && !_bFired) {
+      if (_scopeEl) pressEscape()
+      else { _navigate?.(-1); clearFocus() }
+    }
+    _bDownAt = 0; _bFired = false
   }
   if (justPressed(gp, B.X)) openOptions()
   if (justPressed(gp, B.Y) && !_scopeEl) focusSearch()
@@ -439,6 +462,8 @@ function stopPolling() {
   _interval = null
   _prevButtons = []
   _heldDir = null
+  _bDownAt = 0
+  _bFired = false
 }
 
 export function isGamepadActive() { return _active }

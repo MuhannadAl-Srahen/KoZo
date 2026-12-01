@@ -16,28 +16,36 @@ const LOOK = {
 const fullDate = (ms) => (ms ? new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : null)
 
 function verdict(v) {
-  const n = v.details?.inNews
+  const n = v.details?.inNews, dates = v.details?.dates
   if (v.state === 'behind') {
-    return n?.newer > 0
-      ? `Steam has ${n.newer} update${n.newer === 1 ? '' : 's'} after your version.`
-      : 'Steam has a newer version than this copy.'
+    if (n?.newer > 0) return `Steam has ${n.newer} update${n.newer === 1 ? '' : 's'} after your version.`
+    if (dates?.why === 'patch-after') return "Steam has an update this copy doesn't have."
+    return 'Steam has a newer version than this copy.'
   }
-  if (v.state === 'current') return n ? "Your version is the newest one in Steam's patch notes." : "This copy matches Steam's newest version."
-  if (v.state === 'maybe') return 'Steam was updated after this copy was made, so it may be out of date.'
-  return "KoZo couldn't compare this copy with Steam."
+  if (v.state === 'current') {
+    if (n) return "Your version is the newest one in Steam's patch notes."
+    if (dates?.why === 'files-after') return "This copy has Steam's newest update."
+    return "This copy matches Steam's newest version."
+  }
+  return "KoZo can't tell from this copy whether it's up to date."
 }
 
+// How KoZo knows, said plainly, or why it can't know.
 function why(v) {
   const d = v.details
   if (!d) return null
-  if (v.state === 'maybe') {
-    return d.local.version
-      ? `Steam's news doesn't name version ${d.local.version}, so only dates could be compared. An update doesn't always change the game file, and a copy from another store has its own dates: check the patch notes to be sure.`
-      : "This copy has no version number KoZo can read, so only dates could be compared. Check the patch notes to be sure."
-  }
+  const dates = d.dates
   if (d.local.build && d.latest?.build) return "Compared by Steam's build number, which is exact."
   if (d.inNews) return `Steam's news names your version${d.inNews.since ? ` on ${fullDate(d.inNews.since)}` : ''}${d.inNews.newer ? ', and counts the updates after it' : ''}.`
   if (d.local.version && d.latest?.version) return 'Compared by version number with the newest patch notes.'
+  if (dates?.why === 'patch-after') {
+    return `Steam published patch notes on ${fullDate(dates.patch?.date)}, after every file in this copy (the newest is from ${fullDate(dates.newest)}). A patch changes files, so this copy doesn't have it.`
+  }
+  if (dates?.why === 'files-after') return `This copy's files were updated on ${fullDate(dates.newest)}, after Steam's newest build (${fullDate(d.latest?.at)}).`
+  if (dates?.why === 'rewritten') {
+    return `Nothing in this copy names its version or build, and its installer rewrote some of the game's files${dates.installedAt ? ` on ${fullDate(dates.installedAt)}` : ''}, so their dates only say when it was installed. Compare with the patch notes to see what changed.`
+  }
+  if (dates?.why === 'too-close') return "Nothing in this copy names its version or build, and its files are from about when Steam's newest update came out, so their dates can't settle it."
   return null
 }
 
@@ -62,6 +70,7 @@ export default function VersionCheck({ v, onCheck, onNews }) {
   }
   const mine = d?.local
   const theirs = d?.latest
+
   return (
     <span className={c.wrap} ref={ref}>
       <button type="button" className={`${c.chip} ${look?.cls || ''}`} onClick={() => setOpen(o => !o)} aria-expanded={open}
@@ -82,7 +91,7 @@ export default function VersionCheck({ v, onCheck, onNews }) {
               <b>{mine.version ? `Version ${mine.version}` : mine.build ? `Build ${mine.build}` : 'No version number'}</b>
               {(mine.versionFrom || mine.buildFrom) && <small>read from {mine.version ? mine.versionFrom : mine.buildFrom}</small>}
               {mine.version && mine.build && <small>build {mine.build}</small>}
-              {mine.date && <small>files from {fullDate(mine.date)}</small>}
+              {d.dates?.newest ? <small>newest file from {fullDate(d.dates.newest)}</small> : mine.date && <small>files from {fullDate(mine.date)}</small>}
             </dd>
             <dt>On Steam</dt>
             <dd>

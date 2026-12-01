@@ -10,6 +10,7 @@ import {
   IconHistory, IconList, IconChartBar, IconBell, IconBolt, IconShieldCheck, IconCopy, IconChevronDown,
   IconStar, IconStethoscope, IconLock, IconCode, IconChevronRight, IconArrowUp, IconArrowDown, IconPhoto, IconLayoutCards, IconTextSize, IconLayoutSidebar,
   IconPlugConnected, IconBrandGoogleDrive, IconDeviceMobile, IconGripVertical, IconTrash, IconDroplet,
+  IconZzz, IconAppWindow, IconCoffee, IconFolderSearch, IconAdjustments,
 } from '@tabler/icons-react'
 import { useAccentColor } from '../context/AccentColorContext'
 import { useAppearance, DEFAULT_APPEARANCE, FONTS, bgTone, bgToneHex, windowsIsLight } from '../context/AppearanceContext'
@@ -28,6 +29,10 @@ import SteamAccountsModal from '../components/modals/SteamAccountsModal'
 import WhatsNewModal from '../components/WhatsNewModal'
 import { Skeleton } from '../components/ui/Skeleton'
 import PhoneTab from '../components/PhoneSyncPanel'
+import { searchSettings, SETTINGS_INDEX } from '../lib/settingsSearch'
+
+// id -> the text that finds it on its tab
+const SETTINGS_FIND = Object.fromEntries(SETTINGS_INDEX.map(e => [e.id, e.find || e.title]))
 import s from './Settings.module.css'
 
 // ── Shared bits ──────────────────────────────────────────────────────────────
@@ -165,6 +170,21 @@ function ToggleRow({ label, desc, checked, onChange, busy = false, disabled = fa
   )
 }
 
+// What most people never change, folded away at the end of a tab (the maker: Settings had
+// "too too much for the user to handle"). Still one click away, and the search opens it.
+function MoreOptions({ children, what }) {
+  return (
+    <details className={`${s.section} ${s.foldSection}`} data-more-options="">
+      <summary className={s.sectionHeader}>
+        <IconAdjustments size={15} stroke={1.6} /><span>More options</span>
+        {what && <small className={s.moreWhat}>{what}</small>}
+        <IconChevronDown size={14} className={s.foldChev} />
+      </summary>
+      <div className={s.moreFoldBody}>{children}</div>
+    </details>
+  )
+}
+
 // ── Tab: General ─────────────────────────────────────────────────────────────
 
 // Module cache so re-opening General doesn't flash toggles from their default
@@ -251,6 +271,18 @@ function GeneralTab() {
             busy={!startupLoaded}
             onChange={toggleStartup}
           />
+        </div>
+        <Message msg={startupMsg} />
+      </section>
+
+      <GameStartSection />
+
+      <NotificationsSection />
+
+      <SuggestionsSection />
+
+      <MoreOptions what="Start minimized, graphics">
+        <div className={s.toggleList}>
           <ToggleRow
             label="Start minimized to tray"
             desc={openAtLogin
@@ -262,16 +294,8 @@ function GeneralTab() {
             onChange={toggleStartMinimized}
           />
         </div>
-        <Message msg={startupMsg} />
-      </section>
-
-      <GameStartSection />
-
-      <NotificationsSection />
-
-      <SuggestionsSection />
-
-      <GraphicsSection />
+        <GraphicsSection />
+      </MoreOptions>
     </div>
   )
 }
@@ -330,24 +354,23 @@ function NotificationsSection() {
   )
 }
 
-// Smart suggestions (electron/services/suggestions.js): the small card in the corner. Each kind
-// on or off; "Don't ask again" on a card turns its kind off here.
-const SUGGESTION_ROWS = [
-  { key: 'plan',  label: 'Plan a game when it becomes Playing', desc: 'Offers to put it in this month\'s Play Plan' },
-  { key: 'next',  label: 'Next game from your plan', desc: 'When you finish a game, offers the next Up next game of that month' },
-  { key: 'carry', label: 'Carry over last month\'s plan', desc: 'When a month starts, offers to move games you didn\'t finish' },
-  { key: 'stale', label: 'Games you stopped playing', desc: 'Games marked Playing that weren\'t played for 3 weeks: offers On hold' },
-]
+// Smart suggestions (electron/services/suggestions.js): the small card in the corner. One switch
+// for all four kinds (the maker: four switches were too many). "Don't ask again" on a card still
+// turns off just its kind; the switch reads on while any kind is on, and turning it on brings
+// back every kind.
+const SUGGESTION_KINDS = ['plan', 'next', 'carry', 'stale']
 let suggestionPrefsCache = null
 function SuggestionsSection() {
   const [prefs, setPrefs] = useState(suggestionPrefsCache)
   useEffect(() => {
     window.kozo?.api?.suggestions?.prefs?.().then(r => { if (r?.ok) { suggestionPrefsCache = r.data; setPrefs(r.data) } })
   }, [])
-  async function toggle(key, on) {
-    setPrefs(p => ({ ...(p || {}), [key]: on }))
-    const r = await window.kozo?.api?.suggestions?.setPref?.(key, on)
-    if (r?.ok) { suggestionPrefsCache = r.data; setPrefs(r.data) }
+  const on = prefs ? SUGGESTION_KINDS.some(k => prefs[k] !== false) : true
+  async function toggle(v) {
+    setPrefs(Object.fromEntries(SUGGESTION_KINDS.map(k => [k, v])))
+    let last = null
+    for (const k of SUGGESTION_KINDS) last = await window.kozo?.api?.suggestions?.setPref?.(k, v)
+    if (last?.ok) { suggestionPrefsCache = last.data; setPrefs(last.data) }
   }
   return (
     <section className={s.section} data-settings-suggestions>
@@ -356,9 +379,8 @@ function SuggestionsSection() {
         <span>Suggestions</span>
       </div>
       <div className={s.toggleList}>
-        {SUGGESTION_ROWS.map(r => (
-          <ToggleRow key={r.key} label={r.label} desc={r.desc} checked={prefs ? prefs[r.key] !== false : true} busy={!prefs} onChange={(v) => toggle(r.key, v)} />
-        ))}
+        <ToggleRow label="Suggestions in the corner" busy={!prefs} checked={on} onChange={toggle}
+          desc="A small card that offers to plan a game when you start playing it, the next game when you finish one, last month's unfinished plan, and On hold for games you stopped playing. Don't ask again on a card turns off only that kind." />
       </div>
     </section>
   )
@@ -401,6 +423,11 @@ function GameStartSection() {
 let idleCache = null
 let awayCache = null
 let breakCache = null
+// A saved choice that's no longer offered stays visible, so it can be seen and changed.
+function withSaved(options, value, label) {
+  return options.some(([v]) => v === value) ? options : [...options, [value, label(value)]].sort((x, y) => Number(x[0]) - Number(y[0]))
+}
+
 function IdleSection() {
   const [idlePause, setIdlePause] = useState(idleCache ?? '5')      // minutes, 0 = off
   const [awayPause, setAwayPause] = useState(awayCache ?? '60')     // seconds, 0 = off
@@ -435,15 +462,15 @@ function IdleSection() {
   return (
       <section className={s.section}>
         <div className={s.sectionHeader}>
-          <IconClock size={15} stroke={1.6} />
-          <span>Idle / AFK Detection</span>
+          <IconZzz size={15} stroke={1.6} />
+          <span>Idle and away from the keyboard</span>
         </div>
         <p className={s.sectionDesc}>
           Stop counting playtime after this long with no input, so leaving a game open while
           you're away doesn't inflate your stats. Controller input counts too.
         </p>
         <div className={s.sensitivityRow} role="group" aria-label="Idle timeout">
-          {[['0', 'Off'], ['1', '1m'], ['2', '2m'], ['5', '5m'], ['10', '10m'], ['15', '15m'], ['30', '30m']].map(([v, label]) => (
+          {withSaved([['0', 'Off'], ['2', '2m'], ['5', '5m'], ['10', '10m'], ['30', '30m']], idlePause, v => `${v}m`).map(([v, label]) => (
             <button key={v}
               type="button"
               aria-pressed={idlePause === v}
@@ -456,7 +483,7 @@ function IdleSection() {
         <p className={s.sectionDescQuiet}>Sessions shorter than a minute aren't kept.</p>
 
         <div className={s.sectionHeader} style={{ marginTop: 'var(--sp-16)' }}>
-          <IconClock size={15} stroke={1.6} />
+          <IconAppWindow size={15} stroke={1.6} />
           <span>When you switch to another app</span>
         </div>
         <p className={s.sectionDesc}>
@@ -465,7 +492,7 @@ function IdleSection() {
           monitor while you use the other one counts as away, so choose Off if you play that way.
         </p>
         <div className={s.sensitivityRow} role="group" aria-label="Stop counting after switching away">
-          {[['0', 'Off'], ['15', '15s'], ['60', '1m'], ['300', '5m'], ['900', '15m']].map(([v, label]) => (
+          {withSaved([['0', 'Off'], ['15', '15s'], ['60', '1m'], ['300', '5m']], awayPause, v => Number(v) < 60 ? `${v}s` : `${Math.round(Number(v) / 60)}m`).map(([v, label]) => (
             <button key={v}
               type="button"
               aria-pressed={awayPause === v}
@@ -477,7 +504,7 @@ function IdleSection() {
         </div>
 
         <div className={s.sectionHeader} style={{ marginTop: 'var(--sp-16)' }}>
-          <IconClock size={15} stroke={1.6} />
+          <IconCoffee size={15} stroke={1.6} />
           <span>Break reminder</span>
         </div>
         <p className={s.sectionDesc}>
@@ -529,6 +556,7 @@ const PAD_GROUPS = [
   { title: 'Doing things', rows: [
     [['A'], 'Select: open the game, press the button, type in the field'],
     [['B'], 'Close the menu or dialog, else go back'],
+    [['Hold B'], 'Back to your game: KoZo minimizes and the game is in front again'],
     [['X'], 'Options: the right-click menu of the focused game'],
     [['Y'], 'Jump to the search box'],
     [['Menu'], 'Open Settings'],
@@ -1499,8 +1527,8 @@ function ScanPCTab() {
     <>
       <section className={s.section}>
         <div className={s.sectionHeader}>
-          <IconFolder size={15} stroke={1.6} />
-          <span>Scan PC for Games</span>
+          <IconFolderSearch size={15} stroke={1.6} />
+          <span>Scan PC for games</span>
         </div>
         <p className={s.sectionDesc}>
           Scans your folders for installed games (Steam, Epic, GOG and games with no launcher) and skips system apps. You pick which to add.
@@ -1538,7 +1566,9 @@ function ScanPCTab() {
         <Message msg={scanMsg} />
       </section>
 
-      <CrackedOnThisPC />
+      <MoreOptions what="Achievement data on this PC">
+        <CrackedOnThisPC />
+      </MoreOptions>
 
       {/* Results modal */}
       {scanModal && (
@@ -1642,9 +1672,7 @@ const THEMES = [
   { value: 'oled',     label: 'OLED black', bg: '#000000', s2: '#0b0b0f' },
   { value: 'slate',    label: 'Slate', bg: '#11151b', s2: '#19202a' },
   { value: 'nord',     label: 'Nord', bg: '#1d2230', s2: '#272e3d' },
-  { value: 'mocha',    label: 'Mocha', bg: '#181412', s2: '#231d1a' },
   { value: 'forest',   label: 'Forest', bg: '#0e1411', s2: '#151f1a' },
-  { value: 'crimson',  label: 'Crimson', bg: '#150e10', s2: '#201618' },
 ]
 
 const CARD_STYLES = [
@@ -1713,8 +1741,12 @@ function SidebarEditor() {
   const [names, setNames] = useState({})       // group id -> the name being typed
   const [fresh, setFresh] = useState(null)     // a group just added: its box takes the focus
   const forget = (id) => setNames(n => { const c = { ...n }; delete c[id]; return c })
-  function commitName(id) {
-    if (names[id] != null) setPrefs(p => ({ ...p, navGroups: renameGroup(p.navGroups, id, names[id]) }))
+  const cancelName = useRef(null)
+  // What's in the box when it's left is the name (Enter leaves it too). Reading the box, not the
+  // typed-so-far state: an Enter right after typing landed before that state was updated.
+  function commitName(id, value) {
+    if (cancelName.current === id) { cancelName.current = null; forget(id); return }
+    setPrefs(p => ({ ...p, navGroups: renameGroup(p.navGroups, id, value) }))
     forget(id)
   }
   function newGroup() {
@@ -1750,10 +1782,6 @@ function SidebarEditor() {
       <div className={s.segList}>
         <Segmented label="Style" value={prefs.sidebar || 'full'} onChange={v => setPrefs({ sidebar: v })}
           options={[{ value: 'full', label: 'Full' }, { value: 'rail', label: 'Slim (icons only)' }]} />
-        <Segmented label="Side" value={prefs.sidebarSide} onChange={v => setPrefs({ sidebarSide: v })}
-          options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} />
-        <Segmented label="Width" value={prefs.sidebarWidth} onChange={v => setPrefs({ sidebarWidth: v })}
-          options={[{ value: 180, label: 'Narrow' }, { value: 205, label: 'Normal' }, { value: 240, label: 'Wide' }]} />
       </div>
       <div className={s.subSection}>
         <div className={s.sectionHeader}><span>Groups and tabs</span></div>
@@ -1772,10 +1800,11 @@ function SidebarEditor() {
                     aria-label={`Name of the ${g.name} group`} autoFocus={fresh === g.id} spellCheck={false}
                     onFocus={e => { if (fresh === g.id) { e.currentTarget.select(); setFresh(null) } }}
                     onChange={e => setNames(n => ({ ...n, [g.id]: e.target.value }))}
-                    onBlur={() => commitName(g.id)}
+                    onBlur={e => commitName(g.id, e.currentTarget.value)}
                     onKeyDown={e => {
-                      if (e.key === 'Enter') e.currentTarget.blur()
-                      if (e.key === 'Escape') { e.stopPropagation(); forget(g.id); const el = e.currentTarget; setTimeout(() => el.blur(), 0) }
+                      // Saved here too: a window without focus fires no blur event.
+                      if (e.key === 'Enter') { commitName(g.id, e.currentTarget.value); e.currentTarget.blur() }
+                      if (e.key === 'Escape') { e.stopPropagation(); cancelName.current = g.id; e.currentTarget.blur() }
                     }} />
                   <span className={s.navGroupCount}>{rows.length} tab{rows.length === 1 ? '' : 's'}</span>
                   <button type="button" className={s.navRowBtn} disabled={gi === 0} onClick={() => setPrefs(p => ({ ...p, navGroups: moveGroup(p.navGroups, g.id, -1) }))}
@@ -1934,8 +1963,14 @@ function Customize({ view }) {
             <ColorPicker value={accent} onChange={setAccent} presets={presets} label="Accent color" />
             <span className={s.sectionDescQuiet}>Very dark colors are brightened so text stays readable.</span>
           </div>
+        </div>
+      </section>
+  )
+  const secondColor = (
+      <section className={s.section}>
+        <div className={s.sectionHeader}><IconDroplet size={15} stroke={1.6} /><span>Second color</span></div>
+        <div className={s.colorRows}>
           <div className={s.colorRow}>
-            <span className={s.segLabel}>Second color</span>
             <ColorPicker value={prefs.accent2} onChange={v => setPrefs({ accent2: v })} presets={presets} label="Second color"
               allowClear clearLabel="Same as accent" />
             <span className={s.sectionDescQuiet}>Blends into progress bars, the XP ring, the Upcoming banner and the moving glow.</span>
@@ -2033,14 +2068,12 @@ function Customize({ view }) {
   )
   const effects = (
       <section className={s.section}>
-        <div className={s.sectionHeader}><IconSparkles size={15} stroke={1.6} /><span>Glow and scrollbars</span></div>
+        <div className={s.sectionHeader}><IconSparkles size={15} stroke={1.6} /><span>Glow</span></div>
         <div className={s.segList}>
           <Segmented label="Accent glow" value={prefs.glow} onChange={v => setPrefs({ glow: v })}
             options={[{ value: 'off', label: 'Off' }, { value: 'soft', label: 'Soft' }, { value: 'strong', label: 'Strong' }]} />
           <Segmented label="Moving glow" value={prefs.ambient} onChange={v => setPrefs({ ambient: v })}
             options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]} />
-          <Segmented label="Scrollbars" value={prefs.scrollbar} onChange={v => setPrefs({ scrollbar: v })}
-            options={[{ value: 'thin', label: 'Thin' }, { value: 'hidden', label: 'Hidden' }]} />
         </div>
       </section>
   )
@@ -2120,32 +2153,33 @@ function Customize({ view }) {
         </button>
       </div>
   )
-  const pages = (
+  const startPage = (
       <section className={s.section}>
-        <div className={s.sectionHeader}><IconLayoutGrid size={15} stroke={1.6} /><span>Pages</span></div>
+        <div className={s.sectionHeader}><IconLayoutGrid size={15} stroke={1.6} /><span>Start page</span></div>
+        <p className={s.sectionDesc}>The page KoZo opens on.</p>
         <div className={s.segList}>
-          <Segmented label="Start page" value={prefs.startPage || '/'} onChange={v => setPrefs({ startPage: v })}
+          <Segmented label="Opens on" value={prefs.startPage || '/'} onChange={v => setPrefs({ startPage: v })}
             options={START_PAGES} wrap />
-          <Segmented label="Page width" value={prefs.pageWidth} onChange={v => setPrefs({ pageWidth: v })}
-            options={[{ value: 'full', label: 'Full window' }, { value: 'centered', label: 'Centered' }]} />
         </div>
       </section>
   )
-  const gamePage = (
+  const sidebarSize = (
       <section className={s.section}>
-        <div className={s.sectionHeader}><IconLayoutCards size={15} stroke={1.6} /><span>Game page</span></div>
-        <p className={s.sectionDesc}>The layout of a game's own page. The switch at the top of every game page changes it too.</p>
-        <div className={s.cardStyles} role="radiogroup" aria-label="Game page layout">
-          {[
-            { value: 'store', label: 'Store', desc: 'Cover beside the name, your stats in a side panel' },
-            { value: 'cinematic', label: 'Cinematic', desc: 'Big art with the name and stats over it' },
-          ].map(c => (
-            <button key={c.value} type="button" role="radio" aria-checked={prefs.gamePage === c.value}
-              className={`${s.cardStyleTile} ${prefs.gamePage === c.value ? s.cardStyleOn : ''}`} onClick={() => setPrefs({ gamePage: c.value })}>
-              <span className={s.cardStyleText}><strong>{c.label}</strong><small>{c.desc}</small></span>
-              {prefs.gamePage === c.value && <IconCheck size={14} stroke={2.6} className={s.cardStyleCheck} />}
-            </button>
-          ))}
+        <div className={s.sectionHeader}><IconLayoutSidebar size={15} stroke={1.6} /><span>Sidebar side and width</span></div>
+        <div className={s.segList}>
+          <Segmented label="Side" value={prefs.sidebarSide} onChange={v => setPrefs({ sidebarSide: v })}
+            options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} />
+          <Segmented label="Width" value={prefs.sidebarWidth} onChange={v => setPrefs({ sidebarWidth: v })}
+            options={[{ value: 180, label: 'Narrow' }, { value: 205, label: 'Normal' }, { value: 240, label: 'Wide' }]} />
+        </div>
+      </section>
+  )
+  const pageWidth = (
+      <section className={s.section}>
+        <div className={s.sectionHeader}><IconLayoutGrid size={15} stroke={1.6} /><span>Page width</span></div>
+        <div className={s.segList}>
+          <Segmented label="Pages fill" value={prefs.pageWidth} onChange={v => setPrefs({ pageWidth: v })}
+            options={[{ value: 'full', label: 'Full window' }, { value: 'centered', label: 'Centered' }]} />
         </div>
       </section>
   )
@@ -2178,8 +2212,11 @@ function Customize({ view }) {
       </section>
   )
   const order = view === 'layout'
-    ? [<SidebarEditor key="sidebar" />, pages, gamePage, listWindow, showHide]
-    : [theme, color, text, size, cards, effects, motion, background, share, reset]
+    ? [<SidebarEditor key="sidebar" />, startPage,
+       <MoreOptions key="more" what="Sidebar side and width, page width, Game List window, show or hide">{sidebarSize}{pageWidth}{listWindow}{showHide}</MoreOptions>]
+    : [theme, color, text, cards, effects, motion,
+       <MoreOptions key="more" what="Second color, size, background picture, share your look">{secondColor}{size}{background}{share}</MoreOptions>,
+       reset]
   return <>{order.map((el, i) => <React.Fragment key={i}>{el}</React.Fragment>)}</>
 }
 
@@ -2201,115 +2238,8 @@ function LayoutTab() {
   )
 }
 
-// ── Tab: Features ─────────────────────────────────────────────────────────────
-const FEATURE_GROUPS = [
-  {
-    title: 'Tracking',
-    items: [
-      { Icon: IconClock,    name: 'Automatic playtime', go: '/activity?tab=sessions', desc: 'Detects running games and records sessions, no manual timers.' },
-      { Icon: IconHistory,  name: 'Sessions timeline', go: '/activity?tab=sessions',  desc: 'Every play session grouped by day with durations and unlocks.' },
-      { Icon: IconBolt,     name: 'Idle / AFK pause', go: 'tab:tracking',   desc: 'Stops counting when you step away so overnight idling doesn’t inflate stats.' },
-    ],
-  },
-  {
-    title: 'Achievements',
-    items: [
-      { Icon: IconBrandSteam, name: 'Steam sync', go: '/activity?tab=achievements',        desc: 'Imports your unlocks via the Steam Web API, automatically while you play and after each session. No interval to set.' },
-      { Icon: IconTrophy,     name: 'Emulator achievements', go: '/activity?tab=achievements', desc: 'Reads Goldberg, CODEX, RUNE, EMPRESS, SKIDROW and more, watched live, so unlocks appear instantly.' },
-      { Icon: IconBell,       name: 'Live game overlay', go: 'overlay:test', desc: 'A toast pops over your game the moment you unlock something, Steam-style, in your accent color.' },
-      { Icon: IconDownload,   name: 'Achievement lists for any launcher', go: '/activity?tab=achievements', desc: "Xbox/Epic/other games auto-match a Steam achievement list on add, then tick off the ones you've earned." },
-    ],
-  },
-  {
-    title: 'Library',
-    items: [
-      { Icon: IconSearch,         name: 'Scan PC', go: '/?scan=1',          desc: 'Finds installed games (Steam, Epic, GOG, Xbox and games with no launcher) on your drives, with the right launcher badge, right from the Library toolbar.' },
-      { Icon: IconDeviceGamepad2, name: 'Add manually', go: '/?add=1',     desc: 'Point KoZo at any .exe, perfect for offline games.' },
-      { Icon: IconStar,           name: 'Favorites', go: '/',        desc: 'Star a game to pin it to the top of your Library and Game List.' },
-      { Icon: IconList,           name: 'Game List', go: '/game-list',        desc: 'A backlog / wishlist with statuses, genres, search, and Spotify-style custom lists.' },
-      { Icon: IconStar,           name: 'Discounts', go: '/deals',         desc: 'Steam sales ranked for you: your Game List games on sale first (with a badge when one goes on sale), a deal score from the discount, reviews and your taste, and whether it is the lowest price ever.' },
-      { Icon: IconStar,           name: 'Games like', go: '/like',          desc: 'Search any game and see the games that play most like it, ranked by shared Steam tags, Steam\'s own picks and reviews, with the reasons.' },
-      { Icon: IconList,           name: 'Steam wishlist', go: '/game-list?wishlist=1', desc: 'Bring the games on your Steam wishlist into your Game List. You choose which, and games not out yet are tracked.' },
-      { Icon: IconStar,           name: 'Price alerts', go: '/deals',        desc: 'Choose a price for a game under its Prices tab. KoZo tells you when it gets there, and shows other stores and the lowest price ever.' },
-      { Icon: IconStar,           name: 'Game news', go: '/',                desc: 'A Steam game\'s page has its developer\'s news, and shows what changed since you last played.' },
-      { Icon: IconStar,           name: 'Your year', go: '/activity?tab=year', desc: 'Your year in games: hours, top games, rarest achievement and more, as a picture you can share.' },
-      { Icon: IconClock,          name: 'Break reminder', go: 'tab:tracking', desc: 'An optional message over the game after a set amount of play.' },
-      { Icon: IconEyeOff,         name: 'Status filter & hidden games', go: '/', desc: 'Filter the Library by Playing/Finished/Dropped/On hold; hidden games tuck into a collapsed section at the bottom (their stats still count).' },
-      { Icon: IconLayoutGrid,     name: 'Drag & drop ordering', go: '/', desc: 'Pick "Custom order" and drag cards into any arrangement you like, in the Library and the Game List.' },
-    ],
-  },
-  {
-    title: 'Saves & Backups',
-    items: [
-      { Icon: IconDeviceFloppy, name: 'Saves found for you', go: 'tab:data', desc: 'KoZo finds where each game saves by itself: known locations, emulator folders, Steam Cloud, and the folders a game writes while you play.' },
-      { Icon: IconArchive,      name: 'Automatic save backups', go: 'tab:data', desc: 'Before and after every session, with restore points by day. Only changed files take space. Restore any game, or all of them at once.' },
-      { Icon: IconCloud,        name: 'Google Drive copy', go: 'tab:data', desc: 'Your saves and library copied to your Google Drive, so even a full format cannot take them. Get everything back on a new PC in one click.' },
-    ],
-  },
-  {
-    title: 'Personalize',
-    items: [
-      { Icon: IconUser,      name: 'Your profile', go: '/profile',  desc: 'A profile page with a cropped avatar & banner, banner themes, a title, and a showcase of your favorite games.' },
-      { Icon: IconBolt,      name: 'XP & levels', go: '/profile',   desc: 'Earn XP from playtime, rare achievements, play streaks and finished games, and a new title at every level from Rookie to Mythic, shown on your profile.' },
-      { Icon: IconPalette,   name: 'Custom accent', go: 'tab:appearance', desc: 'Pick any accent (presets or custom hex), it themes the whole app, badges, and the live overlay.' },
-      { Icon: IconLayoutSidebar, name: 'Your own sidebar', go: 'tab:layout', desc: "Group the sidebar's tabs your way: rename the groups, add your own and drag tabs between them, or right-click the sidebar." },
-    ],
-  },
-  {
-    title: 'Insights & App',
-    items: [
-      { Icon: IconChartBar,  name: 'Statistics', go: '/activity?tab=overview',    desc: 'Playtime trends with an hourly 24h view, daily/monthly charts, and click-a-day (or hour) to focus it.' },
-      { Icon: IconBell,      name: 'In-game status (Alt+K)', go: 'tab:shortcuts', desc: 'Press Alt+K while playing to flash your live session time and achievement progress over the game.' },
-      { Icon: IconRocket,    name: 'Tray & startup', go: 'tab:general',desc: 'Runs quietly in the system tray and can launch with Windows.' },
-      { Icon: IconRocket,    name: 'Open KoZo from anywhere', go: 'tab:shortcuts', desc: 'Press Ctrl+Shift+K, or hold the Xbox button on a controller for a second (pick another combo in Shortcuts), to bring KoZo up (in Big Picture) even when it is closed to the tray.' },
-      { Icon: IconDeviceTv,  name: 'Big Picture', go: '/big', desc: 'Full screen for the TV: big posters, your recent games and Up next, made for the controller.' },
-      { Icon: IconBrandDiscord, name: 'Discord status', go: 'tab:accounts', desc: 'Discord shows the game you are playing, your KoZo level and your hours in it.' },
-      { Icon: IconDeviceMobile, name: 'KoZo on your phone', go: 'tab:phone', desc: 'Your Game List, Discounts, Upcoming and Library on your phone, anywhere, even with this PC off. Changes you make there reach this PC.' },
-      { Icon: IconDeviceGamepad2, name: 'Controller control', go: 'tab:shortcuts', desc: 'Drive the whole app with a controller: D-pad to move, A to select, B to go back, X for options, Y to search, LB and RB to switch tabs.' },
-    ],
-  },
-]
-
-// Every feature row opens where that feature lives: a page, a Settings tab,
-// or the action itself (Scan PC, the overlay test).
-function FeaturesTab({ setTab }) {
-  const navigate = useNavigate()
-  function open(go) {
-    if (!go) return
-    if (go.startsWith('tab:')) setTab(go.slice(4))
-    else if (go === 'overlay:test') window.kozo?.api?.overlay?.test?.()
-    else navigate(go)
-  }
-  return (
-    <div className={s.tabContent}>
-      <p className={s.sectionDesc}>
-        Everything KoZo can do, grouped by area. Click a feature to go straight to it.
-      </p>
-      {FEATURE_GROUPS.map(group => (
-        <section key={group.title} className={s.featureGroup}>
-          <div className={s.featureGroupTitle}>{group.title}</div>
-          <div className={s.featureList}>
-            {group.items.map(f => (
-              <button key={f.name} type="button" data-gpnav="" className={`${s.featureRow} ${s.featureRowLink}`} onClick={() => open(f.go)}>
-                <div className={s.featureIcon}><f.Icon size={18} stroke={1.6} /></div>
-                <div className={s.featureRowBody}>
-                  <div className={s.featureName}>{f.name}</div>
-                  <div className={s.featureDesc}>{f.desc}</div>
-                </div>
-                <IconChevronRight size={16} stroke={1.6} className={s.featureGo} />
-              </button>
-            ))}
-          </div>
-        </section>
-      ))}
-    </div>
-  )
-}
-
 // ── Tab: About ───────────────────────────────────────────────────────────────
 function AboutTab() {
-  const [testing, setTesting] = useState(false)
-  const [testResult, setTestResult] = useState(null)   // null | { ok, steps }
   const [version, setVersion] = useState('')
   const [updState, setUpdState] = useState('idle')     // idle | checking | done
   const [updResult, setUpdResult] = useState(null)
@@ -2325,14 +2255,6 @@ function AboutTab() {
       if (res?.ok) setVersion(res.data)
     })
   }, [])
-
-  async function runTrackingTest() {
-    setTesting(true)
-    setTestResult(null)
-    const res = await window.kozo?.api?.diagnostics?.trackingSelfTest?.()
-    setTesting(false)
-    setTestResult(res?.ok ? res.data : (res || { ok: false, steps: [] }))
-  }
 
   async function checkUpdates() {
     setUpdState('checking')
@@ -2431,42 +2353,8 @@ function AboutTab() {
         </div>
       </section>
 
-      {/* Diagnostics — push-button proof the critical pipeline works */}
       <section className={s.section}>
-        <div className={s.sectionHeader}><IconStethoscope size={15} stroke={1.6} /><span>Diagnostics</span></div>
-        <p className={s.sectionDesc}>
-          Verify the achievement pipeline end to end: KoZo plants a test emulator file,
-          runs the real scanner on it, records the unlock in the database, and fires the
-          real in-game overlay toast, then cleans everything up.
-        </p>
-        <div className={s.keyRow}>
-          <button type="button" className={s.testBtn} onClick={runTrackingTest} disabled={testing}>
-            {testing
-              ? <><IconLoader2 size={13} stroke={1.8} className="spin" /> Testing…</>
-              : <><IconTrophy size={13} stroke={1.8} /> Test achievement tracking</>}
-          </button>
-          <button type="button" className={s.testBtn} onClick={() => window.kozo?.api?.overlay?.test?.()}>
-            <IconBell size={13} stroke={1.8} /> Test notifications
-          </button>
-        </div>
-        {testResult && (
-          <div className={s.statusStack}>
-            {(testResult.steps || []).map((st, i) => (
-              <StatusLine key={i} type={st.ok ? 'success' : 'error'}>
-                {st.name}{st.detail ? <span className={s.statusDetail}>: {st.detail}</span> : null}
-              </StatusLine>
-            ))}
-            <StatusLine type={testResult.ok ? 'success' : 'error'} className={s.statusSummary}>
-              {testResult.ok
-                ? 'Achievement tracking is working on this PC.'
-                : 'Something failed. See the steps above.'}
-            </StatusLine>
-          </div>
-        )}
-      </section>
-
-      <section className={s.section}>
-        <div className={s.sectionHeader}><IconRocket size={15} stroke={1.6} /><span>Getting Started</span></div>
+        <div className={s.sectionHeader}><IconRocket size={15} stroke={1.6} /><span>Getting started</span></div>
         <p className={s.sectionDesc}>New here, or want a refresher on setup and features?</p>
         <div className={s.keyRow}>
           <button
@@ -2479,16 +2367,18 @@ function AboutTab() {
         </div>
       </section>
 
-      <section className={s.section}>
-        <div className={s.sectionHeader}>
-          <IconCode size={15} stroke={1.6} />
-          <span>Dev</span>
-        </div>
-        <p className={s.sectionDesc}>
-          Developer options for testing KoZo, locked with a password.
-        </p>
-        <RestrictedContent />
-      </section>
+      <MoreOptions what="Dev">
+        <section className={s.section}>
+          <div className={s.sectionHeader}>
+            <IconCode size={15} stroke={1.6} />
+            <span>Dev</span>
+          </div>
+          <p className={s.sectionDesc}>
+            Developer options for testing KoZo, locked with a password.
+          </p>
+          <RestrictedContent />
+        </section>
+      </MoreOptions>
     </div>
   )
 }
@@ -2496,64 +2386,172 @@ function AboutTab() {
 // ── Main ─────────────────────────────────────────────────────────────────────
 // Grouped like the sidebar: the app itself, your games, your data, help.
 const TABS = [
-  { key: 'general',    label: 'General',    group: 'App',   Icon: IconSettings,   desc: 'Starting with Windows, what KoZo does when a game starts, notifications, suggestions and graphics.' },
-  { key: 'appearance', label: 'Appearance', group: 'App',   Icon: IconPalette,    desc: 'Theme, colors, text, game cards, glow, animations and a background picture.' },
-  { key: 'layout',     label: 'Layout',     group: 'App',   Icon: IconLayoutSidebar, desc: 'The sidebar and its groups, the start page, and how game pages and windows are laid out.' },
+  { key: 'general',    label: 'General',    group: 'App',   Icon: IconSettings,   desc: 'Starting with Windows, what KoZo does when a game starts, notifications and suggestions.' },
+  { key: 'appearance', label: 'Appearance', group: 'App',   Icon: IconPalette,    desc: 'Theme, colors, text, game cards, glow and animations.' },
+  { key: 'layout',     label: 'Layout',     group: 'App',   Icon: IconLayoutSidebar, desc: 'The sidebar and its groups, and the page KoZo opens on.' },
   { key: 'shortcuts',  label: 'Shortcuts',  group: 'App',   Icon: IconKeyboard,   desc: 'Every keyboard shortcut and controller button.' },
-  { key: 'tracking',   label: 'Tracking',   group: 'Games', Icon: IconClock,      desc: 'How playtime is counted, where KoZo looks for your games, and achievement files on this PC.' },
+  { key: 'tracking',   label: 'Tracking',   group: 'Games', Icon: IconClock,      desc: 'How playtime is counted and where KoZo looks for your games.' },
   { key: 'accounts',   label: 'Connections', group: 'Games', Icon: IconPlugConnected, desc: 'Steam, Discord, covers for games not on Steam, and Google Drive.' },
   { key: 'phone',      label: 'Phone',      group: 'Games', Icon: IconDeviceMobile, desc: 'KoZo on your phone: your Game List, Discounts, Upcoming and Library anywhere, synced with this PC.' },
   { key: 'data',       label: 'Backups',    group: 'Data',  Icon: IconArchive,    desc: 'Your game saves and your library, backed up on their own.' },
   { key: 'storage',    label: 'Storage',    group: 'Data',  Icon: IconDeviceFloppy, desc: 'How much space your games use on each disk.' },
-  { key: 'features',   label: 'Features',   group: 'Help',  Icon: IconLayoutGrid, desc: 'Everything KoZo can do, with a link to each.' },
-  { key: 'about',      label: 'About',      group: 'Help',  Icon: IconInfoCircle, desc: 'Version, updates, diagnostics and the walkthrough.' },
+  { key: 'about',      label: 'About',      group: 'Help',  Icon: IconInfoCircle, desc: 'Version, updates and the walkthrough.' },
 ]
 // Old tab names (links from other pages) land on their new home.
-const TAB_ALIASES = { steam: 'accounts', scan: 'tracking', backups: 'data', sidebar: 'layout' }
+const TAB_ALIASES = { steam: 'accounts', scan: 'tracking', backups: 'data', sidebar: 'layout', features: 'general' }
+
+// Finds a setting on the open tab by the text of its heading, row label or button, and the
+// box to light up around it.
+function locateSetting(root, text) {
+  if (!root || !text) return null
+  const want = text.trim().toLowerCase()
+  let near = null
+  for (const n of root.querySelectorAll('[class*=sectionHeader] > span, [class*=connText] > strong, [class*=toggleLabel], [class*=segLabel], button')) {
+    const t = n.textContent.trim().toLowerCase()
+    if (t === want) { near = n; break }
+    if (!near && t.startsWith(want)) near = n
+  }
+  return near ? (near.closest('[class*=toggleRow], [class*=connRow], section, details') || near) : null
+}
+
+function revealSetting(el) {
+  for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true
+  const still = document.documentElement.dataset.motion === 'off'
+  el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+  el.setAttribute('data-setting-found', '')
+  setTimeout(() => el.removeAttribute('data-setting-found'), 2400)
+}
 
 export default function Settings() {
   // `?tab=<key>` (or an old alias) opens that tab; links and the URL stay in step.
+  // `&find=<id>` (the search here, or Ctrl+K) then shows that setting: opened, scrolled to, lit up.
   const [params, setParams] = useSearchParams()
   const want = TAB_ALIASES[params.get('tab')] || params.get('tab')
   const tab = TABS.some(t => t.key === want) ? want : 'general'
-  const setTab = (t) => setParams({ tab: TAB_ALIASES[t] || t }, { replace: true })
+  const find = params.get('find')
+  const setTab = (t, findId) => setParams({ tab: TAB_ALIASES[t] || t, ...(findId ? { find: findId } : {}) }, { replace: true })
   const current = TABS.find(t => t.key === tab) || TABS[0]
   const [saveGame, setSaveGame] = useState(null)   // game whose saves are being managed
+  const [query, setQuery] = useState('')
+  const [active, setActive] = useState(0)
+  const searchRef = useRef(null)
+  const panelRef = useRef(null)
+  const results = React.useMemo(() => searchSettings(query), [query])
+  useEffect(() => { setActive(0) }, [query])
+
+  // Ctrl+F searches the settings while this page is open.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    if (!find) return
+    const text = SETTINGS_FIND[find]
+    let tries = 0, timer
+    const done = () => setParams({ tab }, { replace: true })
+    const look = () => {
+      const el = text && locateSetting(panelRef.current, text)
+      if (el) { revealSetting(el); done(); return }
+      if (++tries < 25) timer = setTimeout(look, 120)   // a tab that loads its data first
+      else done()
+    }
+    timer = setTimeout(look, 60)
+    return () => clearTimeout(timer)
+  }, [find, tab])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  function go(r) { if (!r) return; setQuery(''); setTab(r.tab, r.id) }
+  function onSearchKey(e) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive(i => Math.min(i + 1, results.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(i => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') { e.preventDefault(); go(results[active]) }
+    else if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); setQuery('') }
+  }
+  const searching = !!query.trim()
+
   return (
     <div className={s.page}>
       <div className={s.toolbar}><h1 className={s.pageTitle}>Settings</h1></div>
       <div className={s.layout}>
         <nav className={s.nav} aria-label="Settings sections">
+          <div className={`${s.navSearch} hasRing`}>
+            <IconSearch size={14} stroke={1.8} className={s.navSearchIcon} />
+            <input ref={searchRef} type="text" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onSearchKey}
+              placeholder="Search settings" aria-label="Search settings" spellCheck={false} data-settings-search="" />
+            {query && (
+              <button type="button" className={s.navSearchClear} aria-label="Clear the search" onClick={() => { setQuery(''); searchRef.current?.focus() }}>
+                <IconX size={12} stroke={2} />
+              </button>
+            )}
+          </div>
           {TABS.map((t, i) => (
             <React.Fragment key={t.key}>
               {(i === 0 || TABS[i - 1].group !== t.group) && <div className={s.navGroup}>{t.group}</div>}
               <button
                 type="button"
-                aria-current={tab === t.key ? 'page' : undefined}
-                className={`${s.navItem} ${tab === t.key ? s.navActive : ''}`}
-                onClick={() => setTab(t.key)}>
+                aria-current={!searching && tab === t.key ? 'page' : undefined}
+                className={`${s.navItem} ${!searching && tab === t.key ? s.navActive : ''}`}
+                onClick={() => { setQuery(''); setTab(t.key) }}>
                 <t.Icon size={15} stroke={1.7} className={s.navItemIcon} />
                 {t.label}
               </button>
             </React.Fragment>
           ))}
         </nav>
-        <div className={s.panel}>
-          <div className={s.tabIntro}>
-            <h2 className={s.tabTitle}>{current.label}</h2>
-            <p className={s.tabDesc}>{current.desc}</p>
-          </div>
-          {tab === 'features'   && <FeaturesTab setTab={setTab} />}
-          {tab === 'general'    && <GeneralTab />}
-          {tab === 'shortcuts'  && <ShortcutsTab />}
-          {tab === 'accounts'   && <SteamTab />}
-          {tab === 'tracking'   && <TrackingTab />}
-          {tab === 'appearance' && <AppearanceTab />}
-          {tab === 'layout'     && <LayoutTab />}
-          {tab === 'phone'      && <PhoneTab />}
-          {tab === 'data'       && <BackupsTab onManageSaves={setSaveGame} />}
-          {tab === 'storage'    && <StorageTab />}
-          {tab === 'about'      && <AboutTab />}
+        <div className={s.panel} ref={panelRef}>
+          {searching ? (
+            <div className={s.tabContent} data-settings-results="">
+              <div className={s.tabIntro}>
+                <h2 className={s.tabTitle}>Search</h2>
+                <p className={s.tabDesc}>
+                  {results.length
+                    ? `${results.length} ${results.length === 1 ? 'setting matches' : 'settings match'} "${query.trim()}". Enter opens the first.`
+                    : `Nothing matches "${query.trim()}". Try other words, like dark, backup, controller or startup.`}
+                </p>
+              </div>
+              {results.length > 0 && (
+                <div className={s.connList} role="listbox" aria-label="Settings found">
+                  {results.map((r, i) => {
+                    const T = TABS.find(t => t.key === r.tab) || TABS[0]
+                    return (
+                      <button key={r.id} type="button" role="option" aria-selected={i === active} data-gpnav="" data-settings-result={r.id}
+                        className={`${s.connRow} ${s.resultRow} ${i === active ? s.resultActive : ''}`}
+                        onMouseEnter={() => setActive(i)} onClick={() => go(r)}>
+                        <span className={s.connIcon}><T.Icon size={18} stroke={1.6} /></span>
+                        <span className={s.connText}>
+                          <strong>{r.title}</strong>
+                          <span className={s.connStatus}>{r.tabLabel}{r.more ? ' · More options' : ''}</span>
+                        </span>
+                        <IconChevronRight size={16} stroke={1.6} className={s.resultGo} />
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className={s.tabIntro}>
+                <h2 className={s.tabTitle}>{current.label}</h2>
+                <p className={s.tabDesc}>{current.desc}</p>
+              </div>
+              {tab === 'general'    && <GeneralTab />}
+              {tab === 'shortcuts'  && <ShortcutsTab />}
+              {tab === 'accounts'   && <SteamTab />}
+              {tab === 'tracking'   && <TrackingTab />}
+              {tab === 'appearance' && <AppearanceTab />}
+              {tab === 'layout'     && <LayoutTab />}
+              {tab === 'phone'      && <PhoneTab />}
+              {tab === 'data'       && <BackupsTab onManageSaves={setSaveGame} />}
+              {tab === 'storage'    && <StorageTab />}
+              {tab === 'about'      && <AboutTab />}
+            </>
+          )}
         </div>
       </div>
 

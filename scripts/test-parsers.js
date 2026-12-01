@@ -1846,8 +1846,18 @@ console.log('\ngame version')
   check('state: a newer build is current', v.versionState({ build: 6 }, { build: 5 }) === 'current')
   check('state: an old version number is behind', v.versionState({ version: '0.5.1.3' }, { version: '0.5.4.7' }) === 'behind')
   check('state: a build beats a version number', v.versionState({ build: 5, version: '1.0.1' }, { build: 5, version: '9.9' }) === 'current')
-  check('state: a date only says maybe', v.versionState({ date: jan }, { at: jan + 30 * day }) === 'maybe')
+  check('state: a date alone never says maybe (the maker: "be sure")', v.versionState({ date: jan }, { at: jan + 30 * day }) === 'unknown')
   check('state: a close date says nothing', v.versionState({ date: jan }, { at: jan + day }) === 'unknown')
+  // Khazan's game file (a FitGirl repack): Unreal's stamp under the studio's name. KoZo said v4.27.
+  check('exe version: an Unreal stamp under the studio name is not the game version', v.exeVersion({ fixed: '4.27.2.0', strings: { CompanyName: 'Neople', ProductName: 'KZ', ProductVersion: '++UE4+Release-4.27-CL-0', FileDescription: 'KZ', InternalName: 'BBQ' } }) === null)
+  check('exe version: a real game version still reads', v.exeVersion({ fixed: '1.2.0.0', strings: { CompanyName: 'Neople', ProductName: 'KZ', ProductVersion: '1.2.0', FileVersion: '1.2.0' } }) === '1.2')
+  // What the files' dates prove (a repack with no version or build anywhere).
+  const nineSols = { newest: Date.UTC(2024, 11, 18), rewritten: 0 }
+  check('dates: Steam patched after every file in the copy, so it is behind for certain', v.datesProve(nineSols, { build: 21343987, at: Date.UTC(2025, 11, 31) }, Date.UTC(2025, 11, 16)).say === 'behind')
+  check('dates: files written after Steam\'s newest build mean the copy has it', v.datesProve({ newest: Date.UTC(2026, 0, 5), rewritten: 0 }, { build: 5, at: Date.UTC(2026, 0, 2) }, Date.UTC(2026, 0, 1)).say === 'current')
+  check('dates: a file the installer rewrote (Khazan) proves nothing', v.datesProve({ newest: Date.UTC(2026, 6, 24), rewritten: 1, installedAt: Date.UTC(2026, 10, 27) }, { build: 24447756, at: Date.UTC(2026, 6, 30) }, Date.UTC(2026, 6, 28)).why === 'rewritten')
+  check('dates: a patch within two days of the files proves nothing', v.datesProve({ newest: Date.UTC(2026, 6, 27), rewritten: 0 }, { build: 5, at: Date.UTC(2026, 6, 30) }, Date.UTC(2026, 6, 28)).say === null)
+  check('state: what the dates prove is the answer', v.versionState({ date: jan, proven: 'behind' }, { build: 5, at: jan + 30 * day }) === 'behind')
   check('state: a date never says up to date', v.versionState({ date: jan + 30 * day }, { at: jan }) === 'unknown')
   check('state: nothing from Steam', v.versionState({ build: 5 }, null) === 'unknown')
 
@@ -1857,7 +1867,7 @@ console.log('\ngame version')
   check('tag: a build', v.versionSummary({ version: null, build: 21054390, date: null }, null).text === 'Build 21054390')
   check('tag: only a date', /^Files from \w+ 2018$/.test(v.versionSummary({ version: null, build: null, date: Date.UTC(2018, 0, 31, 12) }, null).text))
   const maybe = v.versionSummary({ version: '2.5.0.1', build: null, date: Date.UTC(2018, 0, 31, 12) }, { build: 3863653, at: Date.UTC(2019, 4, 28, 12), version: null })
-  check('tag: a date comparison says it can be wrong', maybe.state === 'maybe' && /another store/.test(maybe.hint), maybe.hint)
+  check('tag: dates alone make no claim', maybe.state === 'unknown', maybe.state)
   check('tag: nothing known, no tag', v.versionSummary({ version: null, build: null, date: null }, null) === null && v.versionSummary(null, null) === null)
   check('tag: no dashes in its text', ![behind, maybe].some(x => /[\u2013\u2014]/.test(x.text + x.hint)))
 }
@@ -2241,6 +2251,8 @@ function roundFiveTests() {
   // The desktop probe's lines (services/desktopProbe.js).
   const probe = fresh('services/desktopProbe.js')
   check('probe: a watched game starting', JSON.stringify(probe.parseLine('S\t4242\tGame.EXE')) === JSON.stringify({ kind: 'start', pid: 4242, exe: 'game.exe' }))
+  check('probe: B held with KoZo in front sends KoZo back to the game', probe.parseLine('BACK')?.kind === 'BACK')
+  check('probe: the B-held rule is in the probe (B alone, KoZo in front, not while recording)', /b == PAD_B/.test(require('fs').readFileSync(path.join(__dirname, '..', 'electron', 'services', 'desktopProbe.js'), 'utf8')) && /fpid == \(uint\)parentPid\) Emit\("BACK"\)/.test(require('fs').readFileSync(path.join(__dirname, '..', 'electron', 'services', 'desktopProbe.js'), 'utf8')))
   check('probe: a session process exiting', probe.parseLine('X\t4242')?.kind === 'exit' && probe.parseLine('X\t4242').pid === 4242)
   check('probe: controller slots and the wake combo', probe.parseLine('P+0')?.connected === true && probe.parseLine('P-3')?.slot === 3 && probe.parseLine('P-3')?.connected === false && probe.parseLine('WAKE')?.kind === 'WAKE')
   check('probe: anything else is nothing', probe.parseLine('X\tabc') === null && probe.parseLine('') === null && probe.parseLine('Z\t1') === null)
@@ -2318,7 +2330,7 @@ function roundFiveTests() {
   check('version: found in older news, the updates after it counted', gv.versionInNews('1.0130.1', news)?.newer === 3 && gv.versionInNews('1.0140', news)?.newer === 0 && gv.versionInNews('9.9', news) === null)
   check('version: named in the news is a real answer, not "maybe"',
     gv.versionState({ version: '1.0130.1', date: 1 }, { build: 5, at: 9e12 }, gv.versionInNews('1.0130.1', news)) === 'behind' &&
-    gv.versionState({ version: '1.0130.1', date: 1 }, { build: 5, at: 9e12 }, null) === 'maybe')
+    gv.versionState({ version: '1.0130.1', date: 1 }, { build: 5, at: 9e12 }, null) === 'unknown')
 }
 
 // KoZo on your phone (services/cloudSync.js) and the Steam sign-in checks it shares with
@@ -2395,6 +2407,63 @@ async function phonePendingTests() {
   check('phone app: an applied change waits for the new Game List', !settled.find(o => o.id === 'x').done && settled.find(o => o.id === 'y').done && !settled.find(o => o.id === 'z').done)
   check('phone app: it is done once the PC sent a newer list', pend.settleOps([{ id: 'x', applied_at: t, result: { status: 'done' } }], t + 5, t + 10)[0].done)
   check('phone app: a skipped change says why', /removed on your PC/.test(pend.failedNote({ result: { status: 'gone' } })) && pend.failedNote({ result: { status: 'done' } }) === null)
+}
+
+// Moving several Game List games at once (src/lib/moveTogether.js).
+async function moveTogetherTests() {
+  console.log('\nGame List: move together')
+  const { pathToFileURL } = require('url')
+  const { moveTogether } = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'lib', 'moveTogether.js')).href)
+  const order = [1, 2, 3, 4, 5, 6, 7, 8]
+  check('move together: dragged down, they land after the target, in their order', JSON.stringify(moveTogether(order, [5, 2, 3], 7, 2)) === JSON.stringify([1, 4, 6, 7, 2, 3, 5, 8]))
+  check('move together: dragged up, they land before the target', JSON.stringify(moveTogether(order, [6, 8], 2, 8)) === JSON.stringify([1, 6, 8, 2, 3, 4, 5, 7]))
+  check('move together: one game moves like it always did', JSON.stringify(moveTogether(order, [2], 5, 2)) === JSON.stringify([1, 3, 4, 5, 2, 6, 7, 8]) && JSON.stringify(moveTogether(order, [5], 2, 5)) === JSON.stringify([1, 5, 2, 3, 4, 6, 7, 8]))
+  check('move together: dropped on one of them, or nothing changes, gives null', moveTogether(order, [2, 3], 3, 2) === null && moveTogether(order, [3], 4, 3) !== null && moveTogether([1, 2, 3], [2, 3], 1, 2) !== null && moveTogether([1, 2, 3], [1], 2, 1) !== null && moveTogether(order, [9], 2, 9) === null)
+  check('move together: six games at once', JSON.stringify(moveTogether([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [2, 4, 5, 7, 8, 9], 1, 4)) === JSON.stringify([2, 4, 5, 7, 8, 9, 1, 3, 6, 10]))
+}
+
+// The icon in the accent color (electron/appIcon.js, services/shortcutIcon.js): the maker
+// asked for "the logo for each color".
+function accentIconTests() {
+  console.log('\nIcon in the accent color')
+  const ic = require(path.join(__dirname, '..', 'electron', 'appIcon.js'))
+  const sc = require(path.join(__dirname, '..', 'electron', 'services', 'shortcutIcon.js'))
+  check('icon color: nothing, or a broken value, is purple', ic.iconColor(null).hex === '#a78bfa' && ic.iconColor('green').hex === '#a78bfa' && ic.iconColor(null).isDefault)
+  check('icon color: a preset is drawn as it is', JSON.stringify(ic.iconColor('#4ADE80').rgb) === JSON.stringify([74, 222, 128]) && !ic.iconColor('#4ade80').rim)
+  const dark = ic.iconColor('#101030')
+  check('icon color: a very dark color is lifted so it shows on a dark taskbar', Math.max(...dark.rgb) > 120, JSON.stringify(dark.rgb))
+  check('icon color: white gets a rim for a light taskbar, a strong color none', ic.iconColor('#ffffff').rim && ic.iconColor('#fff').hex === '#ffffff' && !ic.iconColor('#f87171').rim)
+  const size = 32, mask = ic.makeMask(size)
+  const px = ic.paint(size, mask, [74, 222, 128])
+  const c = (size / 2) * size + size / 2
+  check('icon pixels: the middle hex is the color asked for, a corner is clear', px[c * 4] === 74 && px[c * 4 + 1] === 222 && px[c * 4 + 2] === 128 && px[c * 4 + 3] === 255 && px[3] === 0)
+  const rimPx = ic.paint(size, mask, [255, 255, 255], ic.makeMask(size, 8.35))
+  let edge = 0; for (let i = 0; i < size * size; i++) if (mask[i] === 0 && rimPx[i * 4 + 3] > 0) edge++
+  check('icon pixels: the rim shows around a white icon', edge > 20, String(edge))
+  const png = ic.encodePng(size, px)
+  check('icon png: a real PNG', png.slice(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])))
+  const ico = ic.encodeIco([{ size: 16, png }, { size: 256, png }])
+  check('icon ico: header, two entries, 256 written as 0, offsets right', ico.readUInt16LE(2) === 1 && ico.readUInt16LE(4) === 2 && ico[6 + 16] === 0 && ico[6] === 16 && ico.readUInt32LE(6 + 12) === 38 && ico.readUInt32LE(6 + 16 + 12) === 38 + png.length && ico.length === 38 + 2 * png.length)
+  const exe = 'C:\\Users\\X\\AppData\\Local\\Programs\\KoZo\\KoZo.exe'
+  check('shortcuts: only ones that open KoZo itself, whatever the case or slashes', sc.isOurs({ target: 'c:/users/x/appdata/local/programs/kozo/kozo.exe' }, exe) && !sc.isOurs({ target: 'C:\\Games\\Other.exe' }, exe) && !sc.isOurs(null, exe))
+  check('shortcuts: purple goes back to the exe icon, a color to its own .ico', sc.wantIcon(true, exe, 'x.ico').icon === exe && sc.wantIcon(false, exe, 'C:\\c\\kozo-4ade80.ico').icon === 'C:\\c\\kozo-4ade80.ico' && sc.wantIcon(false, exe, null).icon === exe)
+  check('shortcuts: one already right is left alone', sc.hasIcon({ target: exe }, sc.wantIcon(true, exe)) && !sc.hasIcon({ target: exe, icon: exe }, sc.wantIcon(false, exe, 'C:\\c\\a.ico')))
+  const dirs = sc.shortcutDirs({ APPDATA: 'C:\\A', PUBLIC: 'C:\\P' }, 'C:\\D')
+  check('shortcuts: the desktop, the Start menu and pinned taskbar buttons', dirs.includes('C:\\D') && dirs.some(d => /Start Menu\\Programs$/.test(d)) && dirs.some(d => /User Pinned\\TaskBar$/.test(d)))
+}
+
+// Settings search (src/lib/settingsSearch.js): the maker asked for a smart one, and types fast.
+async function settingsSearchTests() {
+  console.log('\nSettings search')
+  const { pathToFileURL } = require('url')
+  const ss = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'lib', 'settingsSearch.js')).href)
+  const first = (q) => ss.searchSettings(q)[0]?.id
+  check('settings search: everyday words find the setting', first('dark mode') === 'theme' && first('afk') === 'idle' && first('wallpaper') === 'background' && first('gpu') === 'graphics' && first('qr') === 'phone')
+  check('settings search: typos still find it', first('contoller') === 'controller' && first('notfication') === 'notifications' && first('categry') === 'groups' && first('achievments') === 'ach-files' && first('idel') === 'idle')
+  check('settings search: filler words are ignored', first('how do I change the theme') === 'theme' && first('where is my backup') === 'auto-backup')
+  check('settings search: a typo match never shows beside real ones', !ss.searchSettings('scale').some(r => r.id === 'notifications') && !ss.searchSettings('startup').some(r => r.id === 'game-start'))
+  check('settings search: nothing for nonsense or nothing typed', ss.searchSettings('zzzz').length === 0 && ss.searchSettings('  ').length === 0)
+  check('settings search: every entry names a real tab', ss.SETTINGS_INDEX.every(e => ss.SETTINGS_TABS[e.tab]) && new Set(ss.SETTINGS_INDEX.map(e => e.id)).size === ss.SETTINGS_INDEX.length)
 }
 
 // The sidebar's groups (src/lib/navGroups.js): the maker asked to add more and change them.
@@ -2540,6 +2609,9 @@ function saveLocationTests() {
   repackLayoutTests()
   await phonePrefsTests()
   await navGroupTests()
+  await settingsSearchTests()
+  await moveTogetherTests()
+  accentIconTests()
   phoneTests()
   await phonePendingTests()
   roundFourTests()

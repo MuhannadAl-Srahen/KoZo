@@ -1573,7 +1573,7 @@ module.exports = {
   scanGameForCrackAchievements, scanAllCrackedGames, scanActiveSessions,
   watchGame, unwatchGame, finishGame,
   buildCandidates, readEmuConfigAppIds, detectEmulator, diagnoseGame, myDocsDir,
-  inspectGoldberg, enableGoldbergAchievements, deepScanForAppIds, collectCandidates,
+  inspectGoldberg, enableGoldbergAchievements, deepScanForAppIds, collectCandidates, gameTopDir,
   // Pure parsers — exported for the standalone test script (scripts/test-parsers.js)
   parseGoldbergJson, parseCodexIni, parseTenokeIni, parseSseBinary, goldbergSaveBases, decodeText,
 }

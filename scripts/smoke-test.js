@@ -48,7 +48,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 // run): after a change, test what changed, not all ~290 checks (the maker's call).
 // Parts: pages library edit backups gamelist year sessions toolexe scan drive privacy steamaccounts
 // version wishlist upcoming review appearance narrow controller pick big steamcopy update playthrough
-// uninstalled listscroll dealsearch endless extras tray
+// uninstalled listscroll dealsearch endless extras tray icon
 const ONLY = process.env.SMOKE_ONLY ? process.env.SMOKE_ONLY.split(',').map(x => x.trim()) : null
 const want = (part) => !ONLY || ONLY.includes(part)
 
@@ -370,6 +370,40 @@ app.whenReady().then(async () => {
   })()`)
   check('Backups: stop copying goes back to Set up', /Off this PC/.test(copyOff) && /Set up/.test(copyOff), copyOff.slice(0, 300))
 
+  // Put a save back (the maker: getting a save back was "a bit complicated", never tried): the
+  // Backups page lists the game with Restore, its window leads with the newest backup, the file on
+  // disk comes back, and Undo puts back the save from before.
+  {
+    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-smoke-save-'))
+    const saveFile = path.join(saveDir, 'slot1.sav')
+    fs.writeFileSync(saveFile, 'LEVEL 1')
+    const gid = await ev(`window.kozo.api.games.add({ name: 'Smoke Restore Game', exe_name: 'SmokeRestore.exe', install_path: 'C:\\\\SmokeGames\\\\Restore', source: 'manual' }).then(r => r.data.id)`)
+    await ev(`window.kozo.api.saves.setPaths(${gid}, [${JSON.stringify(saveDir)}])`)
+    await ev(`window.kozo.api.saves.backup(${gid})`)
+    await sleep(1100)
+    fs.writeFileSync(saveFile, 'LEVEL 2')
+    await ev(`window.kozo.api.saves.backup(${gid})`)
+    fs.writeFileSync(saveFile, 'BROKEN')
+    // The page was open already: leave it and come back, so it reads the backups again.
+    await go('#/', 600); await go('#/settings?tab=data', 1200)
+    const listed = await ev(`(async () => {
+      for (let i = 0; i < 40; i++) { const r = document.querySelector('[data-backup-game="${gid}"]'); if (r) return r.innerText; await new Promise(x => setTimeout(x, 250)) }
+      return 'NO ROW: ' + (document.querySelector('[data-backups-restore]')?.innerText || 'no section').slice(0, 400)
+    })()`)
+    check('Put a save back: the game is listed with its restore points and Restore', /2 restore points/.test(listed) && /Restore/.test(listed), listed)
+    await ev(`document.querySelector('[data-backup-game="${gid}"] button')?.click(); true`); await sleep(1200)
+    check('Put a save back: its window leads with the newest backup', await ev(`!!document.querySelector('[role=dialog] [data-restore-newest]')`))
+    await ev(`[...document.querySelectorAll('[data-restore-newest] button')].find(b => /Restore it/.test(b.innerText))?.click(); true`); await sleep(1000)
+    await ev(`document.querySelector('[data-restore-confirm]')?.click(); true`); await sleep(1800)
+    check('Put a save back: the newest backup is on disk again', fs.readFileSync(saveFile, 'utf8') === 'LEVEL 2', fs.readFileSync(saveFile, 'utf8'))
+    check('Put a save back: Newest still means the newest real backup, not the copy made before restoring', await ev(`!/Before a restore/.test(document.querySelector('[data-restore-newest]')?.innerText || '')`))
+    await ev(`document.querySelector('[data-restore-undo]')?.click(); true`); await sleep(1800)
+    check('Put a save back: Undo puts back the save from before', fs.readFileSync(saveFile, 'utf8') === 'BROKEN', fs.readFileSync(saveFile, 'utf8'))
+    await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`); await sleep(400)
+    await ev(`window.kozo.api.games.delete(${gid}).then(() => true)`)
+    try { fs.rmSync(saveDir, { recursive: true, force: true }) } catch {}
+  }
+
   // Restoring from that folder: the library and saves come back, the folder stays
   // where it is and becomes the copy, and KoZo's own backup home doesn't move.
   const settingsQ = require(path.join(root, 'electron', 'db', 'queries', 'settings.js'))
@@ -437,7 +471,7 @@ app.whenReady().then(async () => {
     const plain = await open('Smoke Window Plain')
     check('Game List window: no Steam page keeps the small form', plain.width === Math.min(560, plain.room) && plain.tabs.length === 0 && /Status/i.test(plain.text), `${plain.width} of ${plain.room}`)
     await ev(`location.hash = '#/settings?tab=layout'; true`); await sleep(1800)
-    check('Settings: Game List window switch', await ev(`[...document.querySelectorAll('button[role=radio]')].some(b => b.innerText.includes('On the Overview'))`))
+    check('Settings: Game List window switch', await ev(`[...document.querySelectorAll('button[role=radio]')].some(b => b.textContent.includes('On the Overview'))`))
     await ev(`location.hash = '#/settings?tab=tracking'; true`); await sleep(1800)
     check('Settings: stop counting after switching away, 1 minute by default', await ev(`document.querySelector('[aria-label="Stop counting after switching away"] [aria-pressed=true]')?.innerText === '1m'`))
     // Play Plan: a dropped game leaves the month's count (the maker: "what if I don't like it?").
@@ -455,6 +489,36 @@ app.whenReady().then(async () => {
     })()`)
     const want = `${plan.sm.done} of ${plan.sm.total - plan.sm.dropped} done · ${plan.sm.dropped} dropped`
     check('Play Plan: a dropped game leaves the count', plan.sm.dropped >= 1 && plan.text.includes(want), `${want} | ${JSON.stringify(plan.sm)}`)
+    // Several games dragged at once (the maker: "what if I want to move like 6 games together"):
+    // in Select, dragging one selected card carries the others; they land together, in order.
+    const moved = await ev(`(async () => {
+      for (const n of ['A', 'B', 'C', 'D', 'E']) await ${api}.add({ name: 'Smoke Window Move ' + n, steam_app_id: null, status: 'want_to_play', rating: null, game_id: null })
+      location.hash = '#/plan'; await new Promise(r => setTimeout(r, 300))
+      location.hash = '#/game-list'; await new Promise(r => setTimeout(r, 1800))
+      const cards = () => [...document.querySelectorAll('.app-main [data-gamelist-card]')]
+      const nameOf = (c) => (c.innerText.match(/Smoke Window Move ([A-E])/) || [])[1] || null
+      const before = cards().map(nameOf).filter(Boolean)
+      if (before.length < 5) return { error: 'cards not shown', before }
+      document.querySelector('button[aria-label="Select games"]').click(); await new Promise(r => setTimeout(r, 300))
+      const pick = [before[1], before[3], before[4]]
+      for (const n of pick) { cards().find(c => nameOf(c) === n).firstElementChild.click(); await new Promise(r => setTimeout(r, 120)) }
+      const hint = document.querySelector('.app-main').innerText.includes('drag one to move them together')
+      const grab = cards().find(c => nameOf(c) === pick[1]), target = cards().find(c => nameOf(c) === before[0])
+      const dt = new DataTransfer()
+      const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }))
+      fire(grab, 'dragstart'); await new Promise(r => setTimeout(r, 150))
+      const faded = cards().filter(c => /cardCarried/.test(c.className)).length
+      fire(target, 'dragenter'); fire(target, 'dragover'); fire(target, 'drop'); fire(grab, 'dragend')
+      await new Promise(r => setTimeout(r, 1200))
+      const after = cards().map(nameOf).filter(Boolean)
+      const saved = ((await ${api}.list({ limit: 200 })).data?.items || []).map(r => (r.name.match(/^Smoke Window Move ([A-E])$/) || [])[1]).filter(Boolean)
+      document.querySelector('button[aria-label="Select games"]')?.click()
+      return { before, pick, hint, faded, after, saved }
+    })()`)
+    const together = moved.after && JSON.stringify(moved.after) === JSON.stringify([...moved.pick, ...moved.before.filter(n => !moved.pick.includes(n))])
+    check('Game List: select mode says several games can be dragged together', !!moved.hint, JSON.stringify(moved))
+    check('Game List: dragging one selected game carries the others (they fade while moving)', moved.faded === 3, JSON.stringify(moved))
+    check('Game List: they land together before the target, in their order, and the order is saved', together && JSON.stringify(moved.saved) === JSON.stringify(moved.after), JSON.stringify(moved))
     // Leave the list as it was: Pick for me below chooses from it.
     await ev(`(async () => {
       const rows = (await ${api}.list({ limit: 50 })).data?.items || []
@@ -1780,10 +1844,26 @@ app.whenReady().then(async () => {
     check("Match Windows: follows Windows, in Windows' own colors", !!sys && sys.theme === (sys.prefersLight ? 'light' : 'windark'), JSON.stringify(sys))
     // Settings, reorganized (the maker: "a lot of the options are not organized and some of them
     // are not in their place"): Appearance is the look, Layout the sidebar and pages.
-    const heads = async (tab) => { await go('#/settings?tab=' + tab, 1200); return ev(`[...document.querySelectorAll('.app-main section')].map(x => x.querySelector('span')?.innerText.trim() || '')`) }
+    const heads = async (tab) => { await go('#/settings?tab=' + tab, 1200); return ev(`[...document.querySelectorAll('.app-main section')].map(x => x.querySelector('span')?.textContent.trim() || '')`) }
     const look = await heads('appearance'), lay = await heads('layout'), gen = await heads('general'), trk = await heads('tracking')
     check('Settings: Appearance is only the look', ['Theme', 'Game cards', 'Animations'].every(h => look.includes(h)) && !look.includes('Sidebar') && !look.includes('Game page'), look.join('|'))
-    check('Settings: Layout has the sidebar, pages, game page and windows', ['Sidebar', 'Pages', 'Game page', 'Game List window'].every(h => lay.includes(h)), lay.join('|'))
+    check('Settings: Layout has the sidebar, the start page and windows; no game page choice', ['Sidebar', 'Start page', 'Game List window'].every(h => lay.includes(h)) && !lay.includes('Game page'), lay.join('|'))
+    // Fewer settings in view (the maker: "too too much for the user to handle"): the rarely
+    // changed ones sit closed under More options, and the search opens them.
+    check('Settings: rarely used settings are folded under More options', await (async () => {
+      const folded = async (tab, title) => { await go('#/settings?tab=' + tab, 1000); return ev(`[...document.querySelectorAll('[data-more-options] [class*=sectionHeader] > span, [data-more-options] [class*=toggleLabel]')].some(x => x.textContent.trim() === ${JSON.stringify(title)}) && !document.querySelector('[data-more-options]').open`) }
+      return (await folded('general', 'Graphics')) && (await folded('appearance', 'Background')) && (await folded('layout', 'Page width')) && (await folded('tracking', 'Achievement data on this PC')) && (await folded('about', 'Dev'))
+    })())
+    await go('#/settings?tab=about', 1000)
+    check('Settings: no Features tab, no Diagnostics', await ev(`![...document.querySelectorAll('nav[aria-label="Settings sections"] button')].some(b => b.innerText.trim() === 'Features') && !/Diagnostics|Test achievement tracking/.test(document.querySelector('.app-main').innerText)`))
+    await go('#/settings?tab=appearance', 1000)
+    check('Settings: no Scrollbars choice, no Mocha or Crimson theme, no Teal, Rose or Amber color', await ev(`(() => { const t = document.querySelector('.app-main').innerText; return !/Scrollbars/.test(t) && ![...document.querySelectorAll('button[aria-pressed]')].some(b => /^(Mocha|Crimson|Teal|Rose|Amber)$/.test(b.textContent.trim())) })()`))
+    // The search: words with a typo find the setting, a click opens its tab, unfolds it and lights it up.
+    await ev(`(() => { const i = document.querySelector('[data-settings-search]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'graphcs driver'); i.dispatchEvent(new Event('input', { bubbles: true })); return true })()`); await sleep(400)
+    const found = await ev(`[...document.querySelectorAll('[data-settings-result]')].map(b => b.dataset.settingsResult)`)
+    check('Settings search: a typo still finds the setting', found?.[0] === 'graphics', JSON.stringify(found))
+    await ev(`document.querySelector('[data-settings-result]')?.click(); true`); await sleep(1500)
+    check('Settings search: a click opens its tab, unfolds More options and lights the setting up', await ev(`location.hash.includes('tab=general') && !!document.querySelector('[data-more-options]')?.open && !!document.querySelector('[data-setting-found]')`), await ev(`location.hash`))
     check('Settings: "When a game starts" is in General, not Tracking; no second Controller there', gen.includes('When a game starts') && !trk.includes('When a game starts') && !gen.includes('Controller'), gen.join('|') + ' / ' + trk.join('|'))
     const phoneTab = (await heads('phone')).join('|')
     await go('#/settings?tab=accounts', 1200)
@@ -1890,6 +1970,49 @@ app.whenReady().then(async () => {
   check('controller: X opens the card menu', await ev(`!!document.querySelector('[role=menu]')`))
   await tap(1)    // B
   check('controller: B closes the menu', await ev(`!document.querySelector('[role=menu]')`))
+  // Hold B: back to the game (the maker: opened KoZo over a game and couldn't get back
+  // without Alt+Tab or the mouse). A tap still goes back, on release.
+  {
+    await go('#/game-list', 1200)
+    await go('#/statistics', 1200)
+    await tap(13)
+    const before = await hash()
+    await tap(1)
+    const afterTap = await hash()
+    check('controller: a B tap still goes back a page', afterTap !== before && !win.isMinimized(), `${before} -> ${afterTap}`)
+    const hints = await ev(`document.querySelector('[aria-label="Controller buttons"]')?.textContent || ''`)
+    check('controller: the hint bar tells about holding B', /hold for game/i.test(hints), hints)
+    if (!win.isFocused()) { win.focus(); await sleep(200) }
+    await go("#/game-list", 1200); await go("#/statistics", 1200)
+    const held0 = await hash()
+    await ev(`window.__pad.buttons[1].pressed = true; true`)
+    await sleep(1100)
+    const minimized = win.isMinimized()
+    const held1 = await hash()
+    await ev(`window.__pad.buttons[1].pressed = false; true`)
+    check('controller: holding B minimizes KoZo so the game is in front', minimized)
+    check('controller: holding B never goes back a page first', held0 === held1, `${held0} -> ${held1}`)
+    win.restore(); win.show(); win.focus(); await sleep(600)
+    // The same from the controller helper (desktopProbe BACK), which sees the pad even when
+    // the page doesn't: it minimizes too, and says so in the log.
+    {
+      const cw = require(path.join(root, 'electron', 'services', 'controllerWake.js'))
+      const ok = cw.backToGame()
+      await sleep(400)
+      const logDir = path.join(tmp, 'logs')
+      let logged = false
+      try { logged = fs.readdirSync(logDir).some(f => /controller: B held, back to the game/.test(fs.readFileSync(path.join(logDir, f), 'utf8'))) } catch {}
+      check("controller: the helper's B hold minimizes KoZo", ok && win.isMinimized())
+      check('controller: and writes it in the log', logged)
+      win.restore(); win.show(); win.focus(); await sleep(600)
+    }
+    await ev(`window.dispatchEvent(new Event('focus')); true`)
+    await sleep(300)
+    await go("#/game-list", 1200); await go("#/statistics", 1200)
+    const back0 = await hash()
+    await tap(1)
+    check('controller: back in KoZo, the released B does nothing extra and B works again', (await hash()) !== back0 && !win.isMinimized(), `${back0} -> ${await hash()}`)
+  }
   }
 
   if (want('pick')) {
@@ -2216,7 +2339,12 @@ app.whenReady().then(async () => {
     const prefsNow = await ev(`window.kozo.api.suggestions.prefs().then(r => r.data)`)
     check('suggest: Don\'t ask again turns that kind off, and says where to turn it on', prefsNow?.plan === false && /Settings, General/.test(await ev(`document.querySelector('[data-suggestion-note]')?.innerText || ''`)), JSON.stringify(prefsNow))
     await go('#/settings?tab=general', 1200)
-    check('suggest: Settings, General lists the four switches', await ev(`(document.querySelector('[data-settings-suggestions]')?.querySelectorAll('[role=switch], input[type=checkbox], button[aria-pressed]').length || 0) >= 4 || /Plan a game when it becomes Playing/.test(document.querySelector('[data-settings-suggestions]')?.innerText || '')`))
+    check('suggest: Settings, General has one switch for suggestions', await ev(`document.querySelector('[data-settings-suggestions]')?.querySelectorAll('[role=switch]').length === 1`))
+    await ev(`document.querySelector('[data-settings-suggestions] [role=switch]')?.click(); true`); await sleep(800)
+    const allOff = await ev(`window.kozo.api.suggestions.prefs().then(r => r.data)`)
+    await ev(`document.querySelector('[data-settings-suggestions] [role=switch]')?.click(); true`); await sleep(800)
+    const allOn = await ev(`window.kozo.api.suggestions.prefs().then(r => r.data)`)
+    check('suggest: the one switch turns every kind off, then every kind back on', ['plan', 'next', 'carry', 'stale'].every(k => allOff?.[k] === false && allOn?.[k] === true), JSON.stringify([allOff, allOn]))
 
     // Clean up.
     db.prepare('DELETE FROM game_list WHERE id IN (?, ?)').run(carryId, doneId)
@@ -2570,6 +2698,55 @@ app.whenReady().then(async () => {
     // Pause tracking, Jump back in and "Nothing played today" were taken out (the maker's call).
     check('tray: no Pause tracking, Jump back in or Nothing played today', !labels(menu).some(l => /Pause tracking|Resume tracking|Jump back in|Nothing played today/.test(l)), labels(menu).join(' | '))
     check('tray: Big Picture and Statistics are there', labels(menu).includes('Big Picture') && labels(menu).includes('Statistics'), labels(menu).join(' | '))
+  }
+  }
+
+  if (want('icon')) {
+  // ── The icon in the accent color (appIcon.js, services/shortcutIcon.js; the maker: "the
+  // logo for each color", everywhere) ──
+  {
+    const appIcon = require(path.join(root, 'electron', 'appIcon.js'))
+    const trayMod = require(path.join(root, 'electron', 'tray.js'))
+    const middle = (img) => {
+      if (!img || img.isEmpty()) return null
+      const { width, height } = img.getSize()
+      const bmp = img.toBitmap()   // BGRA
+      const i = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4
+      return [bmp[i + 2], bmp[i + 1], bmp[i], bmp[i + 3]]
+    }
+    const near = (px, rgb) => !!px && px[3] > 200 && rgb.every((v, k) => Math.abs(px[k] - v) <= 3)
+    const was = await wc.executeJavaScript(`window.kozo.api.settings.get('accent_color').then(r => r && r.data)`)
+    const tSet = Date.now()
+    await wc.executeJavaScript(`window.kozo.api.settings.set('accent_color', '#4ade80')`)
+    const setMs = Date.now() - tSet
+    check('icon: a new color reaches the window and tray', appIcon.currentIconColor() === '#4ade80', String(appIcon.currentIconColor()))
+    check('icon: the tray is drawn in it', near(middle(trayMod.currentImage()), [74, 222, 128]), JSON.stringify(middle(trayMod.currentImage())))
+    const t0 = Date.now(); appIcon.applyAccentIcon('#f472b6'); const ms = Date.now() - t0
+    check('icon: switching color is quick (under 30 ms, nothing freezes)', ms < 30, `${ms} ms (save round trip ${setMs} ms)`)
+    check('icon: a second color, pink', near(middle(trayMod.currentImage()), [244, 114, 182]), JSON.stringify(middle(trayMod.currentImage())))
+    appIcon.applyAccentIcon('#ffffff')
+    const white = trayMod.currentImage()
+    let rim = false
+    if (white) { const b = white.toBitmap(); for (let i = 0; i < b.length; i += 4) if (b[i + 3] > 60 && b[i] < 140) { rim = true; break } }
+    check('icon: white gets a grey rim so it shows on a light taskbar', rim)
+    // Shortcuts: a throwaway folder, never the real Desktop or Start menu.
+    const { shell } = require('electron')
+    const dir = path.join(tmp, 'shortcuts'); fs.mkdirSync(dir, { recursive: true })
+    const ours = path.join(dir, 'KoZo.lnk'), other = path.join(dir, 'Other.lnk')
+    const otherExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'notepad.exe')
+    shell.writeShortcutLink(ours, 'create', { target: process.execPath })
+    shell.writeShortcutLink(other, 'create', { target: otherExe })
+    const sc = require(path.join(root, 'electron', 'services', 'shortcutIcon.js'))
+    const changed = await sc.update('#4ade80', { dirs: [dir], exe: process.execPath })
+    const read = (p) => { try { return shell.readShortcutLink(p) } catch { return {} } }
+    check("icon: KoZo's shortcut points at the green icon", /kozo-4ade80\.ico$/i.test(read(ours).icon || '') && fs.existsSync(read(ours).icon || ''), read(ours).icon)
+    check("icon: another program's shortcut is left alone", !read(other).icon || !/kozo-/i.test(read(other).icon), read(other).icon)
+    check('icon: only one shortcut changed', changed.length === 1, changed.join(' | '))
+    check('icon: done again, nothing is rewritten', (await sc.update('#4ade80', { dirs: [dir], exe: process.execPath })).length === 0)
+    await sc.update('#a78bfa', { dirs: [dir], exe: process.execPath })
+    check("icon: purple goes back to the program's own icon", String(read(ours).icon || '').toLowerCase() === process.execPath.toLowerCase(), read(ours).icon)
+    check('icon: outside the installed app, real shortcuts are never touched', (await sc.update('#4ade80')).length === 0)
+    await wc.executeJavaScript(`window.kozo.api.settings.set('accent_color', ${JSON.stringify(was || '#a78bfa')})`)
   }
   }
 

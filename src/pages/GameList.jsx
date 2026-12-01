@@ -22,6 +22,7 @@ import PickForMeModal from '../components/modals/PickForMeModal'
 import WishlistImportModal from '../components/modals/WishlistImportModal'
 import { CardSkeletonGrid } from '../components/ui/Skeleton'
 import s from './GameList.module.css'
+import { moveTogether } from '../lib/moveTogether'
 
 // Game List statuses in menu order (label + color from lib/cardModel).
 const STATUS_CONFIG = Object.fromEntries(LIST_STATUS_ORDER.map(k => [k, { label: LIST_STATUSES[k].label, color: LIST_STATUSES[k].color }]))
@@ -301,20 +302,42 @@ export default function GameList() {
   const [ctxMenu, setCtxMenu]   = useState(null)     // null | { x, y, item }
   const [dragOverId, setDragOverId] = useState(null) // drop-target highlight
   const dragIdRef = useRef(null)
+  const [carrying, setCarrying] = useState(null)     // ids being dragged together (select mode)
+
+  // What a drag of this card carries: in select mode, a selected card brings every selected
+  // game shown (the maker: "what if I want to move like 6 games together"); else itself.
+  function carriedBy(id) {
+    if (selectionMode && selectedIds.has(id) && selectedIds.size > 1) {
+      const shown = items.filter(i => selectedIds.has(i.id)).map(i => i.id)
+      if (shown.length > 1) return shown
+    }
+    return [id]
+  }
+
+  // A small "Moving 6 games" label under the pointer instead of one card's picture.
+  function dragLabel(e, n) {
+    if (n < 2 || !e.dataTransfer?.setDragImage) return
+    const el = document.createElement('div')
+    el.className = s.dragLabel
+    el.textContent = `Moving ${n} games`
+    document.body.appendChild(el)
+    e.dataTransfer.setDragImage(el, 16, 16)
+    setTimeout(() => el.remove(), 0)
+  }
 
   // Drag-reorder within the cards shown. The main process splices their new order
   // into the whole list (gameList:reorderPage, from row 0), so favorites keep leading.
   async function handleCardDrop(targetId) {
     const dragId = dragIdRef.current
+    const moving = carrying || (dragId != null ? [dragId] : [])
     dragIdRef.current = null
     setDragOverId(null)
-    if (dragId == null || dragId === targetId) return
-    const pageItems = [...items]
-    const from = pageItems.findIndex(i => i.id === dragId)
-    const to   = pageItems.findIndex(i => i.id === targetId)
-    if (from === -1 || to === -1) return
-    const [moved] = pageItems.splice(from, 1)
-    pageItems.splice(to, 0, moved)
+    setCarrying(null)
+    if (dragId == null) return
+    const order = moveTogether(items.map(i => i.id), moving, targetId, dragId)
+    if (!order) return
+    const byId = new Map(items.map(i => [i.id, i]))
+    const pageItems = order.map(id => byId.get(id))
     setItems(pageItems)
     const filters = {}
     if (statusFilter) filters.status = statusFilter
@@ -673,7 +696,9 @@ export default function GameList() {
           </button>
 
           <span className={s.selectionCount}>
-            {selectedIds.size === 0 ? 'Tap items to select' : `${selectedIds.size} selected`}
+            {selectedIds.size === 0 ? 'Tap items to select'
+              : selectedIds.size > 1 && view === 'big' ? `${selectedIds.size} selected · drag one to move them together`
+              : `${selectedIds.size} selected`}
           </span>
 
           {selectedIds.size > 0 && !confirmDelete && (
@@ -758,22 +783,28 @@ export default function GameList() {
         {!loading && items.length > 0 && view === 'big' && (
           <div className={s.bigGrid} style={zoomStyle}>
             {items.map(item => {
-              const draggable = !selectionMode
+              // In select mode a selected card can be dragged and takes the other selected ones with it.
+              const draggable = !selectionMode || selectedIds.has(item.id)
+              const carried = carrying?.includes(item.id)
               return (
                 <div
                   key={item.id}
                   data-gpnav=""
-                  className={dragOverId === item.id ? s.cardDragOver : undefined}
+                  data-gamelist-card={item.id}
+                  className={[dragOverId === item.id && !carried ? s.cardDragOver : '', carried ? s.cardCarried : ''].filter(Boolean).join(' ') || undefined}
                   draggable={draggable || undefined}
                   onDragStart={draggable ? (e) => {
+                    const moving = carriedBy(item.id)
                     dragIdRef.current = item.id
+                    setCarrying(moving.length > 1 ? moving : null)
                     e.dataTransfer.setData('text/plain', String(item.id))
                     e.dataTransfer.effectAllowed = 'move'
+                    dragLabel(e, moving.length)
                   } : undefined}
-                  onDragOver={draggable ? (e) => { e.preventDefault(); setDragOverId(item.id) } : undefined}
-                  onDragLeave={draggable ? () => setDragOverId(prev => prev === item.id ? null : prev) : undefined}
-                  onDrop={draggable ? (e) => { e.preventDefault(); handleCardDrop(item.id) } : undefined}
-                  onDragEnd={draggable ? () => { dragIdRef.current = null; setDragOverId(null) } : undefined}
+                  onDragOver={(e) => { if (dragIdRef.current == null) return; e.preventDefault(); setDragOverId(item.id) }}
+                  onDragLeave={() => setDragOverId(prev => prev === item.id ? null : prev)}
+                  onDrop={(e) => { e.preventDefault(); handleCardDrop(item.id) }}
+                  onDragEnd={() => { dragIdRef.current = null; setDragOverId(null); setCarrying(null) }}
                 >
                   <GridCard
                     item={item}

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
   IconDeviceFloppy, IconFolderOpen, IconArchive, IconRestore, IconTrash, IconLoader2,
-  IconAlertTriangle, IconCheck, IconPlus, IconX, IconShieldCheck, IconFolderPlus, IconEye,
+  IconAlertTriangle, IconCheck, IconPlus, IconX, IconShieldCheck, IconFolderPlus, IconEye, IconArrowBackUp,
 } from '@tabler/icons-react'
 import Modal, { modalStyles as ms } from '../ui/Modal'
 import { timeAgo } from '../../lib/utils'
@@ -15,6 +15,9 @@ import s from './SaveManagerModal.module.css'
 // 2. Restore points: every backup, newest first, grouped by day. Restore
 //    shows what will change, then replaces the save exactly (the current one
 //    is backed up first).
+// The window leads with the newest backup and one Restore, and a restore can be undone right
+// away (the save from before it is a "Before a restore" point): the maker found getting a save
+// back "a bit complicated". Where the saves are comes after, since it's set by itself.
 
 export function fmtBytes(b) {
   if (!b) return '0 B'
@@ -51,6 +54,7 @@ export default function SaveManagerModal({ game, onClose }) {
   const [msg, setMsg]           = useState(null)    // { type: 'ok'|'err', text }
   const [restoreOf, setRestoreOf] = useState(null)  // { id, diff }
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [undo, setUndo] = useState(null)            // the "Before a restore" point a restore just made
 
   async function loadAll() {
     const [loc, bk] = await Promise.all([
@@ -59,7 +63,8 @@ export default function SaveManagerModal({ game, onClose }) {
     ])
     const f = loc?.ok ? loc.data : { locations: [], confirmed: [] }
     setFound(f)
-    setSnaps(bk?.ok ? bk.data.snapshots : [])
+    const list = bk?.ok ? bk.data.snapshots : []
+    setSnaps(list)
     setBytes(bk?.ok ? bk.data.bytes : 0)
     if (!f.confirmed.length) {
       setEditing(true)
@@ -67,6 +72,7 @@ export default function SaveManagerModal({ game, onClose }) {
       const known = f.locations.filter(l => l.known).map(l => l.path)
       setPicked(new Set(known.length ? known : f.locations.slice(0, 1).map(l => l.path)))
     }
+    return list
   }
   useEffect(() => {
     loadAll()
@@ -100,12 +106,41 @@ export default function SaveManagerModal({ game, onClose }) {
     const res = await window.kozo?.api?.saves?.compare(game.id, id)
     setRestoreOf(r => (r?.id === id ? { id, diff: res?.ok ? res.data : { error: res?.error } } : r))
   }
-  async function doRestore(id) {
+  async function doRestore(id, { isUndo = false } = {}) {
     setBusy('rs:' + id); setMsg(null)
     const res = await window.kozo?.api?.saves?.restore(game.id, id)
     setBusy(''); setRestoreOf(null)
-    if (res?.ok) { setMsg({ type: 'ok', text: 'Save restored. Your save from before the restore was backed up too.' }); loadAll() }
-    else setMsg({ type: 'err', text: res?.error || 'Restore failed' })
+    if (!res?.ok) { setMsg({ type: 'err', text: res?.error || 'Restore failed' }); return }
+    const list = await loadAll()
+    if (isUndo) { setUndo(null); setMsg({ type: 'ok', text: 'Undone. Your save is back to how it was before the restore.' }); return }
+    // The save that was there a moment ago: the newest "Before a restore" point.
+    const before = (list || []).find(x => x.reason === 'before-restore')
+    setUndo(before?.id || null)
+    setMsg({ type: 'ok', text: 'Save restored. Start the game to play from it.' })
+  }
+
+  // What restoring changes, then Restore this save. Under the newest backup and under any row.
+  function restoreBox(b) {
+    if (restoreOf?.id !== b.id) return null
+    return (
+      <div className={s.restoreBox}>
+        {restoreOf.diff === null ? <span><IconLoader2 size={13} className="spin" /> Comparing with your current save…</span>
+          : restoreOf.diff.error ? <span>{restoreOf.diff.error}</span>
+          : (
+            <span>
+              {restoreOf.diff.changed + restoreOf.diff.missing + restoreOf.diff.extra === 0
+                ? 'Your current save is the same as this one.'
+                : <>Restoring puts back {restoreOf.diff.files} file{restoreOf.diff.files === 1 ? '' : 's'}: {restoreOf.diff.changed} changed, {restoreOf.diff.missing} missing now{restoreOf.diff.extra ? `, and ${restoreOf.diff.extra} newer file${restoreOf.diff.extra === 1 ? '' : 's'} will be removed` : ''}.</>}
+              {' '}Your current save is backed up first, so you can undo. Close the game before restoring.
+            </span>
+          )}
+        <span className={s.spacer} />
+        <button className={s.ghostBtn} onClick={() => setRestoreOf(null)}>Cancel</button>
+        <button className={s.confirmBtn} disabled={!restoreOf.diff || restoreOf.diff.error || busy === 'rs:' + b.id} onClick={() => doRestore(b.id)} data-restore-confirm="">
+          {busy === 'rs:' + b.id ? <IconLoader2 size={13} className="spin" /> : <IconRestore size={13} />} Restore this save
+        </button>
+      </div>
+    )
   }
   async function doDelete(id) {
     setBusy('del:' + id)
@@ -115,6 +150,8 @@ export default function SaveManagerModal({ game, onClose }) {
   }
 
   const confirmed = found?.confirmed || []
+  // The newest real backup: a "Before a restore" copy is what Undo is for, not what to restore.
+  const newest = (snaps || []).find(x => x.reason !== 'before-restore') || snaps?.[0] || null
   const groups = []
   for (const b of snaps || []) {
     const k = dayLabel(b.createdAt)
@@ -142,11 +179,71 @@ export default function SaveManagerModal({ game, onClose }) {
         <div className={`${s.banner} ${msg.type === 'ok' ? s.bannerOk : s.bannerErr}`}>
           {msg.type === 'ok' ? <IconCheck size={14} stroke={2.5} /> : <IconAlertTriangle size={14} stroke={2} />}
           <span>{msg.text}</span>
+          {msg.type === 'ok' && undo && (
+            <button className={s.ghostBtn} disabled={!!busy} onClick={() => doRestore(undo, { isUndo: true })} data-restore-undo="">
+              {busy === 'rs:' + undo ? <IconLoader2 size={13} className="spin" /> : <IconArrowBackUp size={13} />} Undo
+            </button>
+          )}
         </div>
       )}
 
-      {/* 1. Where the saves are */}
-      <div className={s.sectionTitle}>
+      {/* The newest backup, one click away. */}
+      {newest && (
+        <div className={s.newestWrap}>
+          <div className={s.newest} data-restore-newest="">
+            <IconRestore size={20} className={s.newestIcon} />
+            <div className={s.newestText}>
+              <strong>Newest backup</strong>
+              <span>{dayLabel(newest.createdAt)} at {new Date(newest.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} · {(REASONS[newest.reason] || REASONS.manual).label} · {newest.files} file{newest.files === 1 ? '' : 's'}</span>
+            </div>
+            <button className={s.primaryBtn} onClick={() => askRestore(newest.id)} disabled={restoreOf?.id === newest.id}><IconRestore size={13} /> Restore it</button>
+          </div>
+          {restoreBox(newest)}
+        </div>
+      )}
+
+      {/* Every restore point */}
+      <div className={s.sectionTitle} style={{ marginTop: newest ? 16 : 0 }}>
+        <IconRestore size={15} /> All restore points {snaps?.length > 0 && <span className={s.count}>{snaps.length}</span>}
+      </div>
+      {snaps === null ? null : snaps.length === 0 ? (
+        <div className={s.empty}>No backups yet. {confirmed.length ? 'Press Back up now, or just play: KoZo backs up before and after every session.' : 'Play the game once on this PC and KoZo starts backing it up.'}</div>
+      ) : groups.map(g => (
+        <div key={g.k} className={s.day}>
+          <div className={s.dayTitle}>{g.k}</div>
+          <div className={s.list}>
+            {g.items.map(b => {
+              const r = REASONS[b.reason] || REASONS.manual
+              return (
+                <div key={b.id} className={s.snapWrap}>
+                  <div className={s.row}>
+                    <span className={s.time}>{new Date(b.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+                    <span className={s[r.cls]}>{r.label}</span>
+                    {b.label && <span className={s.metaInline}>{b.label}</span>}
+                    <span className={s.metaInline}>{b.files} file{b.files === 1 ? '' : 's'} · {fmtBytes(b.bytes)}</span>
+                    <span className={s.spacer} />
+                    {confirmDelete === b.id ? (
+                      <>
+                        <button className={s.dangerBtn} disabled={busy === 'del:' + b.id} onClick={() => doDelete(b.id)}><IconTrash size={13} /> Delete</button>
+                        <button className={s.iconBtn} onClick={() => setConfirmDelete(null)}><IconX size={14} /></button>
+                      </>
+                    ) : (
+                      <>
+                        <button className={s.iconBtn} title="Open a copy in Explorer" onClick={() => window.kozo?.api?.saves?.exportSnapshot(game.id, b.id)}><IconEye size={14} /></button>
+                        <button className={s.primaryBtn} onClick={() => askRestore(b.id)}><IconRestore size={13} /> Restore</button>
+                        <button className={s.iconBtn} title="Delete this restore point" onClick={() => { setConfirmDelete(b.id); setRestoreOf(null) }}><IconTrash size={14} /></button>
+                      </>
+                    )}
+                  </div>
+                  {b.id !== newest?.id && restoreBox(b)}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+      {/* Where the saves are */}
+      <div className={s.sectionTitle} style={{ marginTop: 20 }}>
         <IconShieldCheck size={15} /> Where this game keeps its saves
         {!editing && confirmed.length > 0 && <button className={s.linkBtn} onClick={() => { setEditing(true); setPicked(new Set(confirmed)) }}>Change</button>}
       </div>
@@ -198,64 +295,6 @@ export default function SaveManagerModal({ game, onClose }) {
         </>
       )}
 
-      {/* 2. Restore points */}
-      <div className={s.sectionTitle} style={{ marginTop: 20 }}>
-        <IconRestore size={15} /> Restore points {snaps?.length > 0 && <span className={s.count}>{snaps.length}</span>}
-      </div>
-      {snaps === null ? null : snaps.length === 0 ? (
-        <div className={s.empty}>No backups yet. {confirmed.length ? 'Press Back up now, or just play: KoZo backs up before and after every session.' : 'Play the game once on this PC and KoZo starts backing it up.'}</div>
-      ) : groups.map(g => (
-        <div key={g.k} className={s.day}>
-          <div className={s.dayTitle}>{g.k}</div>
-          <div className={s.list}>
-            {g.items.map(b => {
-              const r = REASONS[b.reason] || REASONS.manual
-              return (
-                <div key={b.id} className={s.snapWrap}>
-                  <div className={s.row}>
-                    <span className={s.time}>{new Date(b.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
-                    <span className={s[r.cls]}>{r.label}</span>
-                    {b.label && <span className={s.metaInline}>{b.label}</span>}
-                    <span className={s.metaInline}>{b.files} file{b.files === 1 ? '' : 's'} · {fmtBytes(b.bytes)}</span>
-                    <span className={s.spacer} />
-                    {confirmDelete === b.id ? (
-                      <>
-                        <button className={s.dangerBtn} disabled={busy === 'del:' + b.id} onClick={() => doDelete(b.id)}><IconTrash size={13} /> Delete</button>
-                        <button className={s.iconBtn} onClick={() => setConfirmDelete(null)}><IconX size={14} /></button>
-                      </>
-                    ) : (
-                      <>
-                        <button className={s.iconBtn} title="Open a copy in Explorer" onClick={() => window.kozo?.api?.saves?.exportSnapshot(game.id, b.id)}><IconEye size={14} /></button>
-                        <button className={s.primaryBtn} onClick={() => askRestore(b.id)}><IconRestore size={13} /> Restore</button>
-                        <button className={s.iconBtn} title="Delete this restore point" onClick={() => { setConfirmDelete(b.id); setRestoreOf(null) }}><IconTrash size={14} /></button>
-                      </>
-                    )}
-                  </div>
-                  {restoreOf?.id === b.id && (
-                    <div className={s.restoreBox}>
-                      {restoreOf.diff === null ? <span><IconLoader2 size={13} className="spin" /> Comparing with your current save…</span>
-                        : restoreOf.diff.error ? <span>{restoreOf.diff.error}</span>
-                        : (
-                          <span>
-                            {restoreOf.diff.changed + restoreOf.diff.missing + restoreOf.diff.extra === 0
-                              ? 'Your current save is the same as this one.'
-                              : <>Restoring puts back {restoreOf.diff.files} file{restoreOf.diff.files === 1 ? '' : 's'}: {restoreOf.diff.changed} changed, {restoreOf.diff.missing} missing now{restoreOf.diff.extra ? `, and ${restoreOf.diff.extra} newer file${restoreOf.diff.extra === 1 ? '' : 's'} will be removed` : ''}.</>}
-                            {' '}Your current save is backed up first. Close the game before restoring.
-                          </span>
-                        )}
-                      <span className={s.spacer} />
-                      <button className={s.ghostBtn} onClick={() => setRestoreOf(null)}>Cancel</button>
-                      <button className={s.confirmBtn} disabled={!restoreOf.diff || restoreOf.diff.error || busy === 'rs:' + b.id} onClick={() => doRestore(b.id)}>
-                        {busy === 'rs:' + b.id ? <IconLoader2 size={13} className="spin" /> : <IconRestore size={13} />} Restore this save
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      ))}
     </Modal>
   )
 }
