@@ -232,11 +232,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   text-transform: uppercase;
   color: var(--muted);
 }
+/* The page's one h1 (what search engines read first) wears the eyebrow's look. */
+.eyebrow-h1 { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
 .eyebrow-score { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .eyebrow-score b { font-weight: 700; color: var(--a); margin-left: 6px; }
 
 /* A title is a lockup: its lines are one width, and each line's letters are as wide as its words
    need. game.js fits them. On the way in, the letters stretch out to fill the line. */
+.lockup { font-size: inherit; }
 .lockup, .title { font-family: var(--display); font-weight: 900; line-height: 0.9; text-transform: uppercase; min-width: 0; }
 .lockup span, .title span { display: block; white-space: nowrap; }
 .lockup span { font-size: clamp(56px, 9.5vw, 170px); transition: font-stretch 0.9s var(--ease-out); }
