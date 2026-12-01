@@ -167,4 +167,7 @@ KoZo is not affiliated with Valve or Steam. "Steam" and related marks are tradem
 
 ## 📄 License
 
-Released under the MIT License. See `LICENSE` for details.
+© 2026 Muhannad Al-Sraheen. Released under the [MIT License](LICENSE).
+
+- **Credit stays:** the MIT License lets anyone use, change and share KoZo's code, but every copy must keep the copyright notice with Muhannad Al-Sraheen's name. Removing it, or presenting the code as someone else's work, breaks the license.
+- **The name and logo:** "KoZo" and the KoZo honeycomb logo are trademarks of Muhannad Al-Sraheen and aren't covered by the code's license. A fork needs its own name and logo; see [TRADEMARKS.md](TRADEMARKS.md).
