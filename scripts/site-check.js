@@ -74,7 +74,7 @@ function check(where, name, ok, extra = '') {
 function checkFiles() {
   const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')
   const pages = ['index.html', 'privacy.html', 'terms.html']
-  const texts = [...pages, 'js/game.js', 'js/sections.js', 'js/smooth.js', 'assets/covers.js']
+  const texts = [...pages, 'robots.txt', 'sitemap.xml', 'js/game.js', 'js/sections.js', 'js/smooth.js', 'assets/covers.js']
   for (const f of texts) {
     const t = read(f)
     check('words', `${f} has no long dashes`, !/[–—]/.test(t))
@@ -96,6 +96,23 @@ function checkFiles() {
   // Google's brand check: the home page must link the privacy policy, at the address given to Google.
   check('google', 'the home page links Privacy and Terms', /href="privacy\.html"/.test(read('index.html')) && /href="terms\.html"/.test(read('index.html')))
   check('google', 'the privacy page says how Google data is used', /drive\.file/.test(read('privacy.html')) && /Limited Use/.test(read('privacy.html')))
+  // Found by search (the maker: show KoZo when someone searches for a game tracker). The title
+  // was only "KoZo", and nothing told a search engine what kind of app this is.
+  const home = read('index.html')
+  const title = (home.match(/<title>([^<]*)<\/title>/) || [])[1] || ''
+  const desc = (home.match(/<meta name="description" content="([^"]*)"/) || [])[1] || ''
+  check('search', 'the title says game tracker, and fits a results page', /game tracker/i.test(title) && title.length <= 65, title)
+  check('search', 'the description says game tracker, and fits a results page', /game tracker/i.test(desc) && desc.length <= 170, desc.length)
+  const h1s = [...home.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)]
+  check('search', 'one h1, and it says game tracker', h1s.length === 1 && /game tracker/i.test(h1s[0][1]), h1s.length)
+  let ld = null
+  try { ld = JSON.parse((home.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) || [])[1]) } catch {}
+  check('search', 'the structured data reads, and names the app and its kind', !!ld && ld.name === 'KoZo' && /game tracker/i.test(ld.description || ''))
+  const robots = fs.existsSync(path.join(ROOT, 'robots.txt')) ? read('robots.txt') : ''
+  check('search', 'robots.txt lets search engines in and names the sitemap', /Allow: \//.test(robots) && /Sitemap: https:\/\/kozoapp\.cloud\/sitemap\.xml/.test(robots))
+  const sitemap = fs.existsSync(path.join(ROOT, 'sitemap.xml')) ? read('sitemap.xml') : ''
+  const locs = [...sitemap.matchAll(/<loc>https:\/\/kozoapp\.cloud\/([^<]*)<\/loc>/g)].map(m => m[1])
+  check('search', 'the sitemap lists every page, and only pages that exist', pages.every(p => locs.includes(p === 'index.html' ? '' : p)) && locs.every(l => fs.existsSync(path.join(ROOT, l || 'index.html'))), locs.join(', '))
   for (const f of pages) {
     for (const m of read(f).matchAll(/srcset="([^"]+)"/g)) {
       for (const part of m[1].split(',')) { const u = part.trim().split(/\s+/)[0]; check('links', `${f} points at ${u}`, fs.existsSync(path.join(ROOT, u))) }

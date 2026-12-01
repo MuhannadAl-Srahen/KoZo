@@ -1,10 +1,14 @@
 <div align="center">
 
-# KoZo
+# KoZo: Game Tracker for Windows
 
-**A local-first desktop game tracker for Windows.**
+**Track playtime, sessions and achievements for every PC game, automatically.**
 
-Track playtime, sessions and achievements for every game you play — including cracked and offline titles that Steam can't see. Everything stays on your PC.
+KoZo is an open-source game tracker and game library for Windows 10 and 11. It notices when you play, records your playtime and sessions, and shows achievements from Steam, Epic, GOG, Xbox, EA and Ubisoft games, and from games with no launcher at all, including emulators like Goldberg and CODEX. It also backs up your game saves, tracks upcoming releases and Steam discounts, and comes with a phone app.
+
+**[Website](https://kozoapp.cloud/)** · **[Download for Windows](https://github.com/MuhannadAl-Srahen/KoZo/releases/latest)** · **[Privacy](https://kozoapp.cloud/privacy.html)**
+
+[![KoZo, the game tracker for Windows](https://kozoapp.cloud/assets/shots/library.webp)](https://kozoapp.cloud/)
 
 </div>
 

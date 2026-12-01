@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>KoZo</title>
-<meta name="description" content="KoZo tracks playtime, sessions and achievements for every game on your Windows PC, by itself. Open source, no account.">
+<title>KoZo: Game Tracker for Windows, Playtime and Achievements</title>
+<meta name="description" content="KoZo is a game tracker for Windows. It records playtime, sessions and achievements for every PC game, from Steam, Epic and GOG to games with no launcher. Open source.">
 <meta name="theme-color" content="#08090a">
 <meta property="og:type" content="website">
-<meta property="og:title" content="KoZo: you play, it keeps score">
-<meta property="og:description" content="Playtime, sessions and achievements for every game on your PC, by itself. Open source, no account.">
+<meta property="og:title" content="KoZo, the game tracker for Windows: you play, it keeps score">
+<meta property="og:description" content="A game tracker for Windows: playtime, sessions and achievements for every game on your PC, by itself. Open source, no account.">
 <meta property="og:url" content="https://kozoapp.cloud/">
 <meta property="og:image" content="https://kozoapp.cloud/assets/og.jpg">
 <meta property="og:image:width" content="1200">
@@ -34,7 +34,7 @@
   })()
 </script>
 <script type="application/ld+json">
-{ "@context": "https://schema.org", "@type": "SoftwareApplication", "name": "KoZo", "url": "https://kozoapp.cloud/", "operatingSystem": "Windows 10, Windows 11", "applicationCategory": "GameApplication", "description": "Tracks playtime, sessions and achievements for every game on your Windows PC.", "license": "https://opensource.org/licenses/MIT" }
+{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "KoZo", "alternateName": "KoZo Game Tracker", "url": "https://kozoapp.cloud/", "image": "https://kozoapp.cloud/assets/og.jpg", "screenshot": "https://kozoapp.cloud/assets/shots/library.webp", "operatingSystem": "Windows 10, Windows 11", "applicationCategory": "GameApplication", "applicationSubCategory": "Game tracker", "description": "A game tracker for Windows that records playtime, sessions and achievements for every PC game, from Steam, Epic and GOG to games with no launcher, with save backups and a companion phone app.", "featureList": ["Automatic playtime and session tracking", "Achievements from Steam and from emulators like Goldberg and CODEX", "Achievement toasts over your game", "Game List and monthly Play Plan", "Game save backups", "Steam discounts and price alerts", "Upcoming releases", "Big Picture mode for controllers", "Companion phone app"], "downloadUrl": "https://github.com/MuhannadAl-Srahen/KoZo/releases/latest", "license": "https://opensource.org/licenses/MIT", "sameAs": ["https://github.com/MuhannadAl-Srahen/KoZo"]}
 </script>
 <link rel="stylesheet" href="css/site.css">
 </head>
@@ -116,16 +116,16 @@
 
     <section class="hero" id="hero">
       <div class="hero-copy">
-        <p class="eyebrow">
-          <span>Game tracker for Windows</span>
+        <div class="eyebrow">
+          <h1 class="eyebrow-h1">KoZo, the game tracker for Windows</h1>
           <span class="eyebrow-score">Your score <b id="hero-score">00000</b></span>
-        </p>
+        </div>
 
-        <h1 class="lockup" data-fit id="lockup" aria-label="You play. KoZo keeps score.">
+        <h2 class="lockup" data-fit id="lockup" aria-label="You play. KoZo keeps score.">
           <span aria-hidden="true" data-wdth="104">You play.</span>
           <span aria-hidden="true" data-wdth="58">KoZo keeps</span>
           <span aria-hidden="true" data-wdth="150" class="hot">score.</span>
-        </h1>
+        </h2>
 
         <p class="lede">Playtime, sessions and achievements for every game on your PC, from Steam to games with no launcher at all. It starts counting when you play and stops when you don't.</p>
 
@@ -425,7 +425,7 @@
       <li><h3>Nothing draws behind your game</h3><p>When KoZo isn't the app in front, every animation stops. The overlay only appears for a toast.</p></li>
       <li><h3>Nothing new starts mid-game</h3><p>One small helper, started before you play. No new processes while you're playing.</p></li>
       <li><h3>Heavy work waits for you</h3><p>Backups, art and scans run after you close the game, one at a time, so the PC doesn't stutter.</p></li>
-      <li><h3>Your data is yours</h3><p>No account and no tracking. Your library is on your PC, and KoZo has no server to send it to.</p></li>
+      <li><h3>Your data is yours</h3><p>No account and no tracking. Your library is on your PC, and nothing leaves it unless you turn on KoZo on your phone.</p></li>
       <li><h3>Out of the way when you play</h3><p>KoZo can minimize itself the moment a game starts, and the tray menu opens at once.</p></li>
       <li><h3>Open source, MIT licensed</h3><p>Every line is public. <a href="https://github.com/MuhannadAl-Srahen/KoZo">Read it on GitHub</a>.</p></li>
     </ul>
@@ -470,7 +470,8 @@
       <details><summary>Will it slow my games down?</summary><p>It's built not to. KoZo stops its animations behind your game, starts no new processes while you play, and leaves heavy work until you close the game.</p></details>
       <details><summary>Why does Windows warn me when I install it?</summary><p>The installer isn't code signed yet, so Windows may show "Windows protected your PC". Choose More info, then Run anyway. All of the code is public on GitHub if you want to check it first.</p></details>
       <details><summary>Do I need a Steam account?</summary><p>No. Connecting Steam brings in your Steam unlocks, and everything else works without it.</p></details>
-      <details><summary>Where does my data live?</summary><p>On your PC. Backups go where you choose. KoZo has no server of its own. It asks Steam, SteamGridDB and CheapShark for art, game details and prices. The <a href="privacy.html">privacy page</a> has the details.</p></details>
+      <details><summary>Is there a phone app?</summary><p>Yes. KoZo on your phone shows your library, playtime and level, and lets you change your Game List and check Discounts and Upcoming, from anywhere, even with your PC off. Turn it on in KoZo under Settings, Phone, and sign in through Steam. It's a web app you add to your home screen, not one from an app store.</p></details>
+      <details><summary>Where does my data live?</summary><p>On your PC. Backups go where you choose. Only if you turn on KoZo on your phone does a copy of your library and Game List go online, and you can delete it at any time. KoZo asks Steam, SteamGridDB and CheapShark for art, game details and prices. The <a href="privacy.html">privacy page</a> has the details.</p></details>
       <details><summary>Does it work on Mac or Linux?</summary><p>Not at the moment. KoZo runs on Windows 10 and 11.</p></details>
       <details><summary>Does it update itself?</summary><p>Yes. A new version downloads by itself, and KoZo asks if you want to restart now, never while you're playing. If you'd rather wait, it installs the next time you quit KoZo.</p></details>
     </div>
