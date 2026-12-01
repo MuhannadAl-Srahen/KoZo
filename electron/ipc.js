@@ -47,14 +47,20 @@ const handlers = new Map()
 // page's own requests took over 15 ms when measured): when the main process stalls over a
 // second, the log says for how long and which requests had just come in, so the next one
 // names its cause. A 250 ms timer costs nothing measurable.
+// It logs a stall over 300 ms (a player saw KoZo drop to 2 fps for a second; 1 s missed
+// those), at most one line every 10 s, naming the requests that had just come in and the
+// slow jobs that ran (lib/slowJob.js), so a log says what froze.
 const recentCalls = []
-let watchTick = Date.now()
+const slowJob = require('./lib/slowJob')
+let watchTick = Date.now(), lastFreezeLog = 0
 setInterval(() => {
   const now = Date.now(), late = now - watchTick - 250
   watchTick = now
-  if (late > 1000) {
+  if (late > 300 && now - lastFreezeLog > 10000) {
+    lastFreezeLog = now
     const calls = recentCalls.filter(c => c.at >= now - late - 2000).map(c => c.channel)
-    logger.warn(`main: froze ${late} ms`, { requests: [...new Set(calls)].slice(-8) })
+    const jobs = slowJob.since(late + 1500).map(j => `${j.name} ${j.ms} ms`)
+    logger.warn(`main: froze ${late} ms`, { requests: [...new Set(calls)].slice(-8), jobs: jobs.slice(-8) })
   }
 }, 250).unref()
 function handle(channel, fn) {
@@ -63,7 +69,8 @@ function handle(channel, fn) {
     recentCalls.push({ channel, at: Date.now() })
     if (recentCalls.length > 40) recentCalls.shift()
     try {
-      return ok(await fn(...args))
+      // The part of a request that runs before its first await holds the window: timed.
+      return ok(await slowJob.time(`request ${channel}`, () => fn(...args)))
     } catch (err) {
       return fail(err)
     }
@@ -532,21 +539,27 @@ handle('storage:measure', (force) => { require('./services/gameSizes').measure({
 
 // Every game: where its saves are, how many restore points, newest, space used.
 // Cheap: no disk search here (saves:detect does that).
-handle('saves:overview', () => {
+// A few games at a time (lib/yieldEvery.js): reading every game's restore points in one go
+// held the window still each time the Backups page opened.
+handle('saves:overview', async () => {
   const vault = require('./services/saveVault')
   const { getSavePaths } = require('./services/autoSaveBackup')
   const db = require('./db/database').getDb()
+  const breathe = require('./lib/yieldEvery').yieldEvery()
   const games = db.prepare('SELECT * FROM games WHERE is_archived = 0 ORDER BY last_played_at IS NULL, last_played_at DESC, name COLLATE NOCASE').all()
-  return games.map(g => {
+  const out = []
+  for (const g of games) {
+    await breathe()
     const paths = getSavePaths(g)
     let list = [], bytes = 0
     try { list = vault.listSnapshots(g); bytes = vault.usage(g) } catch {}
-    return {
+    out.push({
       id: g.id, name: g.name, art: g.banner_local_path || null, artUrl: g.banner_url || null,
       confirmed: paths.length > 0, paths, count: list.length, latestAt: list[0]?.createdAt || null,
       latestBytes: list[0]?.bytes || 0, bytes, lastPlayed: g.last_played_at || null,
-    }
-  })
+    })
+  }
+  return out
 })
 
 handle('saves:getAutoBackup', () => settingsQ.getSetting('auto_save_backup_enabled') === '1')
@@ -556,13 +569,14 @@ handle('saves:setAutoBackup', (enabled) => {
 })
 
 // The Backups page header: where backups live, space, cap, Drive.
-handle('saves:storage', () => {
+handle('saves:storage', async () => {
   const vault = require('./services/saveVault')
   const home = require('./services/backupHome')
   const db = require('./db/database').getDb()
   const games = db.prepare('SELECT id, name FROM games').all()
+  const breathe = require('./lib/yieldEvery').yieldEvery()
   let bytes = 0
-  for (const g of games) { try { bytes += vault.usage(g) } catch {} }
+  for (const g of games) { try { bytes += vault.usage(g) } catch {} await breathe() }
   const root = require('./services/saveBackup').rootPath()
   // Where the backups really are. An older KoZo's "sync folder" layout (the maker's:
   // Documents\Kozo\Kozo Saves\Kozo\saves and pp-data) was never moved into the backup
@@ -590,7 +604,7 @@ handle('saves:storage', () => {
 handle('saves:setCap', (gb) => { settingsQ.setSetting('save_vault_cap_gb', String(Number(gb) || 0)); return true })
 handle('saves:refreshManifest', async () => {
   const r = await require('./services/saveManifest').refresh({ force: true })
-  require('./services/saveDetect').confirmAll()
+  await require('./services/saveDetect').confirmAll()
   return r
 })
 // Find every game's saves now (the Backups page runs it when opened).
@@ -737,7 +751,7 @@ handle('drive:applyOffer', async ({ step, restoreLook = false } = {}) => {
     const r = await drive.restoreDown((done, total) => broadcast('drive:restoreProgress', { done, total }))
     const libraries = r.adopt.length ? await drive.otherLibraries().catch(() => []) : []
     adoptSaveFolders(r.adopt, libraries.map(l => l.data))
-    try { require('./services/saveDetect').confirmAll() } catch {}
+    try { await require('./services/saveDetect').confirmAll() } catch {}
     return r
   }
   if (step !== 'list' && step !== 'library') throw new Error('Unknown question')
@@ -747,7 +761,7 @@ handle('drive:applyOffer', async ({ step, restoreLook = false } = {}) => {
   try { require('./services/xpTracker').rebase() } catch {}
   broadcast('game:updated', null)
   repairAfterImport(r.newGameIds)
-  try { require('./services/saveDetect').confirmAll() } catch {}
+  try { await require('./services/saveDetect').confirmAll() } catch {}
   return r
 })
 // Save folders from another PC carry its game ids: give them this PC's.
@@ -791,13 +805,16 @@ handle('pack:import', async () => {
     if (data?.merged) adoptSaveFolders(newSaveFolders(foldersBefore), [JSON.parse(require('fs').readFileSync(r.dataPath, 'utf8'))])
     try { require('fs').rmSync(r.dataPath, { force: true }) } catch {}
   }
-  try { require('./services/saveDetect').confirmAll() } catch {}
+  try { await require('./services/saveDetect').confirmAll() } catch {}
   return { files: r.files, data }
 })
 
 // A "KoZo Backup" folder already on one of this PC's drives (after a reinstall).
 // Also the ones in cloud folders (kind: 'copy'), restored without moving them.
 handle('backup:findExisting', async () => {
+  // The drive list without blocking: findExisting's own list asks PowerShell and waits,
+  // which held the window still for about 0.3 s when Backups opened before the idle warm-up.
+  try { await require('./services/backupHome').fixedDrivesAsync() } catch {}
   const fs = require('fs')
   const backupCopy = require('./services/backupCopy')
   const current = require('./services/backupHome').base()
@@ -849,7 +866,7 @@ handle('backup:restoreFolder', async (picked, { copy = false } = {}) => {
     moveProgress(null)
   }
   if (data?.merged) adoptSaveFolders(newSaveFolders(foldersBefore), [JSON.parse(fs.readFileSync(best, 'utf8'))])
-  try { require('./services/saveDetect').confirmAll() } catch {}
+  try { await require('./services/saveDetect').confirmAll() } catch {}
   return { data }
 })
 

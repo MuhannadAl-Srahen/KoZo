@@ -21,9 +21,16 @@ function rootDir() {
     if (custom && String(custom).trim()) dir = String(custom).trim()
   } catch {}
   if (!dir) dir = path.join(app.getPath('documents'), 'KoZo Saves')
-  fs.mkdirSync(dir, { recursive: true })
+  // Made at most once every few seconds: every look at any game's backups made it again,
+  // 500 times for 500 games, about 0.2 s of the main process when Backups opened.
+  const now = Date.now()
+  if (madeRoot.dir !== dir || now - madeRoot.at > 5000) {
+    fs.mkdirSync(dir, { recursive: true })
+    madeRoot.dir = dir; madeRoot.at = now
+  }
   return dir
 }
+const madeRoot = { dir: null, at: 0 }
 
 // Names Windows refuses as a folder, whatever the extension.
 const RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
@@ -114,19 +121,26 @@ function findDirOwnedBy(root, gameId) {
   const cached = ownedDirCache.get(key)
   if (cached && fs.existsSync(cached)) return cached
   ownedDirCache.delete(key)
-  let entries = []
-  try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch { return null }
-  for (const e of entries) {
-    if (!e.isDirectory() || e.name === AUTO_TMP_ID) continue
-    const dir = path.join(root, e.name)
-    const owner = folderOwner(dir)
-    if (owner && owner.gameId != null && String(owner.gameId) === key) {
-      ownedDirCache.set(key, dir)
-      return dir
+  // One look at the backups folder serves every game for a few seconds: a miss used to read
+  // the whole folder again, once per game without backups (500 reads when Backups opened).
+  const now = Date.now()
+  if (ownerIndex.root !== root || now - ownerIndex.at > 5000) {
+    const map = new Map()
+    let entries = []
+    try { entries = fs.readdirSync(root, { withFileTypes: true }) } catch { return null }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name === AUTO_TMP_ID) continue
+      const dir = path.join(root, e.name)
+      const owner = folderOwner(dir)
+      if (owner && owner.gameId != null && !map.has(String(owner.gameId))) map.set(String(owner.gameId), dir)
     }
+    ownerIndex.root = root; ownerIndex.at = now; ownerIndex.map = map
   }
+  const dir = ownerIndex.map.get(key)
+  if (dir && fs.existsSync(dir)) { ownedDirCache.set(key, dir); return dir }
   return null
 }
+const ownerIndex = { root: null, at: 0, map: new Map() }
 
 function gameDir(gameName, gameId = resolveGameId(gameName)) {
   const root = rootDir()
@@ -146,6 +160,7 @@ function gameDir(gameName, gameId = resolveGameId(gameName)) {
     dir = path.join(root, `${base} (${i})`)
   }
   fs.mkdirSync(dir, { recursive: true })
+  ownerIndex.at = 0   // a new folder: the next look reads the backups folder again
   return dir
 }
 

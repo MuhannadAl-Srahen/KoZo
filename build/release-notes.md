@@ -1,9 +1,10 @@
-KoZo 1.16.2
+KoZo 1.16.3
 
-Security fixes: KoZo is safer when it starts your games and opens folders.
+No more short freezes when you open Backups or sign in on your phone.
 
-Fixed in 1.16.2
-• Starting games safely: a game whose folder name has a curly apostrophe, like Assassin’s Creed, starts again, and no folder name can make KoZo run a hidden command when you press Play.
-• Opening folders: KoZo's Open buttons only open folders. A file is shown in its folder instead of being opened.
-• Safer pages: KoZo's windows now refuse any script that isn't part of KoZo itself.
-• Updated libraries: the parts KoZo uses to talk to the internet are updated to versions with known security problems fixed.
+Fixed in 1.16.3
+• Smoother KoZo: opening Settings > Backups and the first sync with KoZo on your phone no longer freeze KoZo for a moment, even with a big library.
+• Phone sync: KoZo only prepares what your phone shows after something changed, instead of every few seconds.
+• Update check: when KoZo can't check for updates it says so in one short line instead of a long error, and a version that is still being published is named as such.
+• Steam sign-in: signing in for KoZo on your phone now says it plainly: KoZo never sees your password.
+• Freezes can be traced: if KoZo ever stalls, its log now says what it was doing.

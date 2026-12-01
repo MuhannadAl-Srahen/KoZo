@@ -2268,9 +2268,10 @@ function AboutTab() {
   // inline in the markup.
   function updateLine(r) {
     if (r.error) {
-      return ['error', r.error === 'timed_out'
-        ? "Couldn't reach the update server. Check your connection."
-        : r.error]
+      // Never the raw error (it can be a whole web page): appUpdater logs it.
+      if (r.error === 'publishing') return ['info', `KoZo ${r.latest} is being published right now. Try again in a few minutes.`]
+      if (r.error === 'timed_out') return ['error', "Couldn't reach the update server. Check your connection."]
+      return ['error', "Couldn't check for updates right now. Try again in a minute."]
     }
     if (r.notConfigured) return ['info', 'Update source not configured yet (set build.publish in package.json).']
     if (r.noReleases) return ['info', `No releases published on ${r.repo} yet. Build the app and publish a GitHub release to enable updates.`]

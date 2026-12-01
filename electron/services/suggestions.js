@@ -186,7 +186,10 @@ function askNext({ gameId = null, listId = null } = {}) {
 }
 
 // Once a day when nothing is playing (main.js, and after every session): carry and stale.
-function check({ force = false } = {}) {
+function check(opts = {}) {
+  return require('../lib/slowJob').time('suggestions check', () => checkNow(opts))
+}
+function checkNow({ force = false } = {}) {
   if (sessionActive()) return
   const today = new Date().toDateString()
   try {

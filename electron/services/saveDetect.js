@@ -315,12 +315,25 @@ function confirmFor(game, extra = []) {
 }
 
 // Every library game (startup, when idle).
+// Every game, a few at a time: one pass over 500 games held the window still (it runs at
+// start and each time the Backups page opens). Callers that don't wait get a promise that
+// never rejects.
+let confirmingAll = null
 function confirmAll() {
-  const db = require('../db/database').getDb()
-  const games = db.prepare('SELECT * FROM games WHERE is_archived = 0').all()
-  let n = 0
-  for (const g of games) { try { if (confirmFor(g).length) n++ } catch {} }
-  return { games: games.length, withSaves: n }
+  if (confirmingAll) return confirmingAll
+  confirmingAll = (async () => {
+    const breathe = require('../lib/yieldEvery').yieldEvery()
+    const slow = require('../lib/slowJob')
+    const db = require('../db/database').getDb()
+    const games = db.prepare('SELECT * FROM games WHERE is_archived = 0').all()
+    let n = 0
+    for (const g of games) {
+      try { if (slow.time('save finder: one game', () => confirmFor(g)).length) n++ } catch {}
+      await breathe()
+    }
+    return { games: games.length, withSaves: n }
+  })().catch(() => ({ games: 0, withSaves: 0 })).finally(() => { confirmingAll = null })
+  return confirmingAll
 }
 
 module.exports = { unrealProjectNames, unrealSaveDirs, insideBackups, saveBytes, detect, emulatorDirs, steamCloudDirs, confirmFor, confirmAll, learnFromSession, changedFiles, pickChangedFolders, isJunk }

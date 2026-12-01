@@ -73,6 +73,7 @@ function SignIn() {
       <p>Your Game List, Discounts, Upcoming and Library, anywhere. Changes you make here reach KoZo on your PC.</p>
       <a className={s.steamBtn} href="/auth/steam?to=phone"><IconBrandSteam size={20} /> Sign in through Steam</a>
       <p className={s.muted}>Use the same Steam account you signed in with on your PC, in KoZo's Settings, Phone.</p>
+      <p className={s.muted} data-phone-signin-safe="">You sign in on Steam's own page. KoZo never sees your password; Steam only tells it your public Steam ID.</p>
     </div>
   )
 }

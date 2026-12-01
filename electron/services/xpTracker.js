@@ -54,7 +54,10 @@ function broadcast(channel, payload) {
  * level-up. Returns { gained, totalXp, level, tier, leveledUp, toNextLevel,
  * nextTier } for the caller. `reason` is for logs; `gameName` flavors the toast.
  */
-function check({ reason = 'unknown', gameName = null, artPath = null, artUrl = null, consumeGain = true } = {}) {
+function check(opts = {}) {
+  return require('../lib/slowJob').time('XP check', () => checkNow(opts))
+}
+function checkNow({ reason = 'unknown', gameName = null, artPath = null, artUrl = null, consumeGain = true } = {}) {
   let xp
   try { xp = require('./xp').computeXp() } catch (e) {
     logger.warn('xpTracker: computeXp failed', { message: e.message })

@@ -1332,7 +1332,7 @@ function clearSyncParking() { syncParked.clear() }
 // Coalesced: queuing the same job repeatedly during a session runs it once.
 const deferredJobs = new Map()   // key → fn
 function runWhenIdle(key, fn) {
-  if (!isSessionActive()) { fn(); return }
+  if (!isSessionActive()) { require('../lib/slowJob').time(`idle job: ${key}`, fn); return }
   deferredJobs.set(key, fn)
 }
 // Released one at a time, a few seconds apart, starting 20s after the game
@@ -1348,7 +1348,7 @@ function drainDeferred() {
     if (isSessionActive() || !deferredJobs.size) { draining = false; return }
     const [key, fn] = deferredJobs.entries().next().value
     deferredJobs.delete(key)
-    try { fn() } catch (e) { logger.warn(`deferred job "${key}" failed`, { message: e.message }) }
+    try { require('../lib/slowJob').time(`idle job: ${key}`, fn) } catch (e) { logger.warn(`deferred job "${key}" failed`, { message: e.message }) }
     setTimeout(step, IDLE_GAP_MS)
   }
   setTimeout(step, IDLE_START_MS)

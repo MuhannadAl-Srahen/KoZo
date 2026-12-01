@@ -110,7 +110,8 @@ async function writeNow({ force = false } = {}) {
     // Compact JSON: about a third smaller to write and to cloud-sync.
     dirty = false
     lastWrite = Date.now()
-    await fs.promises.writeFile(tmp, JSON.stringify(buildPayload()), 'utf8')
+    const text = require('../lib/slowJob').time('backup of the library: build', () => JSON.stringify(buildPayload()))
+    await fs.promises.writeFile(tmp, text, 'utf8')
     await fs.promises.rename(tmp, file)
     logger.info(`autoBackup: saved ${file}`)
     try { await require('./backupCopy').copyData(file) } catch {}

@@ -245,7 +245,16 @@ async function checkForUpdates() {
       }
       return { current: app.getVersion(), notConfigured: true }
     }
-    return { current: app.getVersion(), error: msg }
+    // Anything else (GitHub's download server answering with an error page, a dropped
+    // connection) is logged in full and shown as a short sentence: the raw message, a
+    // whole HTML page with signed links, filled the About tab (the maker pressed Check
+    // for updates while 1.16.2's files were still being uploaded).
+    try { require('../logger').warn('appUpdater: check failed', { message: msg.slice(0, 600) }) } catch {}
+    const rel = await fetchLatestRelease().catch(() => null)
+    if (rel?.latest && isNewer(rel.latest, app.getVersion())) {
+      return { current: app.getVersion(), latest: rel.latest, error: 'publishing' }
+    }
+    return { current: app.getVersion(), error: 'unreachable' }
   }
 }
 

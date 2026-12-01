@@ -569,7 +569,7 @@ Close any program that may be using it and start KoZo again.`)
       try { await require('./services/saveManifest').refresh() } catch (e) { require('./logger').warn('saveManifest refresh failed', { message: e.message }) }
       try { require('./services/saveVault').cleanEmpty() } catch {}
       // Every game's saves, found on their own (saveDetect).
-      try { require('./services/saveDetect').confirmAll() } catch {}
+      try { await require('./services/saveDetect').confirmAll() } catch {}
       try {
         const settingsQ = require('./db/queries/settings')
         if (settingsQ.getSetting('save_vault_migrated') !== '1') {

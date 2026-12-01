@@ -287,13 +287,14 @@ function buildNow(active, last) {
 // ── Covers ────────────────────────────────────────────────────────────────────
 // A card-size JPEG of a local cover, made once per file version.
 const coverMemo = new Map()   // path|mtime → { hash, bytes } (bytes dropped once uploaded)
-function localCover(filePath, width = 360) {
+function localCover(filePath, width = 360, { madeOnly = false } = {}) {
   if (!filePath) return null
   try {
     const fs = require('fs')
     const st = fs.statSync(filePath)
     const key = `${filePath}|${st.mtimeMs}|${width}`
     if (coverMemo.has(key)) return coverMemo.get(key)
+    if (madeOnly) return null
     const { nativeImage } = require('electron')
     let img = nativeImage.createFromPath(filePath)
     if (img.isEmpty()) return null
@@ -304,6 +305,22 @@ function localCover(filePath, width = 360) {
     coverMemo.set(key, hit)
     return hit
   } catch { return null }
+}
+
+// The covers turned into phone JPEGs ahead of a build, one at a time with the window given a
+// turn between them (lib/yieldEvery.js), never during a game. Made inside the build, all at
+// once, they held KoZo still for 2.1 s on the first sync of 500 games (scripts/perf-check.js
+// PERF_IDLE=1); a player saw KoZo freeze for a second right after signing in on his phone.
+async function prepareCovers() {
+  const breathe = require('../lib/yieldEvery').yieldEvery()
+  const paths = db().prepare("SELECT banner_local_path AS p FROM games WHERE banner_local_path IS NOT NULL AND banner_local_path != ''").all().map(r => r.p)
+  const avatar = settings().getSetting('profile_avatar_path')
+  if (avatar) paths.push(avatar)
+  for (const p of paths) {
+    if (sessionActive()) return
+    localCover(p)
+    await breathe()
+  }
 }
 
 async function uploadCovers(covers) {
@@ -323,11 +340,11 @@ async function uploadCovers(covers) {
 // ── Building and sending the parts ────────────────────────────────────────────
 // What the phone shows, built from the database. `want`: the parts to build. During a game
 // only the cheap ones are built (the Game List and what's playing).
-function gather({ want = new Set(['profile', 'library', 'list', 'deals', 'now']) } = {}) {
+function gather({ want = new Set(['profile', 'library', 'list', 'deals', 'now']), madeOnly = false } = {}) {
   const gamesQ = require('../db/queries/games')
   const gameListQ = require('../db/queries/gameList')
   const covers = []
-  const coverFor = (p) => { const c = localCover(p); if (c) { covers.push(c); return `img:${c.hash}` } return null }
+  const coverFor = (p) => { const c = localCover(p, 360, { madeOnly }); if (c) { covers.push(c); return `img:${c.hash}` } return null }
   const out = {}
   const games = (want.has('library') || want.has('profile') || want.has('now')) ? gamesQ.listGamesWithStats() : []
   const hidden = new Set(games.filter(g => g.is_archived || g.is_hidden).map(g => g.id))
@@ -384,6 +401,12 @@ async function upcomingPart() {
 function hashOf(text) { return crypto.createHash('sha1').update(text).digest('hex') }
 
 let busy = null
+// The parts are only built again after something changed here (markDirty), on Sync now or
+// a window show, or every 10 minutes as a safety net. Building them every 8 s while a phone
+// was open (the library, XP, badges, Discounts) was main-process work nobody needed.
+let dataDirty = true
+let lastFullAt = 0
+const FULL_EVERY_MS = 10 * 60 * 1000
 let dirtyTimer = null
 let loopTimer = null
 let phoneActive = false
@@ -392,12 +415,14 @@ function sessionActive() { try { return !!require('./processWatcher').isSessionA
 
 // Send the parts that changed (by hash). `only` limits it; during a game only the Game List
 // and what's playing are built, never the heavier ones (XP, Discounts, the calendar).
-async function upload({ only = null } = {}) {
+async function upload({ only = null, force = false } = {}) {
   if (!signedIn()) return
+  if (!only && !force && !dataDirty && Date.now() - lastFullAt < FULL_EVERY_MS) return
   const playing = sessionActive()
   const want = new Set(only || (playing ? ['list', 'now'] : ['profile', 'library', 'list', 'deals', 'now']))
   const upcomingDue = !only && !playing && Date.now() - (Number(settings().getSetting('cloud_upcoming_at')) || 0) > UPCOMING_EVERY_MS
-  const { out, covers } = gather({ want })
+  if (!playing) await prepareCovers()
+  const { out, covers } = require('../lib/slowJob').time(`phone sync: build ${[...want].join(', ')}`, () => gather({ want, madeOnly: playing }))
   if (upcomingDue) out.upcoming = await upcomingPart()
   const hashes = readJson('cloud_hashes', {})
   const parts = Object.keys(out)
@@ -412,6 +437,7 @@ async function upload({ only = null } = {}) {
     sent++
   }
   writeJson('cloud_hashes', hashes)
+  if (!only && !playing) { dataDirty = false; lastFullAt = Date.now() }
   if (upcomingDue) settings().setSetting('cloud_upcoming_at', String(Date.now()))
   settings().setSetting('cloud_synced_at', String(Date.now()))
   if (sent) logger.info(`cloudSync: sent ${sent} part(s)`)
@@ -538,7 +564,7 @@ async function sync({ reason = 'timer' } = {}) {
   busy = (async () => {
     try {
       const n = await pullChanges()
-      await upload()
+      await upload({ force: reason !== 'timer' })
       lastError = null
       if (n || reason !== 'timer') changed()
     } catch (e) {
@@ -563,10 +589,11 @@ function syncSoon(ms = UPLOAD_DELAY_MS) {
 }
 
 // Something in the database changed (ipc.js bk(), a Discounts refresh).
-function markDirty() { if (signedIn()) syncSoon() }
+function markDirty() { dataDirty = true; if (signedIn()) syncSoon() }
 
 // A game started or ended: only the small "now" part, at once.
 function nowChanged() {
+  dataDirty = true   // a session started or ended: hours and XP change too
   if (!signedIn()) return
   setTimeout(() => upload({ only: ['now'] }).catch(() => {}), 3000).unref?.()
 }
