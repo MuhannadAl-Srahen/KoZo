@@ -1,8 +1,8 @@
 const { BrowserWindow, powerMonitor } = require('electron')
 const EventEmitter = require('events')
-const { exec } = require('child_process')
+const { execFile } = require('child_process')
 const { promisify } = require('util')
-const execP = promisify(exec)
+const execFileP = promisify(execFile)
 const logger = require('../logger')
 const sessionsQ = require('../db/queries/sessions')
 const gamesQ    = require('../db/queries/games')
@@ -283,16 +283,15 @@ const pathCache = new Map()  // exe_lower → path (only positives cached foreve
 async function getProcessPathsBatch(exeNames) {
   const results = new Map()  // exe_lower (with .exe) → path
   if (!exeNames.length) return results
-  const nameList = exeNames
-    .map(n => n.replace(/\.exe$/i, '').replace(/'/g, "''"))
-    .map(n => `'${n}'`)
-    .join(',')
-  const ps = `Get-Process -Name ${nameList} -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object Name,Path | ConvertTo-Json -Compress`
+  // The names go in as data (an environment variable, split on '|', which no file name
+  // holds), never pasted into the command: a name with a quote, curly ones included,
+  // could otherwise run a command.
+  const names = exeNames.map(n => n.replace(/\.exe$/i, '')).filter(n => n && !n.includes('|'))
+  if (!names.length) return results
+  const ps = `Get-Process -Name ($env:KOZO_NAMES -split '\|') -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object Name,Path | ConvertTo-Json -Compress`
   try {
-    const { stdout } = await execP(
-      `powershell.exe -NoProfile -NonInteractive -Command "${ps}"`,
-      { timeout: 5000, windowsHide: true, maxBuffer: 512 * 1024 }
-    )
+    const { stdout } = await execFileP('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps],
+      { timeout: 5000, windowsHide: true, maxBuffer: 512 * 1024, env: { ...process.env, KOZO_NAMES: names.join('|') } })
     const raw = stdout.trim()
     if (!raw) return results
     let arr = JSON.parse(raw)
@@ -1386,10 +1385,8 @@ async function listRunningProcesses() {
   // window, and a game always has one.
   const ps = `Get-Process | Where-Object { $_.Path } | Select-Object Name, Path, @{n='W';e={[int64]$_.MainWindowHandle}} | ConvertTo-Json -Compress`
   try {
-    const { stdout } = await execP(
-      `powershell.exe -NoProfile -NonInteractive -Command "${ps}"`,
-      { timeout: 8000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }
-    )
+    const { stdout } = await execFileP('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps],
+      { timeout: 8000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 })
     const raw = stdout.trim()
     if (!raw) return []
     let arr = JSON.parse(raw)

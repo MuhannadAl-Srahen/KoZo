@@ -2422,6 +2422,35 @@ async function moveTogetherTests() {
   check('move together: six games at once', JSON.stringify(moveTogether([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [2, 4, 5, 7, 8, 9], 1, 4)) === JSON.stringify([2, 4, 5, 7, 8, 9, 1, 3, 6, 10]))
 }
 
+// Starting a game (electron/lib/psLaunch.js): the file and folder reach PowerShell as data.
+// Pasted into the command, a folder name with a curly quote ran a command (proved with a
+// marker file), and "Assassin’s Creed"-style folders failed to start.
+function launchSafetyTests() {
+  console.log('\nStarting a game safely')
+  const pl = require(path.join(__dirname, '..', 'electron', 'lib', 'psLaunch.js'))
+  const evilName = 'x\u2019; Set-Content -Path kozo-pwn-marker.txt -Value x; echo \u2019y'
+  const script = pl.startScript({ holdMs: 300 })
+  check('launch: no part of the path is ever in the command', !script.includes('\u2019') && !script.includes('Set-Content') && /\$env:KOZO_FILE/.test(script) && /\$env:KOZO_CWD/.test(script))
+  check('launch: the admin start asks Windows for it', /-Verb RunAs/.test(pl.startScript({ elevated: true })) && !/-Verb RunAs/.test(script))
+  if (process.platform !== 'win32') return
+  const fs = require('fs'), os = require('os'), { spawnSync } = require('child_process')
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-launch-'))
+  try {
+    // A real start from a folder with a curly quote in its name: Windows' rundll32 run with
+    // no arguments starts and exits without a window, so nothing shows on screen.
+    const nice = path.join(tmp, 'Assassin\u2019s Test')
+    fs.mkdirSync(nice)
+    fs.copyFileSync(path.join(process.env.SystemRoot || 'C:\Windows', 'System32', 'rundll32.exe'), path.join(nice, 'Game.exe'))
+    const ok = spawnSync('powershell.exe', pl.startArgs({ holdMs: 300 }), { cwd: tmp, encoding: 'utf8', windowsHide: true, env: pl.startEnv(path.join(nice, 'Game.exe'), nice) })
+    check('launch: a folder with a curly quote in its name starts', ok.status === 0 && /KOZO_(PID|EXITED)=/.test(ok.stdout), (ok.stderr || '').trim().slice(0, 120))
+    // A folder name that hides a command: it must never run, whatever Start-Process says.
+    const evilDir = path.join(tmp, evilName)
+    fs.mkdirSync(path.join(tmp, 'x'), { recursive: true })
+    spawnSync('powershell.exe', pl.startArgs({ holdMs: 0 }), { cwd: tmp, encoding: 'utf8', windowsHide: true, env: pl.startEnv(path.join(evilDir, 'Game.exe'), evilDir) })
+    check('launch: a command hidden in a folder name never runs', !fs.existsSync(path.join(tmp, 'kozo-pwn-marker.txt')))
+  } finally { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} }
+}
+
 // The icon in the accent color (electron/appIcon.js, services/shortcutIcon.js): the maker
 // asked for "the logo for each color".
 function accentIconTests() {
@@ -2612,6 +2641,7 @@ function saveLocationTests() {
   await settingsSearchTests()
   await moveTogetherTests()
   accentIconTests()
+  launchSafetyTests()
   phoneTests()
   await phonePendingTests()
   roundFourTests()
