@@ -479,11 +479,17 @@ export function initGamepadNav({ navigate, onBigPicture }) {
   // Chromium sends a trusted "fake" mousemove whenever the page scrolls or
   // reflows under a still cursor (which moving the ring does), so only a real
   // movement of a few pixels counts.
-  let lastX = null, lastY = null
+  // A window that appears under the cursor (shown again after B held, restored, woken by the
+  // controller) gets trusted mousemoves of its own: measured, [1, 1] then [0, 0] on a 125%
+  // display with the mouse untouched, and more if the mouse moved while KoZo was away. They
+  // turned the controller off, so the next button press only woke the ring (1.16.0's release
+  // build failed on it). For a moment after the window comes back, moves don't count.
+  const SHOWN_GRACE_MS = 600
+  let lastX = null, lastY = null, shownAt = 0
   const onMouseMove = (e) => {
     const moved = lastX == null || Math.abs(e.screenX - lastX) + Math.abs(e.screenY - lastY) > 3
     lastX = e.screenX; lastY = e.screenY
-    if (moved) onHumanInput(e)
+    if (moved && Date.now() - shownAt > SHOWN_GRACE_MS) onHumanInput(e)
   }
   // The window is very often hidden behind a fullscreen game while a
   // controller stays connected; no reason to poll for navigation nobody can
@@ -492,6 +498,7 @@ export function initGamepadNav({ navigate, onBigPicture }) {
   // A pad seen once keeps polling on every return to the window, even before Chromium
   // lists it again (it lists a pad only after a button press with the window in front).
   const onVisible = () => {
+    shownAt = Date.now()
     if (!_padSeen) return
     // A button still held from before the switch must not fire again.
     const gp = pickPad()
@@ -510,6 +517,7 @@ export function initGamepadNav({ navigate, onBigPicture }) {
   const onWake = (info) => {
     if (Date.now() - lastWakeAt < 3000) return
     lastWakeAt = Date.now()
+    shownAt = Date.now()
     _padSeen = true
     if (info?.bigPicture) onBigPicture?.()
     startPolling()

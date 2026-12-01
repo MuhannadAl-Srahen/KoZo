@@ -1992,6 +1992,8 @@ app.whenReady().then(async () => {
     await ev(`window.__pad.buttons[1].pressed = false; true`)
     check('controller: holding B minimizes KoZo so the game is in front', minimized)
     check('controller: holding B never goes back a page first', held0 === held1, `${held0} -> ${held1}`)
+    // Every mouse and key event from here on, for the checks below to name what switched the controller off.
+    await ev(`window.__input = []; for (const t of ['mousemove', 'mousedown', 'keydown']) addEventListener(t, e => { if (e.isTrusted) window.__input.push(t === 'mousemove' ? [t, e.movementX, e.movementY] : [t]) }, true); true`)
     win.restore(); win.show(); win.focus(); await sleep(600)
     // The same from the controller helper (desktopProbe BACK), which sees the pad even when
     // the page doesn't: it minimizes too, and says so in the log.
@@ -2009,9 +2011,21 @@ app.whenReady().then(async () => {
     await ev(`window.dispatchEvent(new Event('focus')); true`)
     await sleep(300)
     await go("#/game-list", 1200); await go("#/statistics", 1200)
+    // The window came back under a still cursor: Windows sends mousemoves that don't move
+    // (seen here: two at the same spot, movement 0). They must not turn the controller off;
+    // they did, and the next press only woke the ring (1.16.0's release build failed on it).
+    check('controller: a window shown again stays in controller mode', await ev(`document.documentElement.hasAttribute('data-gamepad')`), 'input since the hold: ' + JSON.stringify(await ev('window.__input')))
     const back0 = await hash()
+    const stateOf = () => ev(`({ vis: document.visibilityState, docFocus: document.hasFocus(), active: document.documentElement.hasAttribute('data-gamepad'), ring: !!document.querySelector('[data-gpfocus]'), polls: window.__polls || 0, idx: window.history.state && window.history.state.idx })`)
+    await ev(`(() => { window.__polls = 0; const g = navigator.getGamepads; navigator.getGamepads = () => { window.__polls++; return g() }; return true })()`)
+    const stB = { ...(await stateOf()), winFocus: win.isFocused(), min: win.isMinimized() }
     await tap(1)
-    check('controller: back in KoZo, the released B does nothing extra and B works again', (await hash()) !== back0 && !win.isMinimized(), `${back0} -> ${await hash()}`)
+    const stA = { ...(await stateOf()), winFocus: win.isFocused(), min: win.isMinimized() }
+    check('controller: back in KoZo, the released B does nothing extra and B works again', (await hash()) !== back0 && !win.isMinimized(), `${back0} -> ${await hash()} before ${JSON.stringify(stB)} after ${JSON.stringify(stA)}`)
+    // A mouse that really moves still hands KoZo back to the mouse.
+    for (const [x, y] of [[300, 300], [360, 340], [420, 380]]) { wc.sendInputEvent({ type: 'mouseMove', x, y }); await sleep(60) }
+    await sleep(200)
+    check('controller: moving the mouse still turns the controller ring off', !(await ev(`document.documentElement.hasAttribute('data-gamepad')`)))
   }
   }
 
