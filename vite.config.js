@@ -2,8 +2,21 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
+// The installed app forbids inline scripts: only the development server needs them (React's
+// fast refresh adds one), and without them, text that ever slipped into a page as HTML
+// couldn't run. Trailers (hls.js) start their worker from a blob, so workers may.
+const strictScripts = {
+  name: 'kozo-strict-scripts',
+  apply: 'build',
+  transformIndexHtml(html) {
+    const out = html.replace("script-src 'self' 'unsafe-inline';", "script-src 'self'; worker-src 'self' blob:;")
+    if (out === html) throw new Error('kozo-strict-scripts: the page security policy changed; update vite.config.js')
+    return out
+  },
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), strictScripts],
   base: './',
   build: {
     outDir: 'renderer-dist',

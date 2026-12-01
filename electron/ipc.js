@@ -901,8 +901,14 @@ handle('saves:backupAll', async () => {
 })
 
 // Open a folder in Windows Explorer (used by the save-file finder).
+// A folder opens; a file is shown selected in its folder, never opened: opening a
+// program file through here would run it.
 handle('shell:openPath', async (p) => {
   if (typeof p !== 'string' || !p) return false
+  let st = null
+  try { st = await require('fs').promises.stat(p) } catch {}
+  if (!st) throw new Error('That folder is gone')
+  if (!st.isDirectory()) { shell.showItemInFolder(p); return true }
   const err = await shell.openPath(p)
   if (err) throw new Error(err)
   return true
@@ -916,12 +922,16 @@ handle('shell:openPath', async (p) => {
 // distinguish "definitely not running" from "no idea". One spawn, only ever on
 // an explicit Play click — never on the in-session polling cadence.
 async function isExeRunning(exeName) {
-  const base = String(exeName || '').replace(/\.exe$/i, '').replace(/'/g, "''")
+  const base = String(exeName || '').replace(/\.exe$/i, '')
   if (!base) return null
   try {
-    const { stdout } = await require('util').promisify(require('child_process').exec)(
-      `powershell.exe -NoProfile -NonInteractive -Command "@(Get-Process -Name '${base}' -ErrorAction SilentlyContinue).Count"`,
-      { timeout: 5000, windowsHide: true }
+    // The name goes in as data (an environment variable), never pasted into the command:
+    // a file name with a quote, including a curly one (PowerShell treats ' and ’ alike),
+    // could otherwise end the text and run whatever followed.
+    const { stdout } = await require('util').promisify(require('child_process').execFile)(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', '@(Get-Process -Name $env:KOZO_NAME -ErrorAction SilentlyContinue).Count'],
+      { timeout: 5000, windowsHide: true, env: { ...process.env, KOZO_NAME: base } }
     )
     const n = parseInt(String(stdout).trim(), 10)
     return Number.isFinite(n) ? n > 0 : null
@@ -962,19 +972,15 @@ handle('games:launch', (id) => launchGame(id))
 // ran, even after KoZo itself quit. ShellExecute passes none. Resolves with
 // { pid } once the program has stayed up for `holdMs`, or { exitedCode } if it
 // was already gone by then (a launcher stub, or a game that died at once).
+// The file and folder go to PowerShell as environment variables, never pasted into the
+// command: PowerShell ends a quoted text at ' and also at the curly ‘ ’ ‚ ‛, which game
+// folder names (from downloads) can hold, so a pasted name could run a command (and a
+// plain "Assassin’s Creed" folder failed to start).
 function shellStart(file, cwd, { holdMs = 1200 } = {}) {
   const { spawn } = require('child_process')
-  const q = (v) => String(v).replace(/'/g, "''")
-  const script =
-    `$ErrorActionPreference='Stop'; ` +
-    `try { ` +
-      `$p = Start-Process -FilePath '${q(file)}' -WorkingDirectory '${q(cwd)}' -PassThru; ` +
-      `if (${holdMs} -gt 0 -and $p) { Start-Sleep -Milliseconds ${holdMs}; ` +
-        `if ($p.HasExited) { $c = ''; try { $c = $p.ExitCode } catch {}; [Console]::Out.WriteLine('KOZO_EXITED=' + $c); exit 0 } }; ` +
-      `if ($p) { [Console]::Out.WriteLine('KOZO_PID=' + $p.Id) }; exit 0 ` +
-    `} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`
+  const psLaunch = require('./lib/psLaunch')
   return new Promise((resolve, reject) => {
-    const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { windowsHide: true })
+    const ps = spawn('powershell.exe', psLaunch.startArgs({ holdMs }), { windowsHide: true, env: psLaunch.startEnv(file, cwd) })
     let out = '', err = ''
     ps.stdout.on('data', d => { out += d })
     ps.stderr.on('data', d => { err += d })
@@ -1060,19 +1066,11 @@ async function doLaunch(id) {
     // for the real process via -PassThru, and report what actually happened.
     async function launchElevated() {
       logger.warn(`launching elevated (UAC) via ShellExecute: ${fullPath}`)
-      const psPath = fullPath.replace(/'/g, "''")
-      const psCwd  = game.install_path.replace(/'/g, "''")
-      const script =
-        `$ErrorActionPreference='Stop'; ` +
-        `try { ` +
-          `$p = Start-Process -FilePath '${psPath}' -WorkingDirectory '${psCwd}' -Verb RunAs -PassThru; ` +
-          `if ($p) { [Console]::Out.WriteLine('KOZO_PID=' + $p.Id) }; exit 0 ` +
-        `} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`
-
+      // As in shellStart: the path and folder go in as environment variables, never pasted.
+      const psLaunch = require('./lib/psLaunch')
       const { code, out, err } = await new Promise((resolve, reject) => {
-        const ps = spawn('powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script],
-          { windowsHide: true })
+        const ps = spawn('powershell.exe', psLaunch.startArgs({ elevated: true }),
+          { windowsHide: true, env: psLaunch.startEnv(fullPath, game.install_path) })
         let out = '', err = ''
         ps.stdout.on('data', d => { out += d })
         ps.stderr.on('data', d => { err += d })
