@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   IconSearch, IconX, IconBooks, IconListCheck, IconBrandSteam, IconLayoutGrid, IconLoader2, IconPlus, IconCheck,
-  IconCornerDownLeft,
+  IconCornerDownLeft, IconSettings,
 } from '@tabler/icons-react'
 import SteamGameModal from './SteamGameModal'
 import GeneratedCover from './GeneratedCover'
 import { fileUrl } from '../lib/utils'
+import { searchSettings } from '../lib/settingsSearch'
 import s from './QuickSearch.module.css'
 
 // Quick search (the maker's ask): Ctrl+K anywhere in KoZo, or the search button in the
@@ -113,12 +114,15 @@ export default function QuickSearch() {
       .map(r => ({ kind: 'list', id: `l${r.id}`, label: r.name, hint: r.status ? r.status.replace(/_/g, ' ') : null, row: r }))
     const listSteam = new Set(listRows.map(r => Number(r.steam_app_id)).filter(Boolean))
     const pages = PAGES.filter(p => hit(p.label, q)).slice(0, 4).map(p => ({ kind: 'page', id: p.to, label: p.label, hint: p.hint, to: p.to }))
+    // Single settings too ("dark mode", "afk"): opens the tab and lights the setting up.
+    const sets = searchSettings(q).slice(0, 4).map(r => ({ kind: 'page', id: `set:${r.id}`, label: r.title, hint: `Settings, ${r.tabLabel}`, to: `/settings?tab=${r.tab}&find=${r.id}` }))
     const st = (steam || []).filter(h => !libSteam.has(Number(h.steam_app_id)) && !listSteam.has(Number(h.steam_app_id))).slice(0, 6)
       .map(h => ({ kind: 'steam', id: `s${h.steam_app_id}`, label: h.name, steam: h }))
     return [
       { title: 'Library', Icon: IconBooks, items: lib },
       { title: 'Game List', Icon: IconListCheck, items: list },
       { title: 'Pages', Icon: IconLayoutGrid, items: pages },
+      { title: 'Settings', Icon: IconSettings, items: sets },
       { title: 'On Steam', Icon: IconBrandSteam, items: st, busy: steamBusy },
     ].filter(sec => sec.items.length || sec.busy)
   }, [q, games, listRows, steam, steamBusy])

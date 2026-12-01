@@ -219,13 +219,17 @@ async function runSize([name, width, height, touch], port) {
   if (!touch) {
     const watch = (ms) => ev(`new Promise(done => { const ys = [], t0 = performance.now(); (function f(now) { ys.push(scrollY); if (now - t0 < ${ms}) requestAnimationFrame(f); else done(ys) })(t0) })`)
     await scrollTo(0, 300)
+    // Chromium hands the page more than the 300 asked here (375 at these sizes); the page has to
+    // land where the wheel event it got says, so that's what is checked.
+    await ev(`window.__wheelDy = 0; addEventListener('wheel', e => { window.__wheelDy += e.deltaY }, { capture: true, once: true }); true`)
     let seen = watch(1100)
     await sleep(40)
     await cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: Math.round(width / 2), y: Math.round(height / 2), deltaX: 0, deltaY: 300 })
     let ys = await seen
     let steps = new Set(ys.filter(v => v > 2 && v < 298).map(Math.round)).size
     check(where, 'the wheel glides instead of jumping', steps >= 6, steps + ' steps')
-    check(where, '...and lands where the wheel asked', Math.abs(ys[ys.length - 1] - 300) <= 2, Math.round(ys[ys.length - 1]))
+    const asked = await ev('window.__wheelDy')
+    check(where, '...and lands where the wheel asked', asked > 0 && Math.abs(ys[ys.length - 1] - asked) <= 2, Math.round(ys[ys.length - 1]) + ' of ' + Math.round(asked))
     await scrollTo(0, 300)
     const goal = await ev(`document.querySelector('#dive').getBoundingClientRect().top + scrollY - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)`)
     seen = watch(1800)
@@ -291,6 +295,12 @@ async function runSize([name, width, height, touch], port) {
         check(where, `the ${label} caption is on screen`, b.capTop >= b.hud && b.capBottom <= b.vh && b.capRight <= b.vw, JSON.stringify([Math.round(b.capTop), Math.round(b.capBottom)]))
       }
     }
+    // Never still (the maker scrolled two seconds and nothing moved): two points in the same
+    // stop show the picture at different sizes.
+    const zoomAt = async (p) => { await scrollTo(diveTop + diveLen * p, 300); return ev(`getComputedStyle(document.querySelector('.beat .win img')).transform`) }
+    const z1 = await zoomAt(0.30), z2 = await zoomAt(0.40)
+    check(where, 'the tour keeps moving while you scroll through a screen', z1 !== z2 && z2 !== 'none', z1 + ' / ' + z2)
+    check(where, 'the tour is no longer than 3.5 screens', diveLen + height <= height * 3.5 + 2, Math.round((diveLen + height) / height * 10) / 10)
     const railTop = await topOf('#rail'), railLen = (await ev(`document.querySelector('#rail').offsetHeight`)) - height
     check(where, 'the rail is long enough to scroll through', railLen > width * 0.5, railLen)
     await scrollTo(railTop + railLen, 400)

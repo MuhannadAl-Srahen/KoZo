@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('kozo', {
   // Bumped with every preload/IPC change. The renderer compares it to its own
   // copy (src/components/UpdateBanner.jsx) to spot a main process that is
   // older than the UI it is showing (a dev session that was never restarted).
-  rev: 45,
+  rev: 46,
   // Settings → Appearance → UI scale.
   ui: {
     // The saved look ({ appearance, accent }), read at once before the first render, so
@@ -403,6 +403,7 @@ contextBridge.exposeInMainWorld('kozo', {
       onDriveRestoreProgress: sub('drive:restoreProgress', pass),
       onBackupCopyStatus: sub('backup:copyStatus', pass),
       onPackProgress: sub('pack:progress', pass),
+      onSavesMoveProgress: sub('saves:moveProgress', pass),
       onDealsChanged: sub('deals:changed', pass),
       onStorageProgress: sub('storage:progress', pass),
       onDealsUpdated: sub('deals:updated', pass),

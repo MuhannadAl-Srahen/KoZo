@@ -193,19 +193,18 @@
     },
   }
 
-  // ── The color picker: the app's 12 colors (src/context/AccentColorContext.jsx) ──
+  // ── The color picker: the app's 9 colors (src/context/AccentColorContext.jsx) ──
   var COLORS = [
-    ['Lime', '#9fff02'], ['Purple', '#a78bfa'], ['Electric Blue', '#60a5fa'], ['Crimson Red', '#f87171'],
-    ['Neon Green', '#4ade80'], ['Amber', '#fbbf24'], ['Hot Pink', '#f472b6'], ['Teal', '#2dd4bf'],
-    ['Tangerine', '#fb923c'], ['Indigo', '#818cf8'], ['Sky', '#38bdf8'], ['Rose', '#fda4af'],
+    ['Lime', '#9fff02'], ['Purple', '#a78bfa'], ['Blue', '#60a5fa'], ['Red', '#f87171'], ['Neon', '#4ade80'],
+    ['Pink', '#f472b6'], ['Tangerine', '#fb923c'], ['Indigo', '#818cf8'], ['Sky', '#38bdf8'],
   ]
   var current = (saved.accent || '#9fff02').toLowerCase()
-  // Every screenshot exists in all 12 colors (scripts/site-shots.js): Lime in assets/shots,
+  // Every screenshot exists in all 9 colors (scripts/site-shots.js): Lime in assets/shots,
   // the others in assets/shots/<color>/. Picking a color swaps them, so the app on the page
   // is always in the color the page is (the maker's call). The looks keep their own picture.
   var SHOT_DIRS = {
-    '#9fff02': '', '#a78bfa': 'purple', '#60a5fa': 'blue', '#f87171': 'red', '#4ade80': 'green', '#fbbf24': 'amber',
-    '#f472b6': 'pink', '#2dd4bf': 'teal', '#fb923c': 'tangerine', '#818cf8': 'indigo', '#38bdf8': 'sky', '#fda4af': 'rose',
+    '#9fff02': '', '#a78bfa': 'purple', '#60a5fa': 'blue', '#f87171': 'red', '#4ade80': 'green',
+    '#f472b6': 'pink', '#fb923c': 'tangerine', '#818cf8': 'indigo', '#38bdf8': 'sky',
   }
   function shotsFor(hex) {
     var dir = SHOT_DIRS[hex]

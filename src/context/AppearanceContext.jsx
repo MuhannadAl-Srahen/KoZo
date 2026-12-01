@@ -45,7 +45,7 @@ export const DEFAULT_APPEARANCE = {
   sidebar: 'full',                // 'full' | 'rail' (icons only; the button by the logo switches)
   motion: 'soft',                 // 'heavy' | 'soft' | 'off' (styles/motion.css)
   bg: { mode: 'off', image: null, gameId: null, gameArt: null, blur: 8, dim: 55 },
-  theme: 'midnight',              // midnight | light | system | tint | custom | oled | slate | nord | mocha | forest | crimson (styles/customize.css)
+  theme: 'midnight',              // midnight | light | system | tint | custom | oled | slate | nord | forest (styles/customize.css)
   bgColor: '#1a1030',             // the Custom theme's color (any hex; a very light one gives a light KoZo, see bgTone)
   textColor: null,                // the main text color (any hex) or null = the theme's own
   gamePage: 'store',              // Game Detail layout: store | cinematic
@@ -61,7 +61,7 @@ export const DEFAULT_APPEARANCE = {
   sidebarSide: 'left',            // left | right
   sidebarWidth: 205,              // px, full sidebar
   pageWidth: 'full',              // full | centered
-  scrollbar: 'thin',              // thin | hidden (an older 'wide' reads as thin)
+  scrollbar: 'thin',              // one style now (Thin / Hidden was taken out of Settings)
   ambient: 'off',                 // off | on (slow accent glow behind the app)
   hideLibraryHiddenTab: false,     // the Library's Hidden tab (and its games) left out
   hideLibraryRemovedTab: false,    // the Library's Removed tab (and its games) left out
@@ -100,7 +100,8 @@ function normalize(saved) {
   p.cards = { ...d.cards, ...(saved?.cards || {}) }
   p.bg = { ...d.bg, ...(saved?.bg || {}) }
   p.bigPicture = { ...DEFAULT_BIG_PICTURE, ...(saved?.bigPicture || {}) }
-  if (p.scrollbar === 'wide') p.scrollbar = 'thin'
+  p.scrollbar = 'thin'   // the choice is gone, so a saved Hidden can't leave scrollbars hidden for good
+  if (p.theme === 'mocha' || p.theme === 'crimson') p.theme = 'midnight'   // themes taken out (the maker)
   // The short-lived separate heading font: a chosen gaming face becomes the font.
   if (saved?.displayFont && saved.displayFont !== 'same' && FONTS[saved.displayFont]) p.font = saved.displayFont
   delete p.displayFont

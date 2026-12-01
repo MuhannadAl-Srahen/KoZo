@@ -41,6 +41,8 @@ function resolvePaths(game) {
 const pending = new Map()
 
 function take(game, reason, opts = {}) {
+  // Backups are being moved to another folder: nothing is written into the one on its way out.
+  if (require('./saveBackup').isMoving()) { logger.info(`autoSaveBackup: "${game?.name}" ${reason} skipped while backups are being moved`); return null }
   try {
     const fresh = require('../db/queries/games').getGame(game.id) || game
     const paths = opts.confirmedOnly ? getSavePaths(fresh) : resolvePaths(fresh)

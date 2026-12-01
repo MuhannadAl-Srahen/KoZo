@@ -142,12 +142,16 @@ function cleanVersion(raw) {
 
 // An engine's own version says nothing about the game (Unreal stamps 4.27.2, Unity 2021.3).
 const ENGINE = /\b(unreal|unrealgame|epic games|unity|godot|bootstrap|cryengine|gamemaker|game maker|rpg maker|nw\.js|electron)\b/i
+// Unreal's stamp also comes under the studio's own name: Khazan's game file says Neople and "KZ",
+// with "++UE4+Release-4.27-CL-0", and KoZo showed v4.27 as the game's version.
+const ENGINE_STAMP = /\+\+UE\d|\bUE[45]\b|\+Release-\d|\bUnrealEngine\b|BootstrapPackagedGame/i
 
 // Pure: what parseVersionBlock read -> the game's version, or null.
 function exeVersion(info) {
   if (!info) return null
   const s = info.strings || {}
   if (ENGINE.test([s.ProductName, s.CompanyName, s.FileDescription].filter(Boolean).join(' '))) return null
+  if (ENGINE_STAMP.test([s.ProductVersion, s.FileVersion, s.InternalName, s.ProductName].filter(Boolean).join(' '))) return null
   const v = cleanVersion(s.FileVersion) || cleanVersion(s.ProductVersion) || cleanVersion(info.fixed)
   return v && Number(v.split('.')[0]) < 2000 ? v : null
 }
@@ -320,8 +324,63 @@ async function readLocal(game) {
     build: built?.build || null, buildFrom: built ? (emu ? 'the emulator settings' : "Steam's install record") : null,
     date: built?.date || fileDate || null, dateFrom: built?.date ? (emu ? 'the emulator settings' : "Steam's install record") : fileDate ? 'the game file' : null,
     newerCopy,
+    top: require('./crackWatcher').gameTopDir(dir),
   }
 }
+
+// ── What the files' dates prove ────────────────────────────────────────────
+// A repack often keeps no version or build anywhere (Khazan, Nine Sols), and asking the player
+// is no use: "how will the user know that, I installed it from a torrent" (the maker). Dates
+// can still prove something when read right: a download or a patch writes every file it changes
+// with that day's date, and installers keep those dates. So when Steam published patch notes
+// after the newest file in the copy, the copy doesn't have that patch, for certain. When the
+// newest file is newer than Steam's newest build, the copy has it. A file an installer wrote
+// itself (modified within minutes of being created, Khazan's main data file) says only when it
+// was installed, and then the dates prove nothing. Only big files count (1 MB and up: the game,
+// not settings), and never the emulator's files, saves, logs or what a repack adds.
+const DATES_SKIP_DIR = /^(saved|logs?|crash(es|dumps)?|steam_settings|_?redist|_commonredist|__installer|directx|vcredist|dotnet|.*soundtrack.*|.*artbook.*)$/i
+const DATES_SKIP_FILE = /^(steam_api(64)?\.dll|steamclient(64)?\.dll|unins\d+\.(exe|dat)|.*\.(log|ini|txt|cfg|bat|nfo|json|vdf))$/i
+const WROTE_AT_INSTALL = 10 * 60 * 1000
+const datesCache = new Map()   // top folder -> { at, value }
+
+async function fileDates(top) {
+  const hit = datesCache.get(top)
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.value
+  let newest = 0, rewritten = 0, installedAt = 0, seen = 0
+  const queue = [[top, 0]]
+  while (queue.length && seen < 20000) {
+    const [dir, depth] = queue.shift()
+    let list
+    try { list = await fs.promises.readdir(dir, { withFileTypes: true }) } catch { continue }
+    for (const e of list) {
+      seen++
+      const p = path.join(dir, e.name)
+      if (e.isDirectory()) { if (depth < 8 && !DATES_SKIP_DIR.test(e.name)) queue.push([p, depth + 1]); continue }
+      if (DATES_SKIP_FILE.test(e.name)) continue
+      let st
+      try { st = await fs.promises.stat(p) } catch { continue }
+      if (st.size < 1048576) continue
+      if (st.birthtimeMs && st.mtimeMs >= st.birthtimeMs - WROTE_AT_INSTALL) { rewritten++; installedAt = Math.max(installedAt, st.mtimeMs); continue }
+      newest = Math.max(newest, st.mtimeMs)
+    }
+  }
+  const value = { newest: newest || null, rewritten, installedAt: installedAt || null }
+  datesCache.set(top, { at: Date.now(), value })
+  return value
+}
+
+// Pure: what the dates prove against Steam. `patchAt`: Steam's newest PC patch notes.
+// -> { say: 'behind' | 'current' | null, why }
+function datesProve(dates, latest, patchAt) {
+  if (!dates?.newest || !latest) return { say: null, why: 'no-files' }
+  if (dates.rewritten) return { say: null, why: 'rewritten' }
+  if (patchAt && patchAt > dates.newest + 2 * DAY) return { say: 'behind', why: 'patch-after' }
+  if (latest.at && dates.newest >= latest.at) return { say: 'current', why: 'files-after' }
+  return { say: null, why: 'too-close' }
+}
+
+// Patch notes for consoles only say nothing about a PC copy.
+const consoleOnly = (title) => /\b(ps[45]|playstation|xbox|switch)\b/i.test(title) && !/\bpc\b/i.test(title)
 
 // ── What Steam has ──────────────────────────────────────────────────────────
 
@@ -416,7 +475,7 @@ function versionState(local, latest, inNews = null) {
   if (local.build && latest.build) return local.build >= latest.build ? 'current' : 'behind'
   if (local.version && latest.version) return compareVersions(local.version, latest.version) >= 0 ? 'current' : 'behind'
   if (inNews) return inNews.newer > 0 ? 'behind' : 'current'
-  if (local.date && latest.at && latest.at > local.date + 3 * DAY) return 'maybe'
+  if (local.proven) return local.proven   // the files' dates (datesProve)
   return 'unknown'
 }
 
@@ -443,7 +502,6 @@ function versionSummary(local, latest, inNews = null) {
       ? `Steam's news names your version${inNews.since ? ` (${fullDate(inNews.since)})` : ''}, and ${inNews.newer} update${inNews.newer === 1 ? '' : 's'} came after it.`
       : `Steam's newest patch notes name your version${inNews.since ? ` (${fullDate(inNews.since)})` : ''}.`)
   }
-  if (state === 'maybe') lines.push('This only compares dates, and a copy from another store can differ.')
   return { text, state, hint: lines.join(' ') }
 }
 
@@ -457,12 +515,22 @@ async function getVersion(gameId, { force = false } = {}) {
   let latest = null
   try { latest = await latestOnSteam(game.steam_app_id, { force }) }
   catch (e) { logger.warn('gameVersion: Steam check failed', { message: e.message }) }
+  // No build or version to compare: what the files' dates prove, if anything.
+  let dates = null, proof = null
+  const patch = (latest?.news || []).filter(n => n.patch && !consoleOnly(n.title)).sort((a, b) => b.date - a.date)[0] || null
+  if (latest && !(local.build && latest.build) && !(local.version && latest.version)) {
+    if (force) datesCache.delete(local.top)
+    dates = await fileDates(local.top)
+    proof = datesProve(dates, latest, patch?.date || null)
+    if (proof.say) local.proven = proof.say
+  }
   const inNews = versionInNews(local.version, latest?.news)
   const summary = versionSummary(local, latest, inNews)
   const details = summary ? {
     appid: Number(game.steam_app_id) || null,
     checkedAt: Date.now(),
     local: { version: local.version, versionFrom: local.versionFrom, build: local.build, buildFrom: local.buildFrom, date: local.date, dateFrom: local.dateFrom },
+    dates: dates && { newest: dates.newest, rewritten: dates.rewritten, installedAt: dates.installedAt, why: proof?.why || null, patch: proof?.why === 'patch-after' ? patch : null },
     latest: latest ? { version: latest.version, build: latest.build, at: latest.at, newest: (latest.news || []).find(n => n.patch) || null } : null,
     inNews,
   } : null
@@ -471,7 +539,7 @@ async function getVersion(gameId, { force = false } = {}) {
 }
 
 module.exports = {
-  getVersion, readLocal, latestOnSteam, readExeVersion,
+  getVersion, readLocal, latestOnSteam, readExeVersion, datesProve,
   parseVersionBlock, cleanVersion, exeVersion, buildFromBranches, buildFromManifest, versionInFolder,
   versionInTitle, newsFacts, compareVersions, versionState, versionSummary, versionInNews,
   loaderTargetFromIni, loaderTarget, pickNewerCopy,

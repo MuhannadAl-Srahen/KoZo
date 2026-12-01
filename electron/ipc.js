@@ -43,9 +43,25 @@ function broadcast(channel, payload) {
 // Every handler is also kept by name, so a change made on the phone (services/cloudSync.js)
 // runs through exactly the code the PC's own buttons use: same checks, same side effects.
 const handlers = new Map()
+// Freeze watchdog (the maker saw "KoZo (Not Responding)" on a game page, and nothing on the
+// page's own requests took over 15 ms when measured): when the main process stalls over a
+// second, the log says for how long and which requests had just come in, so the next one
+// names its cause. A 250 ms timer costs nothing measurable.
+const recentCalls = []
+let watchTick = Date.now()
+setInterval(() => {
+  const now = Date.now(), late = now - watchTick - 250
+  watchTick = now
+  if (late > 1000) {
+    const calls = recentCalls.filter(c => c.at >= now - late - 2000).map(c => c.channel)
+    logger.warn(`main: froze ${late} ms`, { requests: [...new Set(calls)].slice(-8) })
+  }
+}, 250).unref()
 function handle(channel, fn) {
   handlers.set(channel, fn)
   ipcMain.handle(channel, async (_, ...args) => {
+    recentCalls.push({ channel, at: Date.now() })
+    if (recentCalls.length > 40) recentCalls.shift()
     try {
       return ok(await fn(...args))
     } catch (err) {
@@ -580,17 +596,26 @@ handle('saves:refreshManifest', async () => {
 // Find every game's saves now (the Backups page runs it when opened).
 handle('saves:detect', () => require('./services/saveDetect').confirmAll())
 // Move the backups into the backup home they should already be in (see saves:storage `apart`).
-handle('saves:moveHome', () => {
+// Moving backups runs in the background with its progress (saves:moveProgress), never freezing
+// KoZo (the maker's 1.5 GB move left the window "Not Responding").
+// At most about 6 updates a second: a move is thousands of files.
+let moveSentAt = 0
+const moveProgress = (p) => {
+  if (p && p.done < p.total && Date.now() - moveSentAt < 150) return
+  moveSentAt = Date.now()
+  broadcast('saves:moveProgress', p)
+}
+handle('saves:moveHome', async () => {
   const homeDir = require('./services/backupHome').base()
   if (!homeDir) throw new Error('KoZo has no backup folder yet')
-  return require('./services/backupHome').setBase(homeDir)
+  try { return await require('./services/backupHome').setBaseAsync(homeDir, moveProgress) } finally { moveProgress(null) }
 })
 // Move all backups to a folder the user picks.
 handle('saves:moveBase', async () => {
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
   const res = await dialog.showOpenDialog(win, { title: 'Where should KoZo keep its backups?', properties: ['openDirectory', 'createDirectory'] })
   if (res.canceled || !res.filePaths?.[0]) return null
-  return require('./services/backupHome').setBase(res.filePaths[0])
+  try { return await require('./services/backupHome').setBaseAsync(res.filePaths[0], moveProgress) } finally { moveProgress(null) }
 })
 
 // Restore everything: each game's newest restore point, for the games picked.
@@ -820,7 +845,8 @@ handle('backup:restoreFolder', async (picked, { copy = false } = {}) => {
     backupCopy.set(folder)
     await backupCopy.syncNow()
   } else {
-    require('./services/backupHome').setBase(String(folder))
+    await require('./services/backupHome').setBaseAsync(String(folder), moveProgress)
+    moveProgress(null)
   }
   if (data?.merged) adoptSaveFolders(newSaveFolders(foldersBefore), [JSON.parse(fs.readFileSync(best, 'utf8'))])
   try { require('./services/saveDetect').confirmAll() } catch {}
@@ -1484,6 +1510,8 @@ handle('settings:set', (key, value) => {
   settingsQ.setSetting(key, value)
   if (key === 'pad_wake_combo') require('./services/controllerWake').setCombo(value)
   if (key === 'pad_wake_hold_ms') require('./services/controllerWake').setHold(value)
+  // The window, tray and KoZo's shortcuts take the accent color (appIcon.js).
+  if (key === 'accent_color') { try { require('./appIcon').applyAccentIcon(value) } catch {} }
   // Another Steam account: nothing learned about the old one (privacy, sync errors) holds.
   if (key === 'steam_user_id' && String(was || '') !== String(value || '')) {
     try { require('./services/steamAccounts').forget(); require('./services/achievementSync').resetAccountState() } catch {}

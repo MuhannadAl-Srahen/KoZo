@@ -133,17 +133,9 @@
   --bg: #1d2230; --surface-1: #222836; --surface-2: #272e3d; --surface-3: #2e3647;
   --text-primary: #eceff4; --text-secondary: #b6bfce; --text-muted: #8a94a8;
 }
-:root[data-theme="mocha"] {
-  --bg: #181412; --surface-1: #1e1916; --surface-2: #231d1a; --surface-3: #2b2420;
-  --text-primary: #f3ebe4; --text-secondary: #c6b6a9; --text-muted: #94857a;
-}
 :root[data-theme="forest"] {
   --bg: #0e1411; --surface-1: #121a16; --surface-2: #151f1a; --surface-3: #1b2721;
   --text-primary: #e7f1eb; --text-secondary: #a9c0b3; --text-muted: #7a9285;
-}
-:root[data-theme="crimson"] {
-  --bg: #150e10; --surface-1: #1b1214; --surface-2: #201618; --surface-3: #281c1f;
-  --text-primary: #f4e9eb; --text-secondary: #c8adb2; --text-muted: #957c81;
 }
 
 /* ── The chosen font, everywhere ────────────────────────────────────── */
@@ -201,7 +193,6 @@
 :root[data-page-width="centered"] .app-main { padding-inline: max(0px, calc((100% - 1400px) / 2)); }
 
 /* ── Scrollbars ─────────────────────────────────────────────────────── */
-:root[data-scrollbar="hidden"] ::-webkit-scrollbar { width: 0; height: 0; }
 
 /* ── Ambient: a slow accent glow drifting behind the app ────────────── */
 :root[data-ambient="on"] body::before {

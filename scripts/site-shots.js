@@ -18,11 +18,11 @@ const root = path.join(__dirname, '..')
 const OUT = path.join(root, 'site', 'assets', 'shots')
 fs.mkdirSync(OUT, { recursive: true })
 const ONLY = process.env.SHOTS_ONLY ? process.env.SHOTS_ONLY.split(',') : null
-// The site's 12 colors (site/js/game.js COLORS and SHOT_DIRS), folder '' = Lime.
+// The site's 9 colors (site/js/game.js COLORS and SHOT_DIRS), folder '' = Lime.
 const COLORS = [
   ['lime', '#9fff02', ''], ['purple', '#a78bfa', 'purple'], ['blue', '#60a5fa', 'blue'], ['red', '#f87171', 'red'],
-  ['green', '#4ade80', 'green'], ['amber', '#fbbf24', 'amber'], ['pink', '#f472b6', 'pink'], ['teal', '#2dd4bf', 'teal'],
-  ['tangerine', '#fb923c', 'tangerine'], ['indigo', '#818cf8', 'indigo'], ['sky', '#38bdf8', 'sky'], ['rose', '#fda4af', 'rose'],
+  ['green', '#4ade80', 'green'], ['pink', '#f472b6', 'pink'],
+  ['tangerine', '#fb923c', 'tangerine'], ['indigo', '#818cf8', 'indigo'], ['sky', '#38bdf8', 'sky'],
 ].filter(c => !process.env.SHOTS_COLORS || process.env.SHOTS_COLORS.split(',').includes(c[0]))
 let failedShots = []
 // Taken in Lime only: the site doesn't show these (12 colors of them only added weight).

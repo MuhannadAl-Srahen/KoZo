@@ -5,17 +5,14 @@ const AccentColorContext = createContext(null)
 
 const PRESET_ACCENTS = [
   { label: 'Purple',        value: '#a78bfa' },
-  { label: 'Electric Blue', value: '#60a5fa' },
-  { label: 'Crimson Red',   value: '#f87171' },
-  { label: 'Neon Green',    value: '#4ade80' },
-  { label: 'Amber',         value: '#fbbf24' },
-  { label: 'Hot Pink',      value: '#f472b6' },
-  { label: 'Teal',          value: '#2dd4bf' },
+  { label: 'Blue',          value: '#60a5fa' },
+  { label: 'Red',           value: '#f87171' },
+  { label: 'Neon',          value: '#4ade80' },
+  { label: 'Pink',          value: '#f472b6' },
   { label: 'Tangerine',     value: '#fb923c' },
   { label: 'Indigo',        value: '#818cf8' },
   { label: 'Lime',          value: '#a3e635' },
   { label: 'Sky',           value: '#38bdf8' },
-  { label: 'Rose',          value: '#fda4af' },
 ]
 
 function hexToRgba(hex, alpha) {

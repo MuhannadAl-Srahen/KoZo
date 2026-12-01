@@ -1,18 +1,12 @@
-const { app, Tray, Menu, nativeImage } = require('electron')
-const path = require('path')
+const { app, Tray, Menu } = require('electron')
 const logger = require('./logger')
 const { getTrayImage } = require('./appIcon')
 
 let tray = null
 
 // The honeycomb icon generator lives in ./appIcon.js so the window/taskbar icon
-// and the tray icon share one source of truth.
+// and the tray icon share one source of truth, drawn in the player's accent color.
 function getTrayIcon() {
-  try {
-    const p = path.join(__dirname, '../assets/tray-icon.png')
-    const img = nativeImage.createFromPath(p)
-    if (!img.isEmpty()) return img
-  } catch {}
   return getTrayImage()
 }
 
@@ -30,7 +24,8 @@ function setupTray(processWatcher) {
   if (tray) return
 
   try {
-    tray = new Tray(getTrayIcon())
+    lastImage = getTrayIcon()
+    tray = new Tray(lastImage)
   } catch (e) {
     logger.warn('Tray creation failed', { message: e.message })
     return
@@ -163,4 +158,12 @@ function setupTray(processWatcher) {
 let _buildMenu = null
 function currentMenu() { return _buildMenu ? _buildMenu() : null }
 
-module.exports = { setupTray, currentMenu }
+// A new accent color (appIcon.applyAccentIcon).
+let lastImage = null
+function setIcon(img) {
+  if (tray && !tray.isDestroyed()) { tray.setImage(img); lastImage = img }
+}
+// The image the tray shows (scripts/smoke-test.js reads its pixels).
+function currentImage() { return lastImage }
+
+module.exports = { setupTray, currentMenu, setIcon, currentImage }

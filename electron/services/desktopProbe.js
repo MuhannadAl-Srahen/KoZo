@@ -26,7 +26,8 @@
 //   REC 1|0                  report the held buttons (B lines) while Settings records a combo
 //   FOCUS <hwnd>             bring this window to the front
 // Lines it prints:
-//   WAKE, C, F <pid> <name> <path>, H (heartbeat), S <pid> <exe>, X <pid>,
+//   WAKE, BACK (B alone held 0.7 s with KoZo in front: back to the game), C,
+//   F <pid> <name> <path>, H (heartbeat), S <pid> <exe>, X <pid>,
 //   U <pid> <error> (a session process it can't watch), P+<slot> / P-<slot>,
 //   B <buttons>, FOCUSED 1|0
 
@@ -102,7 +103,10 @@ public static class KozoProbe {
   static int[] slot = new int[] { -1, -1, -1, -1 };   // -1 not known yet, 0 empty, 1 connected
   static int pollTick = 0;
   static bool Held;
+  static bool BOnly;
   static bool Active;
+  const int PAD_B = 0x2000;
+  const long BACK_MS = 700;
   static int Buttons;
   static int mask, fallback, holdMs;
   static bool rec = false;
@@ -130,6 +134,7 @@ public static class KozoProbe {
 
   static void Poll() {
     Held = false;
+    BOnly = false;
     Active = false;
     Buttons = 0;
     bool recheck = (pollTick++ % 16) == 0;
@@ -156,6 +161,7 @@ public static class KozoProbe {
       // or Steam takes) still wakes KoZo with the second one.
       if (mask != 0 && (b & mask) == mask) Held = true;
       if (fallback != 0 && (b & fallback) == fallback) Held = true;
+      if (b == PAD_B) BOnly = true;
       if (b != 0 || g.bLT > 30 || g.bRT > 30 ||
           Math.Abs((int)g.LX) > 9000 || Math.Abs((int)g.LY) > 9000 ||
           Math.Abs((int)g.RX) > 9000 || Math.Abs((int)g.RY) > 9000) Active = true;
@@ -284,6 +290,8 @@ public static class KozoProbe {
     Stopwatch clock = Stopwatch.StartNew();
     long heldSince = -1;
     bool fired = false;
+    long bSince = -1;
+    bool bFired = false;
     int lastActive = -100;
     uint lastFront = 0;
     for (int t = 1; ; t++) {
@@ -295,6 +303,20 @@ public static class KozoProbe {
         if (heldSince < 0) heldSince = clock.ElapsedMilliseconds;
         else if (!fired && clock.ElapsedMilliseconds - heldSince >= holdMs) { Emit("WAKE"); fired = true; }
       } else { heldSince = -1; fired = false; }
+      // B held on its own with KoZo's window in front: KoZo steps aside for the game (the
+      // maker opened KoZo over a game and couldn't get back without Alt+Tab or the mouse).
+      // Read here, not by the page: the page only sees the controller while its window has
+      // focus. Never while the game is in front, where B belongs to the game.
+      if (BOnly && !rec) {
+        if (bSince < 0) bSince = clock.ElapsedMilliseconds;
+        else if (!bFired && clock.ElapsedMilliseconds - bSince >= BACK_MS) {
+          bFired = true;
+          IntPtr fw = GetForegroundWindow();
+          uint fpid = 0;
+          if (fw != IntPtr.Zero) GetWindowThreadProcessId(fw, out fpid);
+          if (parentPid > 0 && fpid == (uint)parentPid) Emit("BACK");
+        }
+      } else { bSince = -1; bFired = false; }
       if (Active && (t - lastActive) >= 16) { lastActive = t; Emit("C"); }
       if (rec && Buttons != lastButtons) { lastButtons = Buttons; Emit("B\t" + Buttons); }
       if ((t % 4) == 0) CheckWatched();
@@ -331,7 +353,7 @@ function wanted() {
 // Pure: one probe line into what it means. Exported for scripts/test-parsers.js.
 function parseLine(line) {
   const s = String(line || '')
-  if (s === 'WAKE' || s === 'C' || s === 'H') return { kind: s }
+  if (s === 'WAKE' || s === 'BACK' || s === 'C' || s === 'H') return { kind: s }
   const m = /^P([+-])(\d)$/.exec(s)
   if (m) return { kind: 'slot', slot: Number(m[2]), connected: m[1] === '+' }
   const [kind, a, b] = s.split('\t')
@@ -350,6 +372,8 @@ function onLine(line) {
   if (!p) return
   switch (p.kind) {
     case 'WAKE': require('./controllerWake').fire(); break
+    // A test copy (scripts/smoke-test.js) never acts on the real controller in your hands.
+    case 'BACK': if (process.env.KOZO_SMOKE) logger.info('desktopProbe: B held on a real controller, ignored in a test run'); else require('./controllerWake').backToGame(); break
     case 'C': require('./controllerInput').noteInput(); break
     case 'H': require('./foregroundProbe').onLine(line); break
     case 'front': require('./foregroundProbe').onLine(line); break

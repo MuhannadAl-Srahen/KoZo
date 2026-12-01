@@ -47,3 +47,4 @@
 .btn:hover:not(:disabled) { border-color: var(--ab); color: var(--a); }
 .btn:disabled { opacity: 0.6; cursor: default; }
 .checked { color: var(--text-muted); font-size: var(--fs-2xs); }
+

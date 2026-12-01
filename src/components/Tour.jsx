@@ -54,6 +54,11 @@ const STEPS = [
     title: 'Level up as you play',
     body: 'Playtime, rare achievements, day streaks and finished games all earn XP. Your profile shows your level and favorite games.',
   },
+  {
+    route: '/upcoming', target: 'nav-settings',
+    title: 'Settings, by searching',
+    body: "Type what you want in Settings' search, like dark mode, backup or controller, and KoZo takes you to it, even with a typo. Your game saves are backed up on their own, before and after every session.",
+  },
   { id: 'steam' },
   { id: 'done' },
 ]

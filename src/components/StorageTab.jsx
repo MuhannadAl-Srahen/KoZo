@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
-import { IconFolder, IconLoader2, IconRefresh, IconDeviceDesktop } from '@tabler/icons-react'
+import { IconFolder, IconLoader2, IconRefresh, IconDeviceDesktop, IconDeviceFloppy } from '@tabler/icons-react'
 import { Skeleton, widthAt } from './ui/Skeleton'
 import s from './StorageTab.module.css'
+import st from '../pages/Settings.module.css'
 
 // Settings > Data > Storage: each disk (used and free), and the games on it by size
 // (services/gameSizes.js). Sizes are counted in the background, never during a game,
@@ -38,15 +39,22 @@ export default function StorageTab() {
   const drives = data?.drives || []
   return (
     <div className={s.wrap} data-storage>
-      <div className={s.top}>
-        {progress ? (
-          <span className={s.counting}><IconLoader2 size={14} className="spin" /> Counting sizes, {progress.done} of {progress.total}</span>
-        ) : (
-          <button type="button" className={s.recount} onClick={() => window.kozo?.api?.storage?.measure?.(true)}>
-            <IconRefresh size={14} /> Count again
-          </button>
-        )}
-      </div>
+      {/* A section like every other Settings tab: a title, what it shows, then its button. */}
+      <section className={st.section}>
+        <div className={st.sectionHeader}><IconDeviceFloppy size={15} stroke={1.6} /><span>Disks</span></div>
+        <p className={st.sectionDesc}>
+          Each disk's free space, and which games take the most. Sizes are counted while no game runs, and again each week.
+        </p>
+        <div className={st.keyRow}>
+          {progress ? (
+            <span className={st.sectionDescQuiet}><IconLoader2 size={14} className="spin" /> Counting sizes, {progress.done} of {progress.total}</span>
+          ) : (
+            <button type="button" className={st.testBtn} onClick={() => window.kozo?.api?.storage?.measure?.(true)}>
+              <IconRefresh size={14} /> Count again
+            </button>
+          )}
+        </div>
+      </section>
       {/* Loading: disks with their bar and games, shimmering (it said "Loading…"). */}
       {!data && [4, 2].map((count, di) => (
         <section key={di} className={s.drive} aria-busy="true" aria-label="Loading">
