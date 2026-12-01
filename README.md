@@ -4,7 +4,7 @@
 
 **Track playtime, sessions and achievements for every PC game, automatically.**
 
-KoZo is an open-source game tracker and game library for Windows 10 and 11. It notices when you play, records your playtime and sessions, and shows achievements from Steam, Epic, GOG, Xbox, EA and Ubisoft games, and from games with no launcher at all, including emulators like Goldberg and CODEX. It also backs up your game saves, tracks upcoming releases and Steam discounts, and comes with a phone app.
+KoZo is a game tracker and game library for Windows 10 and 11, with all of its code public on GitHub. It notices when you play, records your playtime and sessions, and shows achievements from Steam, Epic, GOG, Xbox, EA and Ubisoft games, and from games with no launcher at all, including emulators like Goldberg and CODEX. It also backs up your game saves, tracks upcoming releases and Steam discounts, and comes with a phone app.
 
 **[Website](https://kozoapp.cloud/)** · **[Download for Windows](https://github.com/MuhannadAl-Srahen/KoZo/releases/latest)** · **[Privacy](https://kozoapp.cloud/privacy.html)**
 
@@ -167,4 +167,10 @@ KoZo is not affiliated with Valve or Steam. "Steam" and related marks are tradem
 
 ## 📄 License
 
-Released under the MIT License. See `LICENSE` for details.
+© 2026 Muhannad Al-Sraheen. KoZo's code is public, but it isn't open source: from December 1, 2026 it is released under the **[PolyForm Noncommercial License 1.0.0](LICENSE)**.
+
+- **You may** use KoZo, read its code, change it for yourself, and share it for any noncommercial purpose.
+- **You may not** sell KoZo, a copy of it or a product built on it, or use it in a commercial product or service, without written permission.
+- **The name and logo:** "KoZo" and the KoZo honeycomb logo are trademarks of Muhannad Al-Sraheen. A fork needs its own name and logo; see [TRADEMARKS.md](TRADEMARKS.md).
+
+Versions released before December 1, 2026 (up to 1.16.1) were released under the MIT License, and copies of those versions keep it. For commercial use or a different license, open an issue.
