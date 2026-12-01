@@ -14,6 +14,6 @@
 - Use the KoZo logo, or a logo that looks like it, for your own work.
 - Present your copy as the official KoZo, or as made or approved by its maker.
 
-A fork has to use its own name and logo, and keep the `Required Notice:` lines from `LICENSE`.
+A fork has to use its own name and logo, and keep the copyright notice in `LICENSE`, as the MIT License requires.
 
 To ask for permission, open an issue on this repository.

@@ -2340,7 +2340,7 @@ function AboutTab() {
         <div className={s.aboutDetails}>
           {[
             ['Made by',             '© 2026 Muhannad Al-Sraheen'],
-            ['License',             'PolyForm Noncommercial 1.0.0. The name KoZo and its logo are trademarks of Muhannad Al-Sraheen'],
+            ['License',             'MIT. The name KoZo and its logo are trademarks of Muhannad Al-Sraheen'],
             ['Platform',            'Windows (Electron 41)'],
             ['Runtime',             'React 19 + SQLite'],
             ['Data storage',        'On this PC. Backups go only where you choose'],
