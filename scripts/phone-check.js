@@ -154,6 +154,41 @@ app.whenReady().then(async () => {
   check('phone: pages slide in and cards rise, Full by default', anim.motion === 'full' && /pageInFull/.test(anim.page) && anim.cards.length > 0 && anim.cards.every(n => /rise/.test(n)), JSON.stringify(anim))
   await sleep(800)
 
+  // PHONE_PERF=1: how smooth it is on a mid-range phone (a player: the UI "feels clanky").
+  // The phone window's CPU is slowed 4 times; each action's frames are counted for a moment.
+  if (process.env.PHONE_PERF === '1') {
+    const measure = (action, ms) => pev(`new Promise(res => {
+      const gaps = []; let lt = 0; const po = new PerformanceObserver(l => { for (const e of l.getEntries()) lt += e.duration })
+      try { po.observe({ type: 'longtask', buffered: false }) } catch {}
+      let last = performance.now(); const t0 = last
+      ;(${action})()
+      const f = (now) => { gaps.push(now - last); last = now; if (now - t0 < ${ms}) requestAnimationFrame(f); else { po.disconnect(); const sorted = [...gaps].sort((a, b) => a - b); res({ fps: Math.round(gaps.length / ((now - t0) / 1000)), worst: Math.round(sorted[sorted.length - 1]), over50: gaps.filter(g => g > 50).length, longTasks: Math.round(lt) }) } }
+      requestAnimationFrame(f)
+    })`)
+    const runAll = async (label) => {
+      const rows = {}
+      for (const tab of ['library', 'list', 'deals', 'upcoming', 'home']) {
+        rows['tab ' + tab] = await measure(`() => document.querySelector('[data-phone-tab=${tab}]').click()`, 900); await sleep(400)
+      }
+      await pev(`document.querySelector('[data-phone-tab=list]').click(); true`); await sleep(900)
+      rows['open a sheet'] = await measure(`() => document.querySelector('[data-phone-row]')?.click()`, 900); await sleep(300)
+      rows['close the sheet'] = await measure(`() => history.back()`, 700); await sleep(400)
+      await pev(`document.querySelector('[data-phone-tab=library]').click(); true`); await sleep(900)
+      rows['scroll the Library'] = await measure(`() => { const sc = document.scrollingElement; let n = 0; const step = () => { sc.scrollTop += 40; if (++n < 60) requestAnimationFrame(step) }; requestAnimationFrame(step) }`, 1200)
+      await pev(`document.scrollingElement.scrollTop = 0; true`)
+      console.log(`
+Phone smoothness, ${label} (fps, worst frame ms, frames over 50 ms, long tasks ms):`)
+      for (const [k, v] of Object.entries(rows)) console.log(`  ${k.padEnd(20)} ${String(v.fps).padStart(3)} fps, worst ${String(v.worst).padStart(4)} ms, ${v.over50} slow frames, long tasks ${v.longTasks} ms`)
+    }
+    await runAll('normal CPU')
+    try { pwc.debugger.attach('1.3') } catch {}
+    await pwc.debugger.sendCommand('Emulation.setCPUThrottlingRate', { rate: 4 })
+    await runAll('CPU 4x slower (a mid-range phone)')
+    await pwc.debugger.sendCommand('Emulation.setCPUThrottlingRate', { rate: 1 })
+    try { pwc.debugger.detach() } catch {}
+    await pev(`document.querySelector('[data-phone-tab=home]').click(); true`); await sleep(800)
+  }
+
   // Settings on the phone (the maker: "why there is no settings for the mobile version").
   await pev(`document.querySelector('[data-phone-settings-btn]').click(); true`); await sleep(900)
   const set = await pev(`(() => { const p = document.querySelector('[data-phone-settings]'); return { open: !!p, text: p?.innerText || '', devices: p?.querySelectorAll('[data-phone-device]').length || 0 } })()`)

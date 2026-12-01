@@ -26,6 +26,15 @@ const root = path.join(__dirname, '..')
 const REAL = process.env.PERF_REAL === '1'
 const OUT = process.env.PERF_OUT || null
 const N_GAMES = 500, N_SESS = 30000, ACH_PER = 40, N_UNLOCK = 8000
+// PERF_IDLE=1: KoZo left open on the Library for PERF_IDLE_SEC seconds (default 180), signed
+// in to the phone sync against a stand-in phone service here (PERF_IDLE_SYNC=0: not signed
+// in; PERF_PHONE=0: no phone open, the 45 s loop). Reports every stall of the main process
+// with the slow jobs behind it (electron/lib/slowJob.js) and every hitch in the window's
+// frames (a player: "120fps drops suddenly to 2fps").
+const IDLE = process.env.PERF_IDLE === '1'
+const IDLE_SEC = Number(process.env.PERF_IDLE_SEC) || 180
+const IDLE_SYNC = IDLE && process.env.PERF_IDLE_SYNC !== '0'
+const PHONE_OPEN = process.env.PERF_PHONE !== '0'
 if (!fs.existsSync(path.join(root, 'renderer-dist', 'index.html'))) { console.error('run `npx vite build` first'); process.exit(2) }
 
 // Off screen and muted; the overlay is see-through and off screen too.
@@ -88,11 +97,22 @@ function buildLibrary() {
   if (!fs.existsSync(realDb)) { db.close(); return }   // a fresh profile: the app makes its own tables
   db.prepare(`DELETE FROM settings WHERE key LIKE 'gdrive%' OR key LIKE 'steam%' OR key IN ('steamgriddb_key','discord_client_id','discord_presence','auto_backup_dir','saves_backup_dir','backup_base','backup_copy_dir','sync_folder','install_id','auto_detect_steam','profile_avatar_path','profile_banner_path')`).run()
   db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('onboarding_done', '1')`).run()
+  if (IDLE_SYNC) db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('cloud_token', ?)`).run('raw:' + Buffer.from('perf-token').toString('base64'))
+  else db.prepare(`DELETE FROM settings WHERE key = 'cloud_token'`).run()
   if (REAL) { db.close(); return }
 
   db.exec('DELETE FROM achievement_unlocks; DELETE FROM achievements; DELETE FROM sessions; DELETE FROM custom_list_games; DELETE FROM game_list; DELETE FROM games;')
   // One 600x900 cover, copied per game (the size KoZo stores covers at).
   const cover = nativeImage.createFromPath(path.join(root, 'build', 'icon.png')).resize({ width: 600, height: 900 }).toJPEG(85)
+  // PERF_IDLE: a different photo-like cover per game (cut from the site's share picture), as a
+  // real library has; a flat icon copied 500 times turns into JPEGs far faster than covers do.
+  const photo = IDLE ? nativeImage.createFromPath(path.join(root, 'site', 'assets', 'og.jpg')) : null
+  const coverFor = (i) => {
+    if (!photo || photo.isEmpty()) return cover
+    const { width, height } = photo.getSize()
+    const w = Math.round(height * 2 / 3), x = (i * 37) % Math.max(1, width - w)
+    return photo.crop({ x, y: 0, width: w, height }).resize({ width: 600, height: 900 }).toJPEG(85)
+  }
   const GEN = ['Action', 'RPG', 'Indie', 'Strategy', 'Puzzle', 'Adventure', 'Shooter', 'Simulation', 'Racing', 'Horror']
   const ST = ['playing', 'finished', 'not_started', 'dropped', 'on_hold', 'playing', 'finished']
   const lib = path.join(tmp, 'lib'), ban = path.join(tmp, 'banners')
@@ -105,7 +125,7 @@ function buildLibrary() {
       fs.mkdirSync(dir, { recursive: true })
       fs.writeFileSync(path.join(dir, `TestGame${i}.exe`), 'MZ')
       const b = path.join(ban, `test-${i}.jpg`)
-      fs.writeFileSync(b, cover)
+      fs.writeFileSync(b, coverFor(i))
       const noLauncher = i % 3 === 0
       ids.push(insG.run(`Test Game ${i}`, `TestGame${i}.exe`, dir, b, noLauncher ? 'cracked' : 'manual', noLauncher ? 1 : 0, pick(ST), JSON.stringify([pick(GEN), pick(GEN)]), i % 25 === 0 ? 1 : 0).lastInsertRowid)
     }
@@ -184,6 +204,22 @@ function stopProfile() {
     })
   })
 }
+// The stand-in phone service: answers what KoZo's phone sync asks, counts the calls.
+const cloudCalls = {}
+if (IDLE_SYNC) {
+  const srv = require('http').createServer((req, res) => {
+    const key = `${req.method} ${req.url.replace(/\/(img|parts)\/[^?/]+/, '/$1/:x').split('?')[0]}`
+    cloudCalls[key] = (cloudCalls[key] || 0) + 1
+    req.resume()
+    req.on('end', () => {
+      const body = req.url.startsWith('/v1/ops') && req.method === 'GET' ? { ops: [], phoneActive: PHONE_OPEN }
+        : req.url.startsWith('/v1/img/have') ? { have: [] } : {}
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body))
+    })
+  })
+  srv.listen(0, '127.0.0.1', () => { process.env.KOZO_CLOUD_URL = `http://127.0.0.1:${srv.address().port}` })
+  srv.unref()
+}
 const tMain = performance.now()
 const main = require(path.join(root, 'electron', 'main.js'))
 
@@ -222,6 +258,55 @@ app.whenReady().then(async () => {
     console.log(`START ${startMs} ms | first paint ${paint?.firstPaint} ms | scripts ${paint?.scriptsKB} KB | window memory ${memMb} MB | freezes ${stalls.filter(s => s.at === 'start').map(s => s.ms).join(',') || 'none'}`)
     app.isQuitting = true
     return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 300)
+  }
+
+  if (IDLE) {
+    where = 'idle on the Library'
+    await ev(`location.hash = '#/'; true`); await sleep(3000)
+    // Frame gaps in the window: a gap over 100 ms is a hitch someone sees.
+    await ev(`(() => { window.__gaps = []; let last = performance.now(); const f = (now) => { const g = now - last; if (g > 100) window.__gaps.push({ at: Math.round(now), ms: Math.round(g) }); last = now; requestAnimationFrame(f) }; requestAnimationFrame(f); return true })()`)
+    const slowJob = require(path.join(root, 'electron', 'lib', 'slowJob.js'))
+    const s0 = stalls.length, t0 = Date.now(), p0 = performance.now()
+    // PERF_PROFILE=1 here: what the main process spent its time on while idle.
+    if (process.env.PERF_PROFILE === '1') {
+      const inspector = require('inspector')
+      profiler = new inspector.Session(); profiler.connect()
+      profiler.post('Profiler.enable'); profiler.post('Profiler.setSamplingInterval', { interval: 500 }); profiler.post('Profiler.start')
+    }
+    const stallAt = []
+    { let last = performance.now(); const iv = setInterval(() => { const now = performance.now(); const late = now - last - 50; if (late > 80) stallAt.push({ atSec: +((now - p0) / 1000).toFixed(1), ms: Math.round(late) }); last = now }, 50); setTimeout(() => clearInterval(iv), IDLE_SEC * 1000).unref() }
+    // Halfway: a look at Settings > Backups, as someone browsing would, then back.
+    await sleep(IDLE_SEC * 500)
+    const tB = ((performance.now() - p0) / 1000).toFixed(1)
+    await ev(`location.hash = '#/settings?tab=data'; true`); await sleep(6000)
+    await ev(`location.hash = '#/'; true`)
+    console.log(`(opened Settings > Backups at ${tB} s)`)
+    await sleep(Math.max(0, IDLE_SEC * 500 - 6000))
+    const idleTop = await stopProfile()
+    const gaps = await ev('window.__gaps')
+    const jobs = slowJob.since(Date.now() - t0 + 1000)
+    const idleStalls = stalls.slice(s0)
+    const byJob = {}
+    for (const j of jobs) { const k = j.name.replace(/\d+/g, '#'); const b = byJob[k] || (byJob[k] = { n: 0, max: 0, total: 0 }); b.n++; b.total += j.ms; b.max = Math.max(b.max, j.ms) }
+    console.log(`
+IDLE ${IDLE_SEC} s on the Library, ${N_GAMES} games, phone sync ${IDLE_SYNC ? (PHONE_OPEN ? 'on, phone open' : 'on, no phone open') : 'off'}`)
+    console.log(`Main-process stalls over 80 ms: ${idleStalls.length}${idleStalls.length ? ', worst ' + Math.max(...idleStalls.map(s => s.ms)) + ' ms' : ''}`)
+    console.log(`Window frame gaps over 100 ms: ${gaps.length}${gaps.length ? ', worst ' + Math.max(...gaps.map(g => g.ms)) + ' ms' : ''}`)
+    if (gaps.length) {
+      const vis = await ev('({ vis: document.visibilityState, focus: document.hasFocus() })').catch(() => null)
+      console.log(`  first at ${((gaps[0].at - gaps[0].ms) / 1000).toFixed(1)} s page time, last at ${(gaps[gaps.length - 1].at / 1000).toFixed(1)} s; sizes ${[...new Set(gaps.map(g => Math.round(g.ms / 100) * 100))].join(',')} ms; window now ${JSON.stringify(vis)}, visible ${win.isVisible()}, minimized ${win.isMinimized()}`)
+    }
+    console.log('Slow jobs (50 ms and up):')
+    for (const [k, b] of Object.entries(byJob).sort((a, b) => b[1].total - a[1].total)) console.log(`  ${k.padEnd(48)} ${b.n}x, max ${b.max} ms, total ${b.total} ms`)
+    if (IDLE_SYNC) console.log(`Phone service calls: ${JSON.stringify(cloudCalls)}`)
+    console.log(`Stalls (seconds into the idle run): ${stallAt.map(x => `${x.ms} ms at ${x.atSec} s`).join(', ') || 'none'}`)
+    const before = stalls.slice(0, s0)
+    console.log(`Before the idle run (start-up): stalls ${before.map(x => x.ms + ' ms').join(', ') || 'none'}; slow jobs ${slowJob.since(Date.now() - t0 + 600000).filter(j => j.at < t0).map(j => `${j.name} ${j.ms} ms`).join('; ') || 'none'}`)
+    console.log(`Slow jobs with times: ${jobs.map(j => `${j.name} ${j.ms} ms at ${((j.at - t0) / 1000).toFixed(1)} s`).join('; ') || 'none'}`)
+    if (idleTop) { console.log('Idle, longest functions (own time):'); for (const l of idleTop) console.log('  ' + l) }
+    if (OUT) fs.writeFileSync(OUT, JSON.stringify({ idleSec: IDLE_SEC, sync: IDLE_SYNC, phoneOpen: PHONE_OPEN, stalls: idleStalls, gaps, jobs, cloudCalls }, null, 1))
+    app.isQuitting = true
+    return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 500)
   }
 
   // Queries, timed in place, with a fingerprint of their answers.

@@ -110,7 +110,7 @@ export default function PhoneTab() {
               <button type="button" className={s.steamBtn} onClick={phone.signIn} data-phone-signin="" title={phone.signing ? 'Start the sign-in again' : undefined}>
                 {phone.signing ? <><IconLoader2 size={15} className="spin" /> Waiting for Steam…</> : <><IconBrandSteam size={16} /> Sign in through Steam</>}
               </button>
-              <span className={s.quiet}>Steam's own sign-in page opens in your browser. Use the account you play on; your phone signs in with the same one.</span>
+              <span className={s.quiet}>Steam's own sign-in page opens in your browser. Use the account you play on; your phone signs in with the same one. KoZo never sees your password; Steam only tells it your public Steam ID.</span>
               {phone.msg && <span className={s.warn}>{phone.msg}</span>}
             </div>
           ) : (

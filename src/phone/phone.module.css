@@ -10,8 +10,10 @@
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: 10px;
   padding: calc(env(safe-area-inset-top) + 8px) 12px 8px 16px;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(14px);
+  /* No backdrop blur: on a phone's graphics chip it is drawn again on every scrolled frame,
+     over cover pictures, a known cause of stutter (a player: it "feels clanky"). Nearly
+     solid instead; at 88% the blur hardly showed anyway. */
+  background: color-mix(in srgb, var(--bg) 96%, transparent);
   border-bottom: 1px solid var(--border-subtle, var(--border));
 }
 .topTitle { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
@@ -201,7 +203,7 @@
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
   display: grid; grid-template-columns: repeat(5, 1fr);
   padding: 6px 4px calc(env(safe-area-inset-bottom) + 6px);
-  background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--bg) 97%, transparent);   /* no backdrop blur, see .top */
   border-top: 1px solid var(--border-subtle, var(--border));
 }
 .navBtn {

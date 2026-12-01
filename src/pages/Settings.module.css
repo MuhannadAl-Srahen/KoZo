@@ -188,6 +188,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
+  overflow-wrap: anywhere;   /* a long address must wrap, never widen the page */
   font-size: var(--fs-sm);
   padding: 7px var(--sp-12);
   border-radius: var(--r-input);
