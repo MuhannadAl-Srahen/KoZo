@@ -371,6 +371,7 @@ function SteamView({ days, todayKey, lastKey, dayPick, picked, isTracked, render
 const CAL_WEEKS = 8           // what the first load covers, like Steam's page
 const CAL_MORE_DAYS = 28      // each scroll past the end
 const CAL_MAX_DAYS = 26 * 7
+const SEARCH_PAGE = 36        // Upcoming's search: cards at a time
 const DAY_SHOW = 4
 let steamCalCache = null      // { from, to, items, tagNames, tasteTags, wishlist }
 if (typeof window !== 'undefined') window.addEventListener('kozo:adult-changed', () => { steamCalCache = null })
@@ -444,9 +445,14 @@ function useSteamCal() {
 
 function SteamWeeks({ cal, opts, query = '', controls, steamConnected, isTracked, renderTrack, onOpen, onMenu, onMore }) {
   const { data, error, busy } = cal
-  // Upcoming's search box: only the games it matches (the controls still apply to them).
+  // The weeks: every game the controls keep, never filtered by the search box, so they stay as
+  // they are while searching (hidden) and come back at once when it's cleared.
+  const shown = useMemo(() => calendarShown(data?.items, opts), [data, opts])
+  // Upcoming's search box: the games it matches (the controls still apply), soonest first.
   const matched = useMemo(() => (query ? (data?.items || []).filter(it => matchesSearch(it.name, query)) : null), [data, query])
-  const shown = useMemo(() => calendarShown(matched || data?.items, opts), [data, opts, matched])
+  const found = useMemo(() => (matched
+    ? calendarShown(matched, opts).sort((a, b) => a.day - b.day || flagged(b) - flagged(a) || (a.order || 0) - (b.order || 0))
+    : null), [matched, opts])
   const byDay = useMemo(() => {
     const m = new Map()
     for (const it of shown) {
@@ -469,7 +475,19 @@ function SteamWeeks({ cal, opts, query = '', controls, steamConnected, isTracked
   // Scrolling past the last week asks for the next four, up to half a year.
   const canMore = !!data && data.to - data.from < CAL_MAX_DAYS * DAY_MS
   const endRef = useRef(null)
-  useNearEnd(endRef, () => { if (!busy && canMore) cal.more() }, { enabled: canMore && !busy, key: data?.to })
+  useNearEnd(endRef, () => { if (!busy && canMore) cal.more() }, { enabled: !query && canMore && !busy, key: data?.to })
+
+  // Search results come a page at a time, more as the end nears, then the later weeks. All of a
+  // first letter's matches at once (hundreds with Game count All) held the window about 300 ms.
+  const [page, setPage] = useState({ q: '', n: SEARCH_PAGE })
+  const limit = page.q === query ? page.n : SEARCH_PAGE
+  const moreCards = !!found && found.length > limit
+  const cards = useMemo(() => (found ? found.slice(0, limit).map(asGame) : []), [found, limit])
+  const searchEndRef = useRef(null)
+  useNearEnd(searchEndRef, () => {
+    if (moreCards) setPage({ q: query, n: limit + SEARCH_PAGE })
+    else if (!busy && canMore) cal.more()
+  }, { enabled: !!query && (moreCards || (canMore && !busy)), key: `${query}:${limit}:${found?.length}:${data?.to}` })
 
   if (!data && error) return <EmptyState Icon={IconBrandSteam} title="Steam calendar unavailable" desc={`${error} Check your connection and try again.`} />
   // Loading: the title, the controls and the weeks are where they will be; the games shimmer.
@@ -492,65 +510,29 @@ function SteamWeeks({ cal, opts, query = '', controls, steamConnected, isTracked
   // themselves were mostly empty day boxes (the maker: the search "is not the best look"), and
   // with no match the page was months of empty weeks with Steam's store results under them.
   // Later weeks still load as the end comes near, so the search reaches the whole half year.
-  if (query) {
-    const hidden = (matched?.length || 0) - total
-    const now = Date.now()
-    const months = new Map()
-    for (const it of [...shown].sort((a, b) => a.day - b.day || flagged(b) - flagged(a) || (a.order || 0) - (b.order || 0))) {
-      const k = monthKey(new Date(it.day))
-      if (!months.has(k)) months.set(k, [])
-      months.get(k).push(asGame(it))
-    }
-    let n = 0
-    return (
-      <div className={s.calWrap} data-steam-search="" data-fade="">
-        {(total > 0 || hidden > 0) && (
-          <div className={s.calHead}>
-            <div className={s.calTitleRow}>
-              <h2 className={s.calTitle}>Your calendar</h2>
-              <span className={s.muted}>
-                {total > 0 ? `${total} game${total === 1 ? '' : 's'} match “${query}”, soonest first`
-                  : `${hidden} game${hidden === 1 ? '' : 's'} match “${query}”, but the choices below hide ${hidden === 1 ? 'it' : 'them'}`}
-              </span>
-            </div>
-            {controls}
-          </div>
-        )}
-        {total > 0 && (
-          <div className={u.list}>
-            {[...months].map(([k, list]) => (
-              <section key={k} className={u.group} data-cal-search-month={k}>
-                <GroupHead Icon={IconCalendarEvent} label={fmtDate(new Date(list[0].day), { month: 'long', year: 'numeric' })} count={list.length} />
-                <div className={u.grid}>
-                  {list.map((g) => {
-                    const chip = trackChip(g.rel, now)
-                    const i = n++
-                    return <UpcomingCard key={g.appid} g={g} renderTrack={renderTrack} onOpen={onOpen} onMenu={onMenu}
-                      when={chip?.text || null} whenTone={chip?.tone} sub={releaseText(g)} rise={i < 16 ? i : null} />
-                  })}
-                </div>
-              </section>
-            ))}
-          </div>
-        )}
-        <div ref={endRef} className={s.moreRow} data-cal-more>
-          {busy ? <><IconLoader2 size={14} className="spin" /> Looking in later weeks</>
-            : canMore ? <span>Scroll to look in later weeks</span>
-            : total > 0 ? <span>Searched every week Steam lists, to {fmtDate(new Date(data.to - DAY_MS), { month: 'long', day: 'numeric' })}</span>
-            : null}
-        </div>
-      </div>
-    )
-  }
+  const nFound = found?.length || 0
+  const hiddenByChoices = (matched?.length || 0) - nFound
+  const monthCount = new Map()
+  for (const it of found || []) { const k = monthKey(new Date(it.day)); monthCount.set(k, (monthCount.get(k) || 0) + 1) }
+  const months = new Map()
+  for (const g of cards) { const k = monthKey(new Date(g.day)); if (!months.has(k)) months.set(k, []); months.get(k).push(g) }
+  const now = Date.now()
+  let n = 0
   return (
     <div className={s.calWrap} data-steam-weeks="" data-fade="">
-      <div className={s.calHead}>
+      {/* One head for both: while searching it says what matches (and hides when nothing does,
+          the page says that once). */}
+      <div className={s.calHead} style={query && !nFound && !hiddenByChoices ? { display: 'none' } : undefined}>
         <div className={s.calTitleRow}>
           <h2 className={s.calTitle}>Your calendar</h2>
-          <span className={s.muted}>{total} game{total === 1 ? '' : 's'} in these weeks, picked from what you play and what Steam players wishlist</span>
+          <span className={s.muted}>
+            {!query ? `${total} game${total === 1 ? '' : 's'} in these weeks, picked from what you play and what Steam players wishlist`
+              : nFound > 0 ? `${nFound} game${nFound === 1 ? '' : 's'} match “${query}”, soonest first`
+              : `${hiddenByChoices} game${hiddenByChoices === 1 ? '' : 's'} match “${query}”, but the choices below hide ${hiddenByChoices === 1 ? 'it' : 'them'}`}
+          </span>
         </div>
         {controls}
-        {steamConnected && data.wishlist?.state === 'empty' && (
+        {!query && steamConnected && data.wishlist?.state === 'empty' && (
           <p className={s.muted} data-cal-wishnote>
             Your Steam wishlist is private or empty, so only your Game List is marked.
             {' '}<a href="#/settings?tab=accounts" className={s.calLink}>Steam accounts</a>
@@ -558,45 +540,78 @@ function SteamWeeks({ cal, opts, query = '', controls, steamConnected, isTracked
         )}
       </div>
 
-      <div className={s.calWeeks}>
-        <div className={s.calWeekHead} aria-hidden="true">
-          {STEAM_WEEKDAYS.map(d => <span key={d}>{d}</span>)}
-        </div>
-        {/* The day boxes come in as a wave from the top left (data-rise, styles/motion.css); a
-            game that joins a box later (another tag or Game count) fades in. */}
-        {rows.map((row, ri) => (
-          <div key={row.key} className={s.calWeek}>
-            {row.cells.map(({ key: k, date: d, list: full }, ci) => {
-              const list = calendarDay(full)
-              const top = list.slice(0, DAY_SHOW)
-              const tall = list.length === 1
-              return (
-                <section key={k} className={`${s.calDay} ${k === todayKey ? s.calDayToday : ''}`} data-day={k} data-games={full.length}
-                  data-rise={ri < 3 ? '' : undefined} style={ri < 3 ? { '--i': ri + ci } : undefined}>
-                  <div className={s.calDayHead} title={k === todayKey ? 'Today' : undefined}>
-                    {fmtDate(d, { month: 'long', day: 'numeric' })}
-                  </div>
-                  <div className={s.calDayList}>
-                    {top.map(g => (
-                      <CapCard key={g.appid} g={g} tall={tall} tracked={isTracked(g)} renderTrack={renderTrack} onOpen={onOpen} onMenu={onMenu} caption={false} when={null}
-                        late={!!firstIds.current && !firstIds.current.has(g.appid)} />
-                    ))}
-                    {list.length > DAY_SHOW && (
-                      <button className={s.calMore} onClick={() => onMore(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }), list)}>
-                        +{list.length - DAY_SHOW} More
-                      </button>
-                    )}
+      {query && (
+        <div data-steam-search="">
+          {nFound > 0 && (
+            <div className={u.list}>
+              {[...months].map(([k, list]) => (
+                <section key={k} className={u.group} data-cal-search-month={k}>
+                  <GroupHead Icon={IconCalendarEvent} label={fmtDate(new Date(list[0].day), { month: 'long', year: 'numeric' })} count={monthCount.get(k)} />
+                  <div className={u.grid}>
+                    {list.map((g) => {
+                      const chip = trackChip(g.rel, now)
+                      const i = n++
+                      return <UpcomingCard key={g.appid} g={g} renderTrack={renderTrack} onOpen={onOpen} onMenu={onMenu}
+                        when={chip?.text || null} whenTone={chip?.tone} sub={releaseText(g)} rise={i < 16 ? i : null} />
+                    })}
                   </div>
                 </section>
-              )
-            })}
+              ))}
+            </div>
+          )}
+          <div ref={searchEndRef} className={s.moreRow} data-cal-more>
+            {moreCards ? <span>Scroll for more</span>
+              : busy ? <><IconLoader2 size={14} className="spin" /> Looking in later weeks</>
+              : canMore ? <span>Scroll to look in later weeks</span>
+              : nFound > 0 ? <span>Searched every week Steam lists, to {fmtDate(new Date(data.to - DAY_MS), { month: 'long', day: 'numeric' })}</span>
+              : null}
           </div>
-        ))}
-      </div>
-      <div ref={endRef} className={s.moreRow} data-cal-more>
-        {busy ? <><IconLoader2 size={14} className="spin" /> Loading more weeks</>
-          : canMore ? <span>Scroll for more weeks</span>
-          : <span>That is every dated release Steam lists in these weeks</span>}
+        </div>
+      )}
+
+      {/* Hidden, not removed, while searching: rebuilding every week when the box was cleared held
+          the window about 350 ms with Game count All. */}
+      <div className={s.calBody} style={query ? { display: 'none' } : undefined} data-cal-weeks-body="">
+        <div className={s.calWeeks}>
+          <div className={s.calWeekHead} aria-hidden="true">
+            {STEAM_WEEKDAYS.map(d => <span key={d}>{d}</span>)}
+          </div>
+          {/* The day boxes come in as a wave from the top left (data-rise, styles/motion.css); a
+              game that joins a box later (another tag or Game count) fades in. */}
+          {rows.map((row, ri) => (
+            <div key={row.key} className={s.calWeek}>
+              {row.cells.map(({ key: k, date: d, list: full }, ci) => {
+                const list = calendarDay(full)
+                const top = list.slice(0, DAY_SHOW)
+                const tall = list.length === 1
+                return (
+                  <section key={k} className={`${s.calDay} ${k === todayKey ? s.calDayToday : ''}`} data-day={k} data-games={full.length}
+                    data-rise={ri < 3 ? '' : undefined} style={ri < 3 ? { '--i': ri + ci } : undefined}>
+                    <div className={s.calDayHead} title={k === todayKey ? 'Today' : undefined}>
+                      {fmtDate(d, { month: 'long', day: 'numeric' })}
+                    </div>
+                    <div className={s.calDayList}>
+                      {top.map(g => (
+                        <CapCard key={g.appid} g={g} tall={tall} tracked={isTracked(g)} renderTrack={renderTrack} onOpen={onOpen} onMenu={onMenu} caption={false} when={null}
+                          late={!!firstIds.current && !firstIds.current.has(g.appid)} />
+                      ))}
+                      {list.length > DAY_SHOW && (
+                        <button className={s.calMore} onClick={() => onMore(d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }), list)}>
+                          +{list.length - DAY_SHOW} More
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+        <div ref={endRef} className={s.moreRow} data-cal-more>
+          {busy ? <><IconLoader2 size={14} className="spin" /> Loading more weeks</>
+            : canMore ? <span>Scroll for more weeks</span>
+            : <span>That is every dated release Steam lists in these weeks</span>}
+        </div>
       </div>
     </div>
   )

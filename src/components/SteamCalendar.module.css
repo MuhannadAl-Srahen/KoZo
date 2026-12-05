@@ -232,7 +232,10 @@
 .coverWideFg { object-fit: contain; object-position: center 38%; }
 /* Art still loading: a shimmer in the cover's box */
 .coverPending { display: block; }
-.coverEmpty {
+/* No picture: the Steam mark in the middle. div. so a card's own picture class (UpcomingCard's
+   .art is display: block, loaded later) can't put it back at the top (the maker: "why the
+   steam icon is not in the center"). */
+div.coverEmpty {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -635,6 +638,7 @@
    Measured from Steam's page: weekday names centred over a short line, darker day boxes
    with a dark date bar, today lit, one game as a tall cover, two to four stacked wide. */
 .calWrap { display: flex; flex-direction: column; gap: var(--sp-16); }
+.calBody { display: flex; flex-direction: column; gap: var(--sp-16); }
 .calHead { display: flex; flex-direction: column; gap: var(--sp-10); }
 .calTitleRow { display: flex; align-items: baseline; gap: var(--sp-12); flex-wrap: wrap; }
 .calTitle { margin: 0; font-size: var(--fs-lg); font-weight: 700; color: var(--text-primary); }

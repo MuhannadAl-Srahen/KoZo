@@ -63,6 +63,10 @@ function finish(code) {
 setTimeout(() => { console.error('  FAIL  timed out after 420s'); fail++; finish(1) }, 420000).unref()   // the whole suite takes about 4 minutes here; the release machine is slower
 
 const main = require(path.join(root, 'electron', 'main.js'))
+// Windows counts a window under other windows as hidden, and a hidden window draws nothing, so
+// checks that need it drawn (the end of a list coming into view) passed or failed by where the
+// test window sat on the screen. Off, as in perf-check (main.js's own switch kept: one value wins).
+app.commandLine.appendSwitch('disable-features', 'AutofillServerCommunication,CalculateNativeWinOcclusion')
 
 async function waitForWindow() {
   for (let i = 0; i < 200; i++) {
@@ -1465,6 +1469,8 @@ app.whenReady().then(async () => {
       it(9100121, 'Smoke Cal Early', at(1, 4), { early: true, tagIds: [102] }),
       ...Array.from({ length: 6 }, (_, i) => it(9100130 + i, 'Smoke Cal Later ' + i, at(2, 0))),
       ...Array.from({ length: 10 }, (_, i) => it(9100140 + i, 'Smoke Cal Crowd ' + i, at(2, 2))),
+      // More than a page of search results (SteamCalendar SEARCH_PAGE, 36) for "smoke cal".
+      ...Array.from({ length: 10 }, (_, i) => it(9100160 + i, 'Smoke Cal Far ' + i, at(3, 4))),
     ]
     // The range asked for is answered (the same games): the next weeks load up to half a year and
     // stop, as with Steam's (a search with few matches has the end in view and asks for them).
@@ -1538,10 +1544,10 @@ app.whenReady().then(async () => {
         await sleep(700)
       }
       const look = () => ev(`(() => ({
-        weeks: !!document.querySelector('[data-steam-weeks]'),
+        weeks: !!document.querySelector('[data-cal-weeks-body]') && getComputedStyle(document.querySelector('[data-cal-weeks-body]')).display !== 'none',
         cards: [...document.querySelectorAll('[data-steam-search] [data-cap] > [class*=calCapHit]')].map(b => b.title),
         months: document.querySelectorAll('[data-cal-search-month]').length,
-        head: (document.querySelector('[data-steam-search]')?.innerText || '').slice(0, 300),
+        head: (document.querySelector('[data-steam-weeks]')?.innerText || '').slice(0, 120),
         store: document.querySelector('[data-upcoming-steam]')?.innerText || '',
         storeCards: [...document.querySelectorAll('[data-upcoming-steam] [data-cap] > [class*=calCapHit]')].map(b => b.title),
         nothing: document.querySelector('[data-upcoming-nothing]')?.innerText || '',
@@ -1554,7 +1560,18 @@ app.whenReady().then(async () => {
       check("Upcoming search: Steam's store under them", /In Steam's store/i.test(r.store) && r.storeCards.join() === 'Smoke Store Pair', JSON.stringify(r))
       await type('smoke cal')
       r = await look()
-      check('Upcoming search: soonest first, by month', r.cards[0] === 'Smoke Cal Monday' && r.cards.length === items.length && r.months >= 1, JSON.stringify(r.cards.slice(0, 3)))
+      check('Upcoming search: soonest first, by month, a page at a time', r.cards[0] === 'Smoke Cal Monday' && r.cards.length === 36 && r.months >= 1 && new RegExp(items.length + ' games match').test(r.head), JSON.stringify([r.cards.length, r.cards.slice(0, 3)]))
+      // A hidden window draws nothing, so it never sees the end come into view (document.hidden:
+      // the check passed or failed by whether the window happened to be shown): shown see-through,
+      // without focus or clicks, while it scrolls.
+      const wasShown = win.isVisible()
+      if (!wasShown) { win.setOpacity(0); win.setIgnoreMouseEvents(true); win.showInactive(); await sleep(300) }
+      for (let i = 0; i < 10 && r.cards.length < items.length; i++) {
+        await ev(`(() => { const m = document.querySelector('[data-steam-search] [data-cal-more]'); let p = m?.parentElement; while (p && !/auto|scroll/.test(getComputedStyle(p).overflowY)) p = p.parentElement; (p || document.scrollingElement).scrollTop = 1e9; return true })()`); await sleep(450)
+        r = await look()
+      }
+      if (!wasShown) { win.hide(); win.setOpacity(1); win.setIgnoreMouseEvents(false) }
+      check('Upcoming search: the rest as the end nears', r.cards.length === items.length, String(r.cards.length) + ' ' + await ev(`JSON.stringify({ end: document.querySelector('[data-steam-search] [data-cal-more]')?.innerText, visibility: document.visibilityState })`))
       storeAnswer = async () => []
       await type('zzqx')
       r = await look()
@@ -1565,7 +1582,7 @@ app.whenReady().then(async () => {
       r = await look()
       check("Upcoming search: Steam not answering is said, not called nothing", /didn't answer/.test(r.store) && !r.nothing && r.nomatch, JSON.stringify(r))
       await type('')
-      check('Upcoming search: cleared, the weeks are back', await ev(`!!document.querySelector('[data-steam-weeks] [data-cap]') && !document.querySelector('[data-steam-search]')`))
+      check('Upcoming search: cleared, the weeks are back', await ev(`!!document.querySelector('[data-cal-weeks-body] [data-cap]') && getComputedStyle(document.querySelector('[data-cal-weeks-body]')).display !== 'none' && !document.querySelector('[data-steam-search]')`))
       check('Upcoming search: no errors', errors.length === errs, errors.slice(errs).join(' | '))
       steam.searchGames = realSearch
     }
@@ -1605,6 +1622,9 @@ app.whenReady().then(async () => {
       check('Tracked: every tracked game is a capsule, grouped by when it lands', probe.cards === 2 && probe.groups === 'month,later' && /^this month1\|later1$/i.test(probe.heads), JSON.stringify(probe))
       check('Tracked: the name under it and how long until it on the picture', probe.name === 'Smoke Tracked Soon' && /^in \d+ days$/.test(probe.chip), JSON.stringify(probe))
       check('Tracked: nothing covers a game', probe.pic === 'card' && probe.caption === 'card', JSON.stringify(probe))
+      // No picture (these have none): the Steam mark in the middle of the picture, not at its top.
+      const mark = await ev(`(() => { const e = document.querySelector('[data-tracked] [class*=coverEmpty]'); const svg = e?.querySelector('svg'); if (!svg) return null; const b = e.getBoundingClientRect(), i = svg.getBoundingClientRect(); return { dx: Math.round(i.left + i.width / 2 - b.left - b.width / 2), dy: Math.round(i.top + i.height / 2 - b.top - b.height / 2), h: Math.round(b.height) } })()`)
+      check('Tracked: a game with no picture has the Steam mark in the middle', !!mark && mark.h > 40 && Math.abs(mark.dx) <= 2 && Math.abs(mark.dy) <= 2, JSON.stringify(mark))
       const opened = async (sel) => {
         await ev(`document.querySelector('[data-tracked] [data-cap] ${sel}').click(); true`)
         let ok = false
