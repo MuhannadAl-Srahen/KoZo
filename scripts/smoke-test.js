@@ -1535,8 +1535,19 @@ app.whenReady().then(async () => {
     // maker: the search "is not the best look"); Steam's store under them; nothing found said once.
     {
       const realSearch = steam.searchGames
-      let storeAnswer = async () => [{ steam_app_id: 9100999, name: 'Smoke Store Pair', header_image: null, capsule: null }]
+      let storeAnswer = async () => [
+        { steam_app_id: 9100998, name: 'Smoke Store Pair Old', header_image: null, capsule: null },
+        { steam_app_id: 9100999, name: 'Smoke Store Pair', header_image: null, capsule: null },
+      ]
       steam.searchGames = (q, o) => storeAnswer(q, o)
+      // Their dates come with the art: one out since 2014 (The Sims 4 said "Open it for its release
+      // date"), one coming in 40 days.
+      const prevAssets = steam.getAppAssets
+      const soonTs = Date.now() + 40 * 86400000
+      steam.getAppAssets = async (ids) => new Map(ids.filter(id => id === 9100998 || id === 9100999).map(id => [id, {
+        header: null, capsule: null, portrait: null, hero: null, tags: [],
+        release: id === 9100998 ? { ts: Date.UTC(2014, 8, 2), display: 'date_full', soon: false, text: null } : { ts: soonTs, display: 'date_full', soon: true, text: null },
+      }]))
       await open()
       const type = async (q) => {
         await ev(`(() => { const el = document.querySelector('[data-upcoming-search] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(q)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
@@ -1550,6 +1561,9 @@ app.whenReady().then(async () => {
         head: (document.querySelector('[data-steam-weeks]')?.innerText || '').slice(0, 120),
         store: document.querySelector('[data-upcoming-steam]')?.innerText || '',
         storeCards: [...document.querySelectorAll('[data-upcoming-steam] [data-cap] > [class*=calCapHit]')].map(b => b.title),
+        storeWhen: [...document.querySelectorAll('[data-upcoming-steam] [data-cap]')].map(c => (c.querySelector('[class*=capWhen]')?.textContent || '') + ' | ' + (c.querySelector('[class*=capSub]')?.textContent || '')),
+        controls: !!document.querySelector('[data-steam-weeks] [data-cal-controls]'),
+        choices: document.querySelector('[data-cal-choices]')?.getAttribute('aria-expanded') ?? null,
         nothing: document.querySelector('[data-upcoming-nothing]')?.innerText || '',
         nomatch: !!document.querySelector('[data-upcoming-nomatch]'),
       }))()`)
@@ -1557,7 +1571,15 @@ app.whenReady().then(async () => {
       await type('pair')
       let r = await look()
       check('Upcoming search: matches as cards, not the weeks', !r.weeks && r.cards.join() === 'Smoke Cal Pair A,Smoke Cal Pair B' && r.months === 1 && /2 games match “pair”/.test(r.head), JSON.stringify(r))
-      check("Upcoming search: Steam's store under them", /In Steam's store/i.test(r.store) && r.storeCards.join() === 'Smoke Store Pair', JSON.stringify(r))
+      check("Upcoming search: Steam's store under them", /In Steam's store/i.test(r.store) && r.storeCards.join() === 'Smoke Store Pair,Smoke Store Pair Old', JSON.stringify(r))
+      check("Upcoming search: the store's games say when, a game already out says Out now", /^in \d/.test(r.storeWhen[0]) && /\d{4}$/.test(r.storeWhen[0]) &&
+        /^Out now \| .*2014$/.test(r.storeWhen[1]) && !/Open it for/.test(r.store), JSON.stringify(r.storeWhen))
+      // The calendar's five choices fold into one button while searching, and open on a click.
+      const folded = !r.controls && r.choices === 'false'
+      await ev(`document.querySelector('[data-cal-choices]').click(); true`); await sleep(200)
+      const opened = await look()
+      await ev(`document.querySelector('[data-cal-choices]').click(); true`); await sleep(200)
+      check('Upcoming search: the calendar choices fold into one button', folded && opened.controls && opened.choices === 'true' && !(await look()).controls, JSON.stringify([r.controls, r.choices, opened.controls]))
       await type('smoke cal')
       r = await look()
       check('Upcoming search: soonest first, by month, a page at a time', r.cards[0] === 'Smoke Cal Monday' && r.cards.length === 36 && r.months >= 1 && new RegExp(items.length + ' games match').test(r.head), JSON.stringify([r.cards.length, r.cards.slice(0, 3)]))
@@ -1585,6 +1607,20 @@ app.whenReady().then(async () => {
       check('Upcoming search: cleared, the weeks are back', await ev(`!!document.querySelector('[data-cal-weeks-body] [data-cap]') && getComputedStyle(document.querySelector('[data-cal-weeks-body]')).display !== 'none' && !document.querySelector('[data-steam-search]')`))
       check('Upcoming search: no errors', errors.length === errs, errors.slice(errs).join(' | '))
       steam.searchGames = realSearch
+      steam.getAppAssets = prevAssets
+    }
+
+    // "Now out" goes away when its game is deleted: it stayed, and its buttons acted on a row that was gone.
+    {
+      const row = (await ev(`window.kozo.api.gameList.add({ name: 'Smoke Now Out', steam_app_id: null, status: 'upcoming', rating: null, game_id: null })`))?.data
+      const rowId = Number(row?.id ?? row)
+      require(path.join(root, 'electron', 'db', 'queries', 'settings.js')).setSetting('unseen_releases', JSON.stringify([{ id: rowId, name: 'Smoke Now Out', steam_app_id: null, release_date: '2026-12-01' }]))
+      await open()
+      const before = await ev(`document.body.innerText.includes('Now out: Smoke Now Out')`)
+      await ev(`window.kozo.api.gameList.delete(${rowId}).then(() => true)`); await sleep(300)
+      const after = await ev(`document.body.innerText.includes('Now out')`)
+      const left = (await ev(`window.kozo.api.releases.unseen()`))?.data
+      check('Now out: a deleted game leaves the panel', rowId > 0 && before && !after && Array.isArray(left) && left.length === 0, JSON.stringify({ rowId, before, after, left }))
     }
 
     // Tracked: a click anywhere on a game opens it (the maker: "I can't click anywhere").

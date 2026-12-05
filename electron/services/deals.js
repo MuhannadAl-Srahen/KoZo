@@ -917,6 +917,7 @@ function removeFromList(appid) {
     try { require('./autoBackup').markDirty() } catch {}
     broadcast('game:updated', null)
     listChanged()
+    try { require('./releaseWatch').prune() } catch {}
   }
   return listState(id)
 }

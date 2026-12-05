@@ -438,7 +438,7 @@ function deleteGames(ids, { listRows = false } = {}) {
     }
     broadcast('game:updated', id)
   }
-  bk()
+  bk(); releasesPrune()
   if (stillPlaying.length) broadcast('gameList:keptPlaying', stillPlaying)
   return list.length
 }
@@ -1401,10 +1401,12 @@ handle('gameList:update', (id, data, opts = {}) => {
   }
   bk(); broadcast('game:updated', null); if (data?.status) dealsListChanged(); return r
 })
-handle('gameList:delete', (id) => { gameListQ.deleteGameListItem(id); bk(); dealsListChanged(); return true })
+handle('gameList:delete', (id) => { gameListQ.deleteGameListItem(id); bk(); dealsListChanged(); releasesPrune(); return true })
 // Discounts' "On your Game List" follows the Game List at once (services/deals.js listChanged):
 // a game taken off the list stayed there until the hourly refresh.
 function dealsListChanged() { try { require('./services/deals').listChanged() } catch {} }
+// Game List rows were deleted: the "Now out" panel drops the ones it named.
+function releasesPrune() { try { require('./services/releaseWatch').prune() } catch {} }
 // Game List → Library. Each row links to its library game when one exists
 // (archived ones come back), otherwise a new library game is created from the
 // row; Steam games get art/genres/achievements like a normal add. Non-Steam
@@ -2396,7 +2398,7 @@ handle('steam:appAssets', async (appIds) => Object.fromEntries(await require('./
 // yet" forever. Serialized with a small delay to respect Steam's rate limits.
 // Delegates to releaseWatch, which also updates CHANGED dates (delays).
 handle('gameList:refreshUpcomingInfo', () => require('./services/releaseWatch').refreshUpcomingDates())
-handle('releases:unseen', () => require('./services/releaseWatch').getUnseen())
+handle('releases:unseen', () => require('./services/releaseWatch').prune())
 handle('releases:dismiss', (ids) => { require('./services/releaseWatch').dismiss(ids); return true })
 
 // Returns persona name and avatar so the user can confirm the right account is loaded.
@@ -2515,7 +2517,7 @@ handle('gameList:untrack', (id) => {
   if (!row) return false
   if (row.status === 'upcoming') gameListQ.deleteGameListItem(row.id)
   else db.prepare('UPDATE game_list SET release_watch = 0 WHERE id = ?').run(row.id)
-  bk(); broadcast('game:updated', null); dealsListChanged()
+  bk(); broadcast('game:updated', null); dealsListChanged(); releasesPrune()
   return true
 })
 

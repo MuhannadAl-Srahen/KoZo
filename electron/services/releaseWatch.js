@@ -112,6 +112,19 @@ function setUnseen(list) {
   broadcastAll('releases:changed', list)
 }
 
+// An entry whose Game List row is gone (deleted, or deleted with its game) leaves the "Now out"
+// panel: it stayed after the game was deleted, and its buttons acted on a row that no longer exists.
+function prune() {
+  const list = getUnseen()
+  if (!list.length) return list
+  try {
+    const has = require('../db/database').getDb().prepare('SELECT 1 FROM game_list WHERE id = ?')
+    const kept = list.filter(r => has.get(Number(r.id)))
+    if (kept.length !== list.length) setUnseen(kept)
+    return kept
+  } catch { return list }
+}
+
 function dismiss(ids) {
   const drop = ids === 'all' ? null : new Set((Array.isArray(ids) ? ids : [ids]).map(Number))
   setUnseen(drop ? getUnseen().filter(r => !drop.has(r.id)) : [])
@@ -362,4 +375,4 @@ function start() {
   _timer = setInterval(idleRefresh, CHECK_EVERY_MS)
 }
 
-module.exports = { start, check, refreshUpcomingDates, getUnseen, dismiss, sendReleaseToast, isLongReleased, dateSpan, dateChange, dueReminders, releasedTs }
+module.exports = { start, check, refreshUpcomingDates, getUnseen, prune, dismiss, sendReleaseToast, isLongReleased, dateSpan, dateChange, dueReminders, releasedTs }

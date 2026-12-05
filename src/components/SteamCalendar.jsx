@@ -4,6 +4,7 @@ import {
   IconX, IconCalendarMonth, IconLoader2, IconClock,
   IconHourglass, IconSearch, IconInfoCircle, IconClockHour4, IconSparkles,
   IconStarFilled, IconCalendarEvent, IconCalendarTime, IconCircleCheck, IconCalendar,
+  IconAdjustmentsHorizontal, IconChevronDown,
 } from '@tabler/icons-react'
 import Modal, { modalStyles as ms } from './ui/Modal'
 import ContextMenu from './ui/ContextMenu'
@@ -488,6 +489,9 @@ function SteamWeeks({ cal, opts, query = '', controls, steamConnected, isTracked
     if (moreCards) setPage({ q: query, n: limit + SEARCH_PAGE })
     else if (!busy && canMore) cal.more()
   }, { enabled: !!query && (moreCards || (canMore && !busy)), key: `${query}:${limit}:${found?.length}:${data?.to}` })
+  // While searching, the calendar's choices fold into one button beside the count: five controls
+  // over the results took most of the first screen.
+  const [choicesShown, setChoicesShown] = useState(false)
 
   if (!data && error) return <EmptyState Icon={IconBrandSteam} title="Steam calendar unavailable" desc={`${error} Check your connection and try again.`} />
   // Loading: the title, the controls and the weeks are where they will be; the games shimmer.
@@ -512,6 +516,9 @@ function SteamWeeks({ cal, opts, query = '', controls, steamConnected, isTracked
   // Later weeks still load as the end comes near, so the search reaches the whole half year.
   const nFound = found?.length || 0
   const hiddenByChoices = (matched?.length || 0) - nFound
+  const changedChoices = (opts.tag ? 1 : 0) + (opts.count !== 100 ? 1 : 0) + (opts.wish !== 'show' ? 1 : 0) + (opts.hideEarly ? 1 : 0) + (opts.hideOwned ? 1 : 0)
+  // Open by themselves when they are what hides every match.
+  const choicesOpen = !query || choicesShown || (!nFound && hiddenByChoices > 0)
   const monthCount = new Map()
   for (const it of found || []) { const k = monthKey(new Date(it.day)); monthCount.set(k, (monthCount.get(k) || 0) + 1) }
   const months = new Map()
@@ -530,8 +537,16 @@ function SteamWeeks({ cal, opts, query = '', controls, steamConnected, isTracked
               : nFound > 0 ? `${nFound} game${nFound === 1 ? '' : 's'} match “${query}”, soonest first`
               : `${hiddenByChoices} game${hiddenByChoices === 1 ? '' : 's'} match “${query}”, but the choices below hide ${hiddenByChoices === 1 ? 'it' : 'them'}`}
           </span>
+          {query && (
+            <button type="button" className={s.choicesBtn} aria-expanded={choicesOpen} onClick={() => setChoicesShown(v => !v)} data-cal-choices="">
+              <IconAdjustmentsHorizontal size={14} stroke={1.7} />
+              Choices
+              {changedChoices > 0 && <span className={s.choicesCount} title={`${changedChoices} changed`}>{changedChoices}</span>}
+              <IconChevronDown size={13} stroke={2} className={choicesOpen ? s.choicesOpen : undefined} />
+            </button>
+          )}
         </div>
-        {controls}
+        {choicesOpen && controls}
         {!query && steamConnected && data.wishlist?.state === 'empty' && (
           <p className={s.muted} data-cal-wishnote>
             Your Steam wishlist is private or empty, so only your Game List is marked.
@@ -1083,16 +1098,27 @@ export default function SteamCalendar({ byAppId = new Map(), trackedRows = [], t
   const steamHits = useMemo(() => {
     if (!hits?.length) return []
     const onPage = new Set([...allGames.map(g => Number(g.appid)), ...trackedEntries.map(g => Number(g.appid)), ...(cal.data?.items || []).map(it => Number(it.appid))])
-    return hits.filter(h => Number(h.steam_app_id) > 0 && !onPage.has(Number(h.steam_app_id))).slice(0, 8).map(h => {
+    const now = Date.now()
+    const list = hits.filter(h => Number(h.steam_app_id) > 0 && !onPage.has(Number(h.steam_app_id))).slice(0, 8).map(h => {
       const id = Number(h.steam_app_id)
       const a = art[id] || null
+      const r = a?.release || null
       return {
         appid: id, name: h.name, release: null, capsule: h.header_image || h.capsule || null,
         art: a || { header: h.header_image || null, capsule: h.capsule || h.header_image || null },
-        rel: storeRelease(a?.release, null),
+        rel: storeRelease(r, null), dated: !!r, asked: !!a || artTried.has(id),
+        // Already out (The Sims 4, Resident Evil 4): said on the card and listed after the coming ones.
+        out: !!r && !r.soon && r.ts != null && r.ts <= now,
       }
     })
-  }, [hits, allGames, trackedEntries, cal.data, art])
+    return [...list.filter(g => !g.out), ...list.filter(g => g.out)]
+  }, [hits, allGames, trackedEntries, cal.data, art, artTried])
+  // Their release dates come with Steam's art (GetItems), asked for here: the store search has none,
+  // so every hit used to say "Open it for its release date", games out for years too.
+  useEffect(() => {
+    const ids = (hits || []).map(h => Number(h.steam_app_id)).filter(id => id > 0 && !art[id] && !artTried.has(id)).slice(0, 16)
+    if (ids.length) fetchArt(ids)
+  }, [hits])
 
   // Right-click on any release (every layout, shelves and the day popup).
   function menuItems(g) {
@@ -1211,7 +1237,12 @@ export default function SteamCalendar({ byAppId = new Map(), trackedRows = [], t
             {hitsBusy ? <IconLoader2 size={13} className="spin" /> : !hitsFailed && <span className={u.count}>{steamHits.length}</span>}
           </div>
           {hitsFailed && !hitsBusy && <p className={u.muted}>Steam's store didn't answer, so only this page was searched. Try again in a moment.</p>}
-          {steamHits.length > 0 && <div className={u.grid}>{steamHits.map(g => card(g, { when: null, sub: 'Open it for its release date' }))}</div>}
+          {steamHits.length > 0 && <div className={u.grid}>{steamHits.map(g => {
+            const chip = g.out ? { text: 'Out now', tone: 'out' } : trackChip(g.rel)
+            // The date shimmers until Steam answers; with none from Steam, its page has it.
+            const sub = g.dated ? releaseText(g) : g.asked ? 'Open it for its release date' : <Skeleton w={84} h={10} />
+            return card(g, { when: chip?.text || null, whenTone: chip?.tone, sub })
+          })}</div>}
         </section>
       )}
       {nothingHere && storeCount === 0 && (
