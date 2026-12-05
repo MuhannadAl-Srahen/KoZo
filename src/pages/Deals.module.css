@@ -64,6 +64,8 @@
 }
 .card { cursor: pointer; transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .card:hover { border-color: color-mix(in srgb, var(--a) 45%, var(--border)); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }
+/* New since the last look at My games: its edge in the accent, beside the New pill. */
+.cardNew { border-color: color-mix(in srgb, var(--a) 70%, var(--border)); }
 .art, .skelArt { position: relative; aspect-ratio: 460 / 215; background: var(--surface-3); overflow: hidden; }
 .art img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.35s var(--ease-out); }
 .pct {
@@ -167,3 +169,23 @@
   box-shadow: inset 0 0 0 1px var(--ab);
   font-weight: 700;
 }
+
+/* New since the last look at My games, named at the top of the page: the sidebar's number on
+   Discounts said how many, and the page didn't say which games. */
+.newStrip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8);
+  padding: var(--sp-10) var(--sp-12); border-radius: var(--r-card);
+  border: 1px solid color-mix(in srgb, var(--a) 40%, var(--border));
+  background: color-mix(in srgb, var(--a) 8%, var(--surface-1));
+}
+.newStripHead { display: inline-flex; align-items: center; gap: 6px; margin-right: var(--sp-4); font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary); }
+.newStripHead svg { color: var(--a); }
+.newChip {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 340px; height: 30px; padding: 0 5px 0 12px;
+  border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary);
+  font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer;
+}
+.newChip:hover { border-color: color-mix(in srgb, var(--a) 50%, var(--border)); }
+.newChipName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.newStrip .ghostBtn { height: 30px; }
+.newChipWhat { flex-shrink: 0; padding: 2px 8px; border-radius: var(--r-pill); background: var(--a); color: var(--accent-ink); font-size: var(--fs-2xs); font-weight: 700; }

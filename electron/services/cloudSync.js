@@ -561,7 +561,7 @@ function scheduleNext(ms) {
 async function sync({ reason = 'timer' } = {}) {
   if (!signedIn()) return
   if (busy) return busy
-  busy = (async () => {
+  busy = require('../lib/slowJob').track('phone sync', (async () => {
     try {
       const n = await pullChanges()
       await upload({ force: reason !== 'timer' })
@@ -577,7 +577,7 @@ async function sync({ reason = 'timer' } = {}) {
       busy = null
       scheduleNext(phoneActive ? FAST_MS : POLL_MS)
     }
-  })()
+  })())
   return busy
 }
 

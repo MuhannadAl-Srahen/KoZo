@@ -78,6 +78,14 @@ process.env.KOZO_RENDERER = 'dist'
 // measures a usual start, not the very first one.
 try { fs.cpSync(path.join(app.getPath('appData'), 'KoZo', 'icon-cache'), path.join(tmp, 'icon-cache'), { recursive: true }) } catch {}
 if (!fs.existsSync(path.join(tmp, 'icon-cache'))) { try { const ic = require(path.join(root, 'electron', 'appIcon.js')); ic.getWindowImage(); ic.getTrayImage() } catch {} }
+// PERF_CACHES=1: your Steam store caches (Steam's calendar, Upcoming, picks, Discounts, the save
+// manifest; store data only, nothing of yours), so a start reads what a real start reads: a
+// fresh profile has none, and the maker's start froze in upcomingWarm while this check didn't.
+if (process.env.PERF_CACHES === '1') {
+  for (const f of ['steam-calendar.json', 'upcoming-cache.json', 'picks-cache.json', 'steam-foryou.json', 'deals-cache.json', 'save-manifest.json']) {
+    try { fs.copyFileSync(path.join(app.getPath('appData'), 'KoZo', f), path.join(tmp, f)) } catch {}
+  }
+}
 
 // Same numbers every run.
 let seed = 20261109

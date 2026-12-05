@@ -161,6 +161,35 @@ function collectExes(gamePath, maxDepth) {
   return out
 }
 
+// The same, reading the disk without making the main process wait, for checks that run by
+// themselves (installCheck). While Steam was putting God of War Ragnarok back, the check for
+// "installed again" walked its half-written folder this way every 45 s, holding KoZo still for
+// 0.3 to 1.4 s each time (the maker's log, 2026-12-04 13:15 to 13:33).
+async function collectExesAsync(gamePath, maxDepth) {
+  const out = []
+  const breathe = require('../lib/yieldEvery').yieldEvery()
+  async function walk(dir, depth) {
+    let entries
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }) } catch { return }
+    for (const e of entries) {
+      if (e.isFile()) {
+        if (isGameExe(e.name)) {
+          let size = 0
+          try { size = (await fs.promises.stat(path.join(dir, e.name))).size } catch {}
+          out.push({ name: e.name, size, dir })
+        }
+      } else if (e.isDirectory() && depth < maxDepth) {
+        const lower = e.name.toLowerCase()
+        if (NESTED_SKIP.has(lower) || INSTALLER_FOLDER_RE.test(lower) || INSIDE_SKIP.has(lower)) continue
+        await walk(path.join(dir, e.name), depth + 1)
+      }
+      await breathe()
+    }
+  }
+  await walk(gamePath, 0)
+  return out
+}
+
 function detectType(folderPath) {
   const l = folderPath.toLowerCase()
   if (l.includes('steamapps\\common\\') || l.includes('steamapps/common/')) return 'Steam'
@@ -664,4 +693,4 @@ function getDefaultScanPaths() {
   return [...new Set(found)]
 }
 
-module.exports = { detectSteamAppId, steamNameFor, scanFolder, getDefaultScanPaths, pickBestExe, isGameExe, isHelperExe, isJunkFolder, cleanGameName, tidyFolderName, collectExes, sameGameFolder, namesTheGame, exeChoices }
+module.exports = { collectExesAsync, detectSteamAppId, steamNameFor, scanFolder, getDefaultScanPaths, pickBestExe, isGameExe, isHelperExe, isJunkFolder, cleanGameName, tidyFolderName, collectExes, sameGameFolder, namesTheGame, exeChoices }

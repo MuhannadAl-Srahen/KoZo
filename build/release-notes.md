@@ -1,10 +1,13 @@
-KoZo 1.16.3
+KoZo 1.16.4
 
-No more short freezes when you open Backups or sign in on your phone.
+Discounts names what's new, Upcoming's search is easier to read, and KoZo no longer stalls when it starts.
 
-Fixed in 1.16.3
-• Smoother KoZo: opening Settings > Backups and the first sync with KoZo on your phone no longer freeze KoZo for a moment, even with a big library.
-• Phone sync: KoZo only prepares what your phone shows after something changed, instead of every few seconds.
-• Update check: when KoZo can't check for updates it says so in one short line instead of a long error, and a version that is still being published is named as such.
-• Steam sign-in: signing in for KoZo on your phone now says it plainly: KoZo never sees your password.
-• Freezes can be traced: if KoZo ever stalls, its log now says what it was doing.
+New in 1.16.4
+• Discounts says what's new: when its badge shows a number, Discounts opens on My games, names the new sales and price alerts at the top, and puts them first in their lists.
+• Upcoming search: games on Steam's calendar that match show as cards by month, soonest first, instead of weeks of empty days, with games from Steam's store right under them.
+
+Fixed in 1.16.4
+• Smoother KoZo: the short stalls when KoZo starts, while a game installs or updates, and on your first visit to Upcoming are gone.
+• Backups: a restore point, even one in a file someone sent you, only puts saves back where saves go. It can't write into Windows, the Startup folder or KoZo's own data, and it leaves out files that could start a program.
+• Settings from a backup: restoring one no longer brings over another PC's phone sign-in or Google Drive connection.
+• Safer overlay: the in-game overlay can't open or load any other page, like KoZo's main window.

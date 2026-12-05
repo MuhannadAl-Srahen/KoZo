@@ -140,9 +140,10 @@ async function buildOg() {
   const http = require('http')
   const root = path.join(__dirname, '..', 'site')
   const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2' }
+  const { siteFile } = require('./lib/siteFile')
   const server = http.createServer((req, res) => {
-    const p = decodeURIComponent(req.url.split('?')[0])
-    const file = path.join(root, p === '/' ? 'index.html' : p)
+    const file = siteFile(root, req.url)   // only files inside site/
+    if (!file) { res.writeHead(404); return res.end() }
     fs.readFile(file, (e, buf) => {
       if (e) { res.writeHead(404); return res.end() }
       res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' })

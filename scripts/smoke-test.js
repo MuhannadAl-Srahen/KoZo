@@ -1466,7 +1466,9 @@ app.whenReady().then(async () => {
       ...Array.from({ length: 6 }, (_, i) => it(9100130 + i, 'Smoke Cal Later ' + i, at(2, 0))),
       ...Array.from({ length: 10 }, (_, i) => it(9100140 + i, 'Smoke Cal Crowd ' + i, at(2, 2))),
     ]
-    calSvc.get = async () => ({ from: mon, to: mon + 56 * 86400000, items, tagNames: [{ id: 101, name: 'Smoke Tag' }, { id: 102, name: 'Smoke Other Tag' }], tasteTags: [], wishlist: { state: 'ok', count: 1 }, partial: false })
+    // The range asked for is answered (the same games): the next weeks load up to half a year and
+    // stop, as with Steam's (a search with few matches has the end in view and asks for them).
+    calSvc.get = async ({ from, to } = {}) => ({ from: from || mon, to: to || mon + 56 * 86400000, items, tagNames: [{ id: 101, name: 'Smoke Tag' }, { id: 102, name: 'Smoke Other Tag' }], tasteTags: [], wishlist: { state: 'ok', count: 1 }, partial: false })
     // Only the calendar's games: no feeds, picks or Steam account (Strip is checked below).
     const steam = require(path.join(root, 'electron', 'services', 'steamApi.js'))
     const real = { getPicks: steam.getPicks, getComingSoon: steam.getComingSoon, getAppAssets: steam.getAppAssets }
@@ -1523,6 +1525,51 @@ app.whenReady().then(async () => {
       await ev(`document.querySelector('[data-steam-weeks] [role=switch][aria-label="Hide Early Access"]').getAttribute('aria-checked') === 'true'`))
     await ev(`['count', 'wish', 'tag', 'noEa', 'noOwned'].forEach(k => localStorage.removeItem('kozo:calendar:' + k)); true`)
 
+    // The search: matches as cards by month, soonest first, not weeks of empty day boxes (the
+    // maker: the search "is not the best look"); Steam's store under them; nothing found said once.
+    {
+      const realSearch = steam.searchGames
+      let storeAnswer = async () => [{ steam_app_id: 9100999, name: 'Smoke Store Pair', header_image: null, capsule: null }]
+      steam.searchGames = (q, o) => storeAnswer(q, o)
+      await open()
+      const type = async (q) => {
+        await ev(`(() => { const el = document.querySelector('[data-upcoming-search] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(q)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
+        for (let i = 0; i < 40; i++) { await sleep(100); if (await ev(`!document.querySelector('[data-upcoming-steam] .spin')`)) break }
+        await sleep(700)
+      }
+      const look = () => ev(`(() => ({
+        weeks: !!document.querySelector('[data-steam-weeks]'),
+        cards: [...document.querySelectorAll('[data-steam-search] [data-cap] > [class*=calCapHit]')].map(b => b.title),
+        months: document.querySelectorAll('[data-cal-search-month]').length,
+        head: (document.querySelector('[data-steam-search]')?.innerText || '').slice(0, 300),
+        store: document.querySelector('[data-upcoming-steam]')?.innerText || '',
+        storeCards: [...document.querySelectorAll('[data-upcoming-steam] [data-cap] > [class*=calCapHit]')].map(b => b.title),
+        nothing: document.querySelector('[data-upcoming-nothing]')?.innerText || '',
+        nomatch: !!document.querySelector('[data-upcoming-nomatch]'),
+      }))()`)
+      const errs = errors.length
+      await type('pair')
+      let r = await look()
+      check('Upcoming search: matches as cards, not the weeks', !r.weeks && r.cards.join() === 'Smoke Cal Pair A,Smoke Cal Pair B' && r.months === 1 && /2 games match “pair”/.test(r.head), JSON.stringify(r))
+      check("Upcoming search: Steam's store under them", /In Steam's store/i.test(r.store) && r.storeCards.join() === 'Smoke Store Pair', JSON.stringify(r))
+      await type('smoke cal')
+      r = await look()
+      check('Upcoming search: soonest first, by month', r.cards[0] === 'Smoke Cal Monday' && r.cards.length === items.length && r.months >= 1, JSON.stringify(r.cards.slice(0, 3)))
+      storeAnswer = async () => []
+      await type('zzqx')
+      r = await look()
+      check('Upcoming search: nothing anywhere is said once', /No games match “zzqx”/.test(r.nothing) && !r.nomatch && !r.store && !r.cards.length, JSON.stringify(r))
+      // Steam not answering isn't "nothing in Steam's store".
+      storeAnswer = async (q, o) => { if (o?.strict) throw new Error('offline'); return [] }
+      await type('zzqy')
+      r = await look()
+      check("Upcoming search: Steam not answering is said, not called nothing", /didn't answer/.test(r.store) && !r.nothing && r.nomatch, JSON.stringify(r))
+      await type('')
+      check('Upcoming search: cleared, the weeks are back', await ev(`!!document.querySelector('[data-steam-weeks] [data-cap]') && !document.querySelector('[data-steam-search]')`))
+      check('Upcoming search: no errors', errors.length === errs, errors.slice(errs).join(' | '))
+      steam.searchGames = realSearch
+    }
+
     // Tracked: a click anywhere on a game opens it (the maker: "I can't click anywhere").
     {
       const db = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
@@ -1574,8 +1621,13 @@ app.whenReady().then(async () => {
         rowIds.push(...[['Smoke Tracked Out', 9100101, day(Date.now() - 3 * 86400000)], ['Smoke Tracked Week', 9100104, day(Date.now() + 3 * 86400000)],
           ['Smoke Tracked Year', 9100110, '2027'], ['Smoke Tracked TBA', 9100111, null]]
           .map(([n, id, d]) => db.prepare("INSERT INTO game_list (name, steam_app_id, status, release_watch, release_date) VALUES (?, ?, 'upcoming', 1, ?)").run(n, id, d).lastInsertRowid))
+        // A hidden window has no picture to capture (UnknownVizError): shown see-through, without focus or clicks.
+        const wasVisible = win.isVisible()
+        win.setOpacity(0); win.setIgnoreMouseEvents(true); win.showInactive()
         await ev(`location.reload(); true`); await sleep(4000)
         fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'tracked.png'), (await wc.capturePage()).toPNG())
+        if (!wasVisible) win.hide()
+        win.setOpacity(1); win.setIgnoreMouseEvents(false)
         steam.getAppAssets = async () => ({})
       }
       db.prepare(`DELETE FROM game_list WHERE id IN (${rowIds.join(',')})`).run()
@@ -1594,6 +1646,44 @@ app.whenReady().then(async () => {
     await ev(`location.hash = '#/'; location.reload(); true`)
     await sleep(800)
     check('Steam calendar: no errors', errors.length === before, errors.slice(before).join(' | '))
+  }
+
+  // SMOKE_SHOT_DIR=<folder>: Upcoming's search on Steam's real calendar and store, in the maker's
+  // look (violet, Midnight, Strong and moving glow), to look at. SMOKE_SHOT_QUERIES=a,b picks the words.
+  if (process.env.SMOKE_SHOT_DIR) {
+    const forYouSvc = require(path.join(root, 'electron', 'services', 'steamForYou.js'))
+    const realForYou = forYouSvc.forYou
+    forYouSvc.forYou = async () => null
+    const lookWas = await ev(`window.kozo.api.settings.get('appearance').then(r => r?.data || null)`)
+    const accentWas = await ev(`window.kozo.api.settings.get('accent_color').then(r => r?.data || null)`)
+    const look = { ...(lookWas ? JSON.parse(lookWas) : {}), theme: 'midnight', glow: 'strong', ambient: 'on', motion: 'heavy', cardBorder: 'accent', cardGlow: 'strong' }
+    await ev(`Promise.all([window.kozo.api.settings.set('appearance', ${JSON.stringify(JSON.stringify(look))}), window.kozo.api.settings.set('accent_color', '#a78bfa')]).then(() => true)`)
+    const wasVisible = win.isVisible()
+    win.setOpacity(0); win.setIgnoreMouseEvents(true); win.showInactive()
+    await ev(`localStorage.setItem('kozo:calendar:view', 'steam'); location.hash = '#/upcoming'; location.reload(); true`)
+    for (let i = 0; i < 150; i++) { await sleep(200); if (await ev(`!!document.querySelector('[data-steam-weeks] [data-cap]')`).catch(() => false)) break }
+    await sleep(2000)
+    const shot = async (name) => fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, name), (await wc.capturePage()).toPNG())
+    for (const q of (process.env.SMOKE_SHOT_QUERIES || 'sim,zzqx').split(',')) {
+      await ev(`(() => { const el = document.querySelector('[data-upcoming-search] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(q)}); el.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
+      for (let i = 0; i < 60; i++) { await sleep(200); if (await ev(`!!document.querySelector('[data-upcoming-steam]') && !document.querySelector('[data-upcoming-steam] .spin')`)) break }
+      await sleep(2500)
+      const slug = q.replace(/\W+/g, '-')
+      for (const tab of ['steam', 'tba', 'tracked']) {
+        await ev(`document.querySelector('[data-upcoming-tab=${tab}]').click(); true`); await sleep(1500)
+        await ev(`document.querySelector('.app-main [class*=content]')?.scrollTo(0, 0); true`); await sleep(300)
+        await shot(`upcoming-search-${slug}-${tab}.png`)
+        await ev(`document.querySelector('[data-upcoming-steam]')?.scrollIntoView({ block: 'start' }); true`); await sleep(1200)
+        await shot(`upcoming-search-${slug}-${tab}-store.png`)
+        console.log(`  shot "${q}" ${tab}: ${await ev(`[...document.querySelectorAll('[data-upcoming-tab]')].map(b => b.innerText.replace(/\\s+/g, ' ')).join(' / ')`)}`)
+      }
+    }
+    await ev(`document.querySelector('[data-upcoming-tab=steam]').click(); true`)
+    if (!wasVisible) win.hide()
+    win.setOpacity(1); win.setIgnoreMouseEvents(false)
+    await ev(`Promise.all([window.kozo.api.settings.set('appearance', ${JSON.stringify(lookWas || '{}')}), window.kozo.api.settings.set('accent_color', ${JSON.stringify(accentWas || '')})]).then(() => true)`)
+    forYouSvc.forYou = realForYou
+    await ev(`location.hash = '#/'; location.reload(); true`); await sleep(800)
   }
   }
 
@@ -2561,6 +2651,63 @@ app.whenReady().then(async () => {
     await escape()
     listDb.prepare('DELETE FROM game_list WHERE steam_app_id = 900001').run()
     await ev(`document.querySelector('[data-deals-tab="deals"]')?.click(); true`); await sleep(300)
+    // What the sidebar's number is about: named at the top, first in its list, and the page
+    // opens where it is (the maker: "a number on the discount but I don't know what game for").
+    {
+      const realDetails = deals.unseenDetails
+      const sendAll = (ch, v) => { for (const w of require('electron').BrowserWindow.getAllWindows()) w.webContents.send(ch, v) }
+      deals.getDeals = async () => ({ at: Date.now(), cc: 'US', taste: [], wantedCount: 2,
+        yours: [deal(900011, 'Smoke Old Sale'), deal(900012, 'Smoke New Sale')],
+        alerts: [{ appid: 900013, name: 'Smoke Alert Game', state: 'reached', header: null, capsule: null, price: { finalText: '$4.99' }, targetText: '$5.00' }],
+        deals: [deal(900002, 'Smoke Racer Deluxe')] })
+      deals.unseenDetails = () => ({ count: 2, sales: [{ appid: 900012, name: 'Smoke New Sale' }], reached: [{ appid: 900013, name: 'Smoke Alert Game' }] })
+      let seenCalls = 0
+      deals.markSeen = async () => { seenCalls++; return true }
+      await go('#/plan', 300)
+      sendAll('deals:changed', 2); await sleep(600)
+      const badge = await ev(`(() => { const a = document.querySelector('[data-tour="nav-deals"]'); return { href: a?.getAttribute('href') || '', title: a?.querySelector('[title]')?.title || '' } })()`)
+      check('Discounts badge: the sidebar link opens My games, and its tooltip names the games', /tab=mine/.test(badge.href) && /Smoke New Sale/.test(badge.title) && /Smoke Alert Game/.test(badge.title), JSON.stringify(badge))
+      await go('#/deals', 1500)
+      check('Discounts: with something new it opens on My games', await ev(`document.querySelector('[data-deals-tab="mine"]')?.getAttribute('aria-selected') === 'true'`))
+      const strip = await ev(`document.querySelector('[data-deals-new-strip]')?.innerText || ''`)
+      check('Discounts: the new games are named at the top, the others not', /Smoke New Sale/.test(strip) && /-50%/.test(strip) && /Smoke Alert Game/.test(strip) && /At your price/.test(strip) && !/Smoke Old Sale/.test(strip), strip.split('\n').join(' | '))
+      const order = await ev(`[...document.querySelectorAll('[data-deals-yours] [data-deal-card]')].map(c => c.getAttribute('data-deal-card'))`)
+      check('Discounts: a new sale comes first, with its New pill', order[0] === '900012' && await ev(`!!document.querySelector('[data-deal-card="900012"] [data-deal-new]') && !document.querySelector('[data-deal-card="900011"] [data-deal-new]')`), order.join(','))
+      check('Discounts: looking at My games counts as seen', seenCalls > 0)
+      // SMOKE_SHOT_DIR=<folder>: pictures of it in the maker's look (violet, Midnight, Strong and
+      // moving glow), with real Steam art, to look at.
+      if (process.env.SMOKE_SHOT_DIR) {
+        const lookWas = await ev(`window.kozo.api.settings.get('appearance').then(r => r?.data || null)`)
+        const accentWas = await ev(`window.kozo.api.settings.get('accent_color').then(r => r?.data || null)`)
+        const look = { ...(lookWas ? JSON.parse(lookWas) : {}), theme: 'midnight', glow: 'strong', ambient: 'on', motion: 'heavy', cardBorder: 'accent', cardGlow: 'strong' }
+        await ev(`Promise.all([window.kozo.api.settings.set('appearance', ${JSON.stringify(JSON.stringify(look))}), window.kozo.api.settings.set('accent_color', '#a78bfa')]).then(() => true)`)
+        const art = (id) => `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${id}/header.jpg`
+        const withArt = (g, id) => ({ ...g, header: art(id) })
+        deals.getDeals = async () => ({ at: Date.now(), cc: 'US', taste: [], wantedCount: 3,
+          yours: [withArt(deal(900011, 'Smoke Old Sale'), 108710), withArt(deal(900014, 'Smoke Older Sale'), 1458140), withArt(deal(900012, 'Smoke New Sale'), 1164940)],
+          alerts: [{ appid: 900013, name: 'Smoke Alert Game', state: 'reached', header: art(1172710), capsule: null, price: { finalText: '$4.99' }, targetText: '$5.00' }],
+          deals: [withArt(deal(900002, 'Smoke Racer Deluxe'), 548430)] })
+        // A hidden window draws nothing to capture: shown see-through, without focus or clicks.
+        const wasVisible = win.isVisible()
+        win.setOpacity(0); win.setIgnoreMouseEvents(true); win.showInactive()
+        await ev(`location.hash = '#/plan'; location.reload(); true`); await sleep(2500)
+        await go('#/deals', 3500)
+        fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'discounts-new-mine.png'), (await wc.capturePage()).toPNG())
+        await ev(`document.querySelector('[data-deals-tab="deals"]')?.click(); true`); await sleep(1500)
+        fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'discounts-new-deals.png'), (await wc.capturePage()).toPNG())
+        if (!wasVisible) win.hide()
+        win.setOpacity(1); win.setIgnoreMouseEvents(false)
+        await ev(`Promise.all([window.kozo.api.settings.set('appearance', ${JSON.stringify(lookWas || '{}')}), window.kozo.api.settings.set('accent_color', ${JSON.stringify(accentWas || '')})]).then(() => true)`)
+        await go('#/deals?tab=mine', 1200)
+      }
+      await ev(`document.querySelector('[data-deals-new-item="900012"]')?.click(); true`); await sleep(1000)
+      check('Discounts: a game named at the top opens its window', await ev(`!!document.querySelector('[role=dialog]')`))
+      await escape()
+      await ev(`document.querySelector('[data-deals-tab="deals"]')?.click(); true`); await sleep(400)
+      check('Discounts: on Deals the line stays, with a way to My games', await ev(`document.querySelector('[data-deals-tab="deals"]')?.getAttribute('aria-selected') === 'true' && /Show in My games/.test(document.querySelector('[data-deals-new-strip]')?.innerText || '')`))
+      deals.unseenDetails = realDetails
+      sendAll('deals:changed', 0); await sleep(300)
+    }
     deals.getDeals = realDeals; deals.markSeen = realMark; steamApi.searchGames = realSearch
   }
   }

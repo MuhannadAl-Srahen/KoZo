@@ -34,7 +34,9 @@ const origLoad = Module._load
 Module._load = function (req, ...rest) {
   if (req === 'electron') {
     return {
-      app: { getPath: () => tmp },
+      // KoZo's own folders apart from the made-up game folders, as on a real PC: a restore
+      // refuses to write inside userData (saveVault.restorePlan).
+      app: { getPath: (k) => k === 'userData' ? path.join(tmp, 'userData') : k === 'documents' ? path.join(tmp, 'Documents') : tmp },
       BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: (c, d) => sentEvents.push([c, d]) } }] },
     }
   }
@@ -205,7 +207,7 @@ async function main() {
     write(path.join(gameDir, 'SteamData', 'HoT_profile.dat'), 'fresh')
     const tenokeDir = path.join(gameDir, 'SteamData')
     check('TENOKE: its save folder is SteamData', cs.currentCloudFolder(game) === tenokeDir, cs.currentCloudFolder(game))
-    const offer = cs.progressOffer(game)
+    const offer = (await cs.progressOffer(game))
     check('the progress is offered', offer && offer.id === snap.id && offer.crack === 'TENOKE', JSON.stringify(offer))
     runningIds.add(game.id)
     let refused = false
@@ -217,12 +219,12 @@ async function main() {
     check('the old crack\'s files are untouched', fs.readFileSync(path.join(gse, 'HoT_profile.dat'), 'utf8') === progress)
     const before = vault.listSnapshots(game).find(s => s.id === r.safety)
     check('what was there is kept as a restore point', !!before && before.reason === 'before-restore', JSON.stringify(before))
-    check('nothing is offered once it is there', cs.progressOffer(game) === null)
+    check('nothing is offered once it is there', (await cs.progressOffer(game)) === null)
     // "Not now" is remembered for this folder.
     write(path.join(tenokeDir, 'HoT_profile.dat'), 'fresh again')
-    check('a fresh profile again is offered again', !!cs.progressOffer(game))
+    check('a fresh profile again is offered again', !!(await cs.progressOffer(game)))
     cs.dismissOffer(game)
-    check('"Not now" stops asking for this folder', cs.progressOffer(game) === null)
+    check('"Not now" stops asking for this folder', (await cs.progressOffer(game)) === null)
     process.env.APPDATA = savedEnv
   }
 
@@ -248,7 +250,7 @@ async function main() {
     check('OnlineFix: before its first run nothing is guessed', cs.currentCloudFolder(game) !== ofix)
     write(path.join(ofix, 'save.sav'), 'new')
     check('OnlineFix: after it, its Saves folder is the one', cs.currentCloudFolder(game) === ofix, cs.currentCloudFolder(game))
-    const offer = cs.progressOffer(game)
+    const offer = (await cs.progressOffer(game))
     check('the CODEX progress is offered', offer && offer.id === snap.id, JSON.stringify(offer))
     vault.restore(game, offer.id)
     check('it lands where OnlineFix reads', fs.readFileSync(path.join(ofix, 'save.sav'), 'utf8') === progress)

@@ -9,6 +9,7 @@ const http = require('http')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const { siteFile } = require('./lib/siteFile')
 
 const ROOT = path.join(__dirname, '..', 'site')
 const SHOTS = process.env.SITE_SHOTS || null
@@ -42,16 +43,16 @@ const SIZES = [
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2', '.png': 'image/png', '.json': 'application/json' }
 const server = http.createServer((req, res) => {
-  const p = decodeURIComponent(req.url.split('?')[0])
   // A pretend newer release, so the Download buttons can be checked without asking GitHub.
-  if (p === '/__release.json') {
+  if (req.url.split('?')[0] === '/__release.json') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
     return res.end(JSON.stringify({ tag_name: 'v9.9.9', draft: false, assets: [
       { name: 'KoZo-Installer-9.9.9.exe.blockmap', size: 140000, state: 'uploaded', browser_download_url: 'https://example.invalid/blockmap' },
       { name: 'KoZo-Installer-9.9.9.exe', size: 134000000, state: 'uploaded', browser_download_url: 'https://example.invalid/KoZo-Installer-9.9.9.exe' },
     ] }))
   }
-  const file = path.join(ROOT, p === '/' ? 'index.html' : p)
+  const file = siteFile(ROOT, req.url)   // only files inside site/
+  if (!file) { res.writeHead(404); return res.end() }
   fs.readFile(file, (e, buf) => {
     if (e) { res.writeHead(404); return res.end() }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' })

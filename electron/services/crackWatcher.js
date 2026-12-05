@@ -1559,7 +1559,7 @@ function unwatchGame(gameId) {
 
 function startWatching() {
   if (scanTimer) return
-  scanTimer = setInterval(() => { scanActiveSessions().catch(() => {}) }, SCAN_INTERVAL_MS)
+  scanTimer = setInterval(() => { require('../lib/slowJob').track('emulator files: running games', scanActiveSessions().catch(() => {})) }, SCAN_INTERVAL_MS)
   logger.info(`crackWatcher started (live file-watch + ${SCAN_INTERVAL_MS / 1000}s safety poll)`)
 }
 

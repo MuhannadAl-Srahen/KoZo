@@ -54,7 +54,7 @@ async function hasGameFile(g, { walkGapMs = 0 } = {}) {
   // The fast recheck comes by every few seconds: a folder an installer is still filling is
   // walked at most once per gap, not on every round.
   if (walkGapMs && Date.now() - (walkedAt.get(g.id) || 0) < walkGapMs) return false
-  const [found] = require('./pcScanner').collectExes(g.install_path, 4)
+  const [found] = await require('./pcScanner').collectExesAsync(g.install_path, 4)
   if (!found) { walkedAt.set(g.id, Date.now()); return false }
   walkedAt.delete(g.id)
   provedBy.set(g.id, path.join(found.dir, found.name))
@@ -456,8 +456,9 @@ async function doRecheck({ reason = '', steam } = {}) {
   for (const g of probe) {
     if (!drives.get(g.install_path[0].toUpperCase())) continue
     if (!(await exists(g.install_path))) continue
-    if (!(await hasGameFile(g, { walkGapMs: 15000 }))) continue
+    // Steam's own word first: a game it is still putting back isn't walked at all.
     if (await steamState(g) === 'installing') continue
+    if (!(await hasGameFile(g, { walkGapMs: 15000 }))) continue
     found.push(g)
   }
 

@@ -60,7 +60,9 @@ setInterval(() => {
     lastFreezeLog = now
     const calls = recentCalls.filter(c => c.at >= now - late - 2000).map(c => c.channel)
     const jobs = slowJob.since(late + 1500).map(j => `${j.name} ${j.ms} ms`)
-    logger.warn(`main: froze ${late} ms`, { requests: [...new Set(calls)].slice(-8), jobs: jobs.slice(-8) })
+    // Async jobs still going on (slowJob.track): a freeze inside one's later steps.
+    const running = [...new Set(slowJob.active())].slice(-8)
+    logger.warn(`main: froze ${late} ms`, { requests: [...new Set(calls)].slice(-8), jobs: jobs.slice(-8), running })
   }
 }, 250).unref()
 function handle(channel, fn) {
@@ -69,8 +71,9 @@ function handle(channel, fn) {
     recentCalls.push({ channel, at: Date.now() })
     if (recentCalls.length > 40) recentCalls.shift()
     try {
-      // The part of a request that runs before its first await holds the window: timed.
-      return ok(await slowJob.time(`request ${channel}`, () => fn(...args)))
+      // The part of a request that runs before its first await holds the window: timed. The rest
+      // is named while it runs, for a freeze in its later steps.
+      return ok(await slowJob.track(`request ${channel}`, slowJob.time(`request ${channel}`, () => fn(...args))))
     } catch (err) {
       return fail(err)
     }
@@ -1697,9 +1700,9 @@ handle('steam:testKey', async (key) => {
   return testApiKey(key)
 })
 
-handle('steam:search', async (query) => {
+handle('steam:search', async (query, opts) => {
   const { searchGames } = require('./services/steamApi')
-  return searchGames(query)
+  return searchGames(query, { strict: opts?.strict === true })
 })
 
 handle('steam:getStoreArt', async (appId) => {
@@ -3114,11 +3117,17 @@ handle('overlay:test', () => {
 const LOCAL_SETTINGS = new Set(['steam_foreign_found', 'sync_folder', 'auto_backup_dir', 'saves_backup_dir', 'backup_base', 'backup_copy_dir', 'backup_copy_error', 'steam_api_key', 'steamgriddb_key',
   'gdrive_token', 'gdrive_folder_id', 'gdrive_email', 'gdrive_last_sync', 'gdrive_last_result', 'gdrive_error', 'gdrive_client_id', 'gdrive_client_secret', 'install_id', 'backup_defaults_v1', 'drive_news_seen', 'launch_miss_dismissed', 'steam_store_cc'])
 
+// The phone sign-in and Google Drive belong to this PC too. KoZo never exports them
+// (autoBackup SECRET_SETTINGS), but a restore took them from a file that had them: a crafted
+// backup could point the phone sync at another server, which KoZo then sent its sign-in to
+// (security review, 2026-12-05).
+const keepsLocal = (key) => LOCAL_SETTINGS.has(key) || /^(cloud_|gdrive_)/.test(String(key))
+
 // Profile, look and preferences from a backup, on a PC that had nothing.
 function importSettings(rows) {
   const db = require('./db/database').getDb()
   const stmt = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
-  db.transaction(() => { for (const r of rows || []) if (r?.key && !LOCAL_SETTINGS.has(r.key)) stmt.run(r.key, r.value ?? null) })()
+  db.transaction(() => { for (const r of rows || []) if (r?.key && !keepsLocal(r.key)) stmt.run(r.key, r.value ?? null) })()
 }
 
 // A backup only exports DB rows, never the local `banners` image files those
@@ -3217,7 +3226,7 @@ async function importBackupFile(filePath) {
 
   const TABLES = ['categories', 'games', 'game_list', 'custom_lists', 'custom_list_games', 'sessions', 'achievements', 'achievement_unlocks', 'playthroughs', 'settings']
   const rowsFor = (t) => t === 'settings' && Array.isArray(data[t])
-    ? data[t].filter(r => !LOCAL_SETTINGS.has(r?.key))
+    ? data[t].filter(r => r?.key && !keepsLocal(r.key))
     : data[t]
   const counts = {}
   const doImport = db.transaction(() => {

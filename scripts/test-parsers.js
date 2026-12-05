@@ -867,6 +867,19 @@ console.log('\nsave backups')
   check('smart history keeps recent, daily, weekly and manual', drop === 'd,f,g', drop)
   check('the newest backup always survives', !vault.prunePolicy([{ id: 'x', createdAt: at(400), reason: 'auto' }], now).length)
 
+  // What a restore may write: restore points also come from .kozo files and picked folders.
+  const H = 'a'.repeat(40), HOME = 'C:\\Users\\Me'
+  const env = { home: HOME, documents: HOME + '\\Documents', appData: HOME + '\\AppData\\Roaming', localAppData: HOME + '\\AppData\\Local', userData: HOME + '\\AppData\\Roaming\\KoZo', backupRoot: 'D:\\KoZo Backup', programData: 'C:\\ProgramData', public: 'C:\\Users\\Public', programFiles: 'C:\\Program Files', programFilesX86: 'C:\\Program Files (x86)', windir: 'C:\\Windows' }
+  const plan = (sources, files) => vault.restorePlan(sources, files, env)
+  const saves = [HOME + '\\Documents\\My Games\\Dead Cells\\save', HOME + '\\AppData\\LocalLow\\Team Cherry\\Hollow Knight', 'C:\\Program Files (x86)\\Steam\\userdata\\123\\367520\\remote', 'D:\\Games\\Khazan\\Saved\\SaveGames']
+  check('restore: ordinary save folders are allowed', saves.every(s => !plan([s], [{ s: 0, p: 'slot1/save.dat', h: H }]).refuse) && !plan([HOME + '\\AppData\\Roaming\\Game\\save.sav'], [{ s: 0, p: '', h: H }]).refuse)
+  check('restore: ".." in a file name is refused', ['../../evil.bat', 'a/../../b', '..', 'x\\..\\y', 'C:/x', 'a//b'].every(p => plan([saves[0]], [{ s: 0, p, h: H }]).refuse))
+  check('restore: the Startup folder, Windows and KoZo\'s own data are refused', [HOME + '\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup', 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\StartUp', 'C:\\Windows\\System32', HOME + '\\AppData\\Roaming\\KoZo', 'D:\\KoZo Backup\\Saves\\X'].every(s => plan([s], [{ s: 0, p: 'a.dat', h: H }]).refuse))
+  check('restore: a drive or a shared folder is never swapped out whole', ['C:\\', 'D:\\', HOME, HOME + '\\Documents', HOME + '\\Documents\\My Games', HOME + '\\AppData\\Local', 'C:\\Program Files (x86)', 'relative\\path'].every(s => plan([s], [{ s: 0, p: 'a.dat', h: H }]).refuse))
+  const mixed = plan([saves[0]], [{ s: 0, p: 'save.dat', h: H }, { s: 0, p: 'run.bat', h: H }, { s: 0, p: 'x/Game.lnk', h: H }])
+  check('restore: files that can start a program are left out, the save is not', !mixed.refuse && [...mixed.skip].join() === '1,2', JSON.stringify([...mixed.skip]))
+  check('restore: a damaged list is refused', !!plan([saves[0]], [{ s: 1, p: 'a', h: H }]).refuse && !!plan([saves[0]], [{ s: 0, p: 'a', h: '../x' }]).refuse && !!plan([saves[0]], [{ s: 0, p: '', h: H }, { s: 0, p: 'b', h: H }]).refuse && !!plan(null, []).refuse)
+
   const man = require(path.join(__dirname, '..', 'electron', 'services', 'saveManifest.js'))
   const compact = man.compactManifest({
     'Hollow Knight': {
@@ -2451,6 +2464,20 @@ function launchSafetyTests() {
   } finally { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} }
 }
 
+// The landing page's test servers (scripts/lib/siteFile.js): only files inside site/. An
+// address with ".." read files outside it, and a broken one ended the run.
+function siteFileTests() {
+  console.log('\nTest servers stay inside site/')
+  const { siteFile } = require(path.join(__dirname, 'lib', 'siteFile.js'))
+  const os = require('os')
+  const root = path.join(os.tmpdir(), 'kozo-site')
+  const inside = (u) => { const f = siteFile(root, u); return !!f && f.startsWith(root + path.sep) }
+  check('site file: the home page and its files', siteFile(root, '/') === path.join(root, 'index.html') && siteFile(root, '/css/site.css?v=2') === path.join(root, 'css', 'site.css') && inside('/js/../index.html'))
+  check('site file: ".." in any spelling is refused', ['/../package.json', '/..%2fpackage.json', '/%2e%2e/package.json', '/css/../../x', '/..%5c..%5cx', '/%2e%2e%5cx'].every(u => siteFile(root, u) === null))
+  check('site file: a folder whose name starts the same is outside', siteFile(root, '/../kozo-site-old/x') === null)
+  check('site file: a broken address or a NUL is refused, never thrown', siteFile(root, '/%E0%A4%A') === null && siteFile(root, '/a%00.html') === null)
+}
+
 // The icon in the accent color (electron/appIcon.js, services/shortcutIcon.js): the maker
 // asked for "the logo for each color".
 function accentIconTests() {
@@ -2642,6 +2669,7 @@ function saveLocationTests() {
   await moveTogetherTests()
   accentIconTests()
   launchSafetyTests()
+  siteFileTests()
   phoneTests()
   await phonePendingTests()
   roundFourTests()

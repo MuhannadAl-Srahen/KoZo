@@ -133,22 +133,47 @@ async function query({ from, to, count, ea = false }) {
 
 let mem = null   // { spans: { key: { at, items } } }
 const file = () => path.join(require('electron').app.getPath('userData'), 'steam-calendar.json')
+// The file is about 7 MB (art links for some 6,000 games), so it is read and written without
+// making the main process wait for the disk: done that way at the start it was part of the
+// `upcomingWarm` freeze. Parsing and building the text still take 10 to 15 ms each.
+function fromText(text) {
+  try { const d = JSON.parse(text); if (d?.spans) return d.spans } catch {}
+  return {}
+}
 function load() {
   if (mem) return mem
   mem = { spans: {} }
-  try { const d = JSON.parse(fs.readFileSync(file(), 'utf8')); if (d?.spans) mem.spans = d.spans } catch {}
+  try { mem.spans = fromText(fs.readFileSync(file(), 'utf8')) } catch {}
   return mem
 }
-let saveTimer = null
+let loading = null
+function loadAsync() {
+  if (mem) return Promise.resolve(mem)
+  if (!loading) {
+    loading = fs.promises.readFile(file(), 'utf8').then(text => {
+      if (!mem) mem = { spans: fromText(text) }
+      return mem
+    }, () => load()).finally(() => { loading = null })
+  }
+  return loading
+}
+let saveTimer = null, writing = false, writeAgain = false
 function save() {
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    try {
-      const now = Date.now()
-      for (const [k, v] of Object.entries(mem.spans)) if (now - v.at > STALE_MS) delete mem.spans[k]
-      fs.writeFileSync(file(), JSON.stringify(mem))
-    } catch {}
-  }, 500)
+  saveTimer = setTimeout(writeNow, 500)
+}
+async function writeNow() {
+  if (writing) { writeAgain = true; return }
+  writing = true
+  try {
+    const now = Date.now()
+    for (const [k, v] of Object.entries(mem.spans)) if (now - v.at > STALE_MS) delete mem.spans[k]
+    const text = require('../lib/slowJob').time('calendar cache: save', () => JSON.stringify(mem))
+    await fs.promises.writeFile(file(), text)
+  } catch {} finally {
+    writing = false
+    if (writeAgain) { writeAgain = false; save() }
+  }
 }
 const spanKey = (r, ea) => `${ea ? 'ea' : 'd'}:${new Date(r.from).toISOString().slice(0, 10)}:${new Date(r.to).toISOString().slice(0, 10)}:${showAdult() ? 'adult' : 'safe'}`
 
@@ -211,6 +236,7 @@ function startMonday(now = Date.now()) {
 }
 
 async function get({ from, to } = {}) {
+  await loadAsync()
   const start = Number(from) || startMonday()
   const end = Number(to) || addDays(start, 56)
   const ranges = calendarRanges(start, end)

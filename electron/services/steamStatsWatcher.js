@@ -341,11 +341,15 @@ async function scanAllSteamGames({ quiet = false } = {}) {
   let totalAdded = 0
   // quiet: after the user says which account is theirs, a backlog comes in. No toasts for it.
   const sync = quiet ? require('./achievementSync') : null
+  // scanGameOnce only waits when a game has no achievement list yet, so without this the whole
+  // library was read in one go, the window held still for it (part of the freeze at each start).
+  const breathe = require('../lib/yieldEvery').yieldEvery()
   for (const g of games) {
     const hush = quiet && !watchers.has(g.id)
     if (hush) sync.silenceGame(g.id)
     try { totalAdded += (await scanGameOnce(g.id))?.added || 0 } catch {}
     finally { if (hush) sync.unsilenceGame(g.id) }
+    await breathe()
   }
   if (totalAdded > 0) {
     logger.info(`steamStatsWatcher: library sweep recorded ${totalAdded} unlock(s) from local Steam stats`)

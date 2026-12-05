@@ -84,7 +84,7 @@ function DealCard({ g, i, us, isNew, onOpen, onMenu }) {
   const taste = tasteWord(g.match)
   const low = lowestLine(g.lowest, g.lowestDate, us)
   return (
-    <button type="button" className={s.card} data-gpnav onClick={() => onOpen(g)} style={{ '--i': Math.min(i, 18) }}
+    <button type="button" className={`${s.card} ${isNew ? s.cardNew : ''}`} data-gpnav onClick={() => onOpen(g)} style={{ '--i': Math.min(i, 18) }}
       onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(e, g) } : undefined} data-deal-card={g.appid}>
       <div className={s.art}>
         {(g.header || g.capsule) && <img src={g.header || g.capsule} alt="" loading="lazy" decoding="async" />}
@@ -230,12 +230,27 @@ export default function Deals() {
   // Deals | My games. In the address (?tab=mine) so a notification can open My games.
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') === 'mine' ? 'mine' : 'deals'
-  const setTab = (k) => setParams(k === 'mine' ? { tab: 'mine' } : {}, { replace: true })
-  // What was new when the page opened (deals:unseenDetails), for the New pills. My games
-  // counts as seen once it's shown, not when the page opens: the badge used to vanish the
-  // moment Discounts opened, before anyone could see which games it meant.
+  // A tab asked for (the address, a click) is kept; otherwise the page opens on My games when
+  // something there is new, since that's what the sidebar's number is about.
+  const choseTab = useRef(!!params.get('tab'))
+  const setTab = (k) => { choseTab.current = true; setParams(k === 'mine' ? { tab: 'mine' } : {}, { replace: true }) }
+  // What is new since the last look at My games (deals:unseenDetails): named at the top of the
+  // page, first in its list, with a New pill. The maker saw "a number on the discount but I
+  // don't know what game for": the page opened on Deals, and the new game was one card among
+  // 30 in My games with a small pill. My games counts as seen once it's shown, not when the
+  // page opens, and what arrives while the page is open joins what was new at its opening.
   const [fresh, setFresh] = useState(null)       // { sales: Set, reached: Set }
   const [mineViewed, setMineViewed] = useState(false)
+  // setParams changes with the address, and the loading effect below must run once.
+  const setParamsRef = useRef(setParams)
+  setParamsRef.current = setParams
+  const addFresh = useCallback((d) => {
+    setFresh(prev => ({
+      sales: new Set([...(prev?.sales || []), ...(d?.sales || []).map(g => Number(g.appid))]),
+      reached: new Set([...(prev?.reached || []), ...(d?.reached || []).map(g => Number(g.appid))]),
+    }))
+    if (d?.count > 0 && !choseTab.current) { choseTab.current = true; setParamsRef.current({ tab: 'mine' }, { replace: true }) }
+  }, [])
 
   function load(force = false) {
     if (force) setRefreshing(true)
@@ -247,13 +262,19 @@ export default function Deals() {
   }
 
   useEffect(() => {
-    load().then(() => window.kozo?.api?.deals?.unseenDetails?.()).then(r => {
-      const d = r?.ok ? r.data : null
-      setFresh({ sales: new Set((d?.sales || []).map(g => Number(g.appid))), reached: new Set((d?.reached || []).map(g => Number(g.appid))) })
+    let alive = true
+    const details = () => Promise.resolve(window.kozo?.api?.deals?.unseenDetails?.())
+      .then(r => (r?.ok ? r.data : null), () => null)
+    // What the sidebar counted, at once (the stored answer), and again once the prices are in.
+    details().then(d => { if (alive) addFresh(d) })
+    load().then(details).then(d => { if (alive) addFresh(d) })
+    // New prices while the page is open: what's new in them is added before they're shown,
+    // so looking at My games never marks a sale seen that was never called new.
+    const off = window.kozo?.events?.onDealsUpdated?.((d) => {
+      details().then(n => { if (!alive) return; addFresh(n); dealsCache = d; setData(d) })
     })
-    const off = window.kozo?.events?.onDealsUpdated?.((d) => { dealsCache = d; setData(d) })
-    return () => { try { off?.() } catch {} }
-  }, [])
+    return () => { alive = false; try { off?.() } catch {} }
+  }, [addFresh])
   useEffect(() => {
     if (tab !== 'mine' || !fresh || !data) return
     setMineViewed(true)
@@ -370,16 +391,23 @@ export default function Deals() {
   }
 
   const searching = !!query.trim()
-  const yours = (data?.yours || []).filter(g => matchesSearch(g.name, query))
+  const isNewSale = (g) => !!fresh?.sales.has(Number(g.appid))
+  const isNewAlert = (a) => !!fresh?.reached.has(Number(a.appid))
+  // New ones first, in the order Steam's answer gave the rest.
+  const newFirst = (list, isNew) => [...list.filter(isNew), ...list.filter(x => !isNew(x))]
+  const yours = newFirst((data?.yours || []).filter(g => matchesSearch(g.name, query)), isNewSale)
   const us = data?.cc === 'US'
-  const alerts = (data?.alerts || []).filter(a => matchesSearch(a.name, query))
+  const alerts = newFirst((data?.alerts || []).filter(a => matchesSearch(a.name, query)), isNewAlert)
   // Steam hits that aren't already a card or an alert on this page.
   const listed = new Set([...(data?.deals || []), ...(data?.yours || []), ...(data?.alerts || [])].map(g => Number(g.appid)))
   const steamHits = (hits || []).filter(h => !listed.has(Number(h.steam_app_id))).slice(0, 8)
   const reachedCount = alerts.filter(a => a.state === 'reached').length
-  const isNewSale = (g) => !!fresh?.sales.has(Number(g.appid))
-  const isNewAlert = (a) => !!fresh?.reached.has(Number(a.appid))
   const newMine = mineViewed ? 0 : (fresh ? yours.filter(isNewSale).length + alerts.filter(isNewAlert).length : 0)
+  // The same games by name, for the line at the top of the page.
+  const newOnes = [
+    ...alerts.filter(isNewAlert).map(a => ({ key: `a${a.appid}`, appid: a.appid, name: a.name, what: 'At your price', open: () => openWindow({ ...a, mine: true }, 'prices') })),
+    ...yours.filter(isNewSale).map(g => ({ key: `s${g.appid}`, appid: g.appid, name: g.name, what: `-${g.price.pct}%`, open: () => openWindow(g) })),
+  ]
   // While searching every section shows (a match can be in either tab); the tabs count matches.
   const showDeals = searching || tab === 'deals'
   const showMine = searching || tab === 'mine'
@@ -431,6 +459,22 @@ export default function Deals() {
       </div>
 
       <div className={s.content}>
+        {!searching && newOnes.length > 0 && (
+          <div className={s.newStrip} data-deals-new-strip>
+            <span className={s.newStripHead}><IconBell size={15} /> New since you last looked</span>
+            {newOnes.map(n => (
+              <button key={n.key} type="button" className={s.newChip} data-gpnav data-deals-new-item={n.appid} onClick={n.open} title={n.name}>
+                <span className={s.newChipName}>{n.name}</span>
+                <span className={s.newChipWhat}>{n.what}</span>
+              </button>
+            ))}
+            {tab !== 'mine' && (
+              <button type="button" className={s.ghostBtn} data-gpnav onClick={() => setTab('mine')}>
+                <IconListCheck size={14} /> Show in My games
+              </button>
+            )}
+          </div>
+        )}
         {error && !data ? (
           <EmptyState Icon={IconDiscount2} title="Couldn't load the sales" desc={error} action={{ label: 'Try again', Icon: IconRefresh, onClick: () => load(true) }} />
         ) : (

@@ -613,6 +613,9 @@
   color: var(--text-muted);
   font-size: var(--fs-xs);
 }
+/* Upcoming's search, done with nothing found: the row stays (it loads later weeks) but takes no room.
+   The page's empty state says the rest. */
+.moreRow:empty { min-height: 1px; }
 
 /* ── Tracked view ─────────────────────────────────────────────── */
 
