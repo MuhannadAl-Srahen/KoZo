@@ -222,7 +222,7 @@ function folderBytes(dir) {
 // What the game page and Play offer: the newest restore point whose cloud files sit
 // in another crack's folder and hold more than the current one. Null when there's
 // nothing to bring, or "Not now" was pressed for this same folder.
-function progressOffer(game) {
+async function progressOffer(game) {
   const cur = currentCrack(game)
   if (!cur) return null
   try {
@@ -230,17 +230,16 @@ function progressOffer(game) {
     if (seen[game.id] && lower(seen[game.id]) === lower(cur.folder)) return null
   } catch {}
   const appid = String(game.steam_app_id || game.manual_appid || '')
-  const vault = require('./saveVault')
-  const snaps = vault.listSnapshots(game).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+  // Each restore point read once, off the main process's time (saveVault.readSnapshotsAsync).
+  const snaps = await require('./saveVault').readSnapshotsAsync(game)
+  if (!snaps.length) return null
   const currentBytes = exists(cur.folder) ? folderBytes(cur.folder) : 0
-  for (const s of snaps.slice(0, 30)) {
-    let snap
-    try { snap = vault.readSnapshotFor(game, s.id) } catch { continue }
+  for (const snap of snaps.slice(0, 30)) {
     const i = newestCloudSource(snap.sources, snap.files, { appid, installPath: game.install_path }, cur.folder)
     if (i < 0) continue
     const bytes = snap.files.filter(f => f.s === i).reduce((n, f) => n + (f.n || 0), 0)
     if (!hasMoreProgress(bytes, currentBytes)) continue
-    return { id: s.id, createdAt: s.createdAt, crack: cur.crack, folder: cur.folder, bytes, currentBytes }
+    return { id: snap.id, createdAt: snap.createdAt, crack: cur.crack, folder: cur.folder, bytes, currentBytes }
   }
   return null
 }

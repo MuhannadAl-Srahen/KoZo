@@ -110,8 +110,10 @@ async function testApiKey(key) {
   }
 }
 
-// Search uses Steam Store search API — works without any API key
-async function searchGames(query) {
+// Search uses Steam Store search API — works without any API key. { strict: true } throws when
+// Steam doesn't answer, so a caller can tell "Steam has nothing" from "Steam didn't answer"
+// (Upcoming's search says the first only when it's true).
+async function searchGames(query, { strict = false } = {}) {
   if (!query || query.trim().length < 2) return []
   try {
     const adult = adultSearchOpts()
@@ -155,6 +157,7 @@ async function searchGames(query) {
       .slice(0, 20)
   } catch (e) {
     logger.warn('searchGames failed', { message: e.message })
+    if (strict) throw e
     return []
   }
 }

@@ -60,7 +60,9 @@ setInterval(() => {
     lastFreezeLog = now
     const calls = recentCalls.filter(c => c.at >= now - late - 2000).map(c => c.channel)
     const jobs = slowJob.since(late + 1500).map(j => `${j.name} ${j.ms} ms`)
-    logger.warn(`main: froze ${late} ms`, { requests: [...new Set(calls)].slice(-8), jobs: jobs.slice(-8) })
+    // Async jobs still going on (slowJob.track): a freeze inside one's later steps.
+    const running = [...new Set(slowJob.active())].slice(-8)
+    logger.warn(`main: froze ${late} ms`, { requests: [...new Set(calls)].slice(-8), jobs: jobs.slice(-8), running })
   }
 }, 250).unref()
 function handle(channel, fn) {
@@ -69,8 +71,9 @@ function handle(channel, fn) {
     recentCalls.push({ channel, at: Date.now() })
     if (recentCalls.length > 40) recentCalls.shift()
     try {
-      // The part of a request that runs before its first await holds the window: timed.
-      return ok(await slowJob.time(`request ${channel}`, () => fn(...args)))
+      // The part of a request that runs before its first await holds the window: timed. The rest
+      // is named while it runs, for a freeze in its later steps.
+      return ok(await slowJob.track(`request ${channel}`, slowJob.time(`request ${channel}`, () => fn(...args))))
     } catch (err) {
       return fail(err)
     }
@@ -435,7 +438,7 @@ function deleteGames(ids, { listRows = false } = {}) {
     }
     broadcast('game:updated', id)
   }
-  bk()
+  bk(); releasesPrune()
   if (stillPlaying.length) broadcast('gameList:keptPlaying', stillPlaying)
   return list.length
 }
@@ -1398,10 +1401,12 @@ handle('gameList:update', (id, data, opts = {}) => {
   }
   bk(); broadcast('game:updated', null); if (data?.status) dealsListChanged(); return r
 })
-handle('gameList:delete', (id) => { gameListQ.deleteGameListItem(id); bk(); dealsListChanged(); return true })
+handle('gameList:delete', (id) => { gameListQ.deleteGameListItem(id); bk(); dealsListChanged(); releasesPrune(); return true })
 // Discounts' "On your Game List" follows the Game List at once (services/deals.js listChanged):
 // a game taken off the list stayed there until the hourly refresh.
 function dealsListChanged() { try { require('./services/deals').listChanged() } catch {} }
+// Game List rows were deleted: the "Now out" panel drops the ones it named.
+function releasesPrune() { try { require('./services/releaseWatch').prune() } catch {} }
 // Game List → Library. Each row links to its library game when one exists
 // (archived ones come back), otherwise a new library game is created from the
 // row; Steam games get art/genres/achievements like a normal add. Non-Steam
@@ -1697,9 +1702,9 @@ handle('steam:testKey', async (key) => {
   return testApiKey(key)
 })
 
-handle('steam:search', async (query) => {
+handle('steam:search', async (query, opts) => {
   const { searchGames } = require('./services/steamApi')
-  return searchGames(query)
+  return searchGames(query, { strict: opts?.strict === true })
 })
 
 handle('steam:getStoreArt', async (appId) => {
@@ -2393,7 +2398,7 @@ handle('steam:appAssets', async (appIds) => Object.fromEntries(await require('./
 // yet" forever. Serialized with a small delay to respect Steam's rate limits.
 // Delegates to releaseWatch, which also updates CHANGED dates (delays).
 handle('gameList:refreshUpcomingInfo', () => require('./services/releaseWatch').refreshUpcomingDates())
-handle('releases:unseen', () => require('./services/releaseWatch').getUnseen())
+handle('releases:unseen', () => require('./services/releaseWatch').prune())
 handle('releases:dismiss', (ids) => { require('./services/releaseWatch').dismiss(ids); return true })
 
 // Returns persona name and avatar so the user can confirm the right account is loaded.
@@ -2512,7 +2517,7 @@ handle('gameList:untrack', (id) => {
   if (!row) return false
   if (row.status === 'upcoming') gameListQ.deleteGameListItem(row.id)
   else db.prepare('UPDATE game_list SET release_watch = 0 WHERE id = ?').run(row.id)
-  bk(); broadcast('game:updated', null); dealsListChanged()
+  bk(); broadcast('game:updated', null); dealsListChanged(); releasesPrune()
   return true
 })
 
@@ -3114,11 +3119,17 @@ handle('overlay:test', () => {
 const LOCAL_SETTINGS = new Set(['steam_foreign_found', 'sync_folder', 'auto_backup_dir', 'saves_backup_dir', 'backup_base', 'backup_copy_dir', 'backup_copy_error', 'steam_api_key', 'steamgriddb_key',
   'gdrive_token', 'gdrive_folder_id', 'gdrive_email', 'gdrive_last_sync', 'gdrive_last_result', 'gdrive_error', 'gdrive_client_id', 'gdrive_client_secret', 'install_id', 'backup_defaults_v1', 'drive_news_seen', 'launch_miss_dismissed', 'steam_store_cc'])
 
+// The phone sign-in and Google Drive belong to this PC too. KoZo never exports them
+// (autoBackup SECRET_SETTINGS), but a restore took them from a file that had them: a crafted
+// backup could point the phone sync at another server, which KoZo then sent its sign-in to
+// (security review, 2026-12-05).
+const keepsLocal = (key) => LOCAL_SETTINGS.has(key) || /^(cloud_|gdrive_)/.test(String(key))
+
 // Profile, look and preferences from a backup, on a PC that had nothing.
 function importSettings(rows) {
   const db = require('./db/database').getDb()
   const stmt = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
-  db.transaction(() => { for (const r of rows || []) if (r?.key && !LOCAL_SETTINGS.has(r.key)) stmt.run(r.key, r.value ?? null) })()
+  db.transaction(() => { for (const r of rows || []) if (r?.key && !keepsLocal(r.key)) stmt.run(r.key, r.value ?? null) })()
 }
 
 // A backup only exports DB rows, never the local `banners` image files those
@@ -3217,7 +3228,7 @@ async function importBackupFile(filePath) {
 
   const TABLES = ['categories', 'games', 'game_list', 'custom_lists', 'custom_list_games', 'sessions', 'achievements', 'achievement_unlocks', 'playthroughs', 'settings']
   const rowsFor = (t) => t === 'settings' && Array.isArray(data[t])
-    ? data[t].filter(r => !LOCAL_SETTINGS.has(r?.key))
+    ? data[t].filter(r => r?.key && !keepsLocal(r.key))
     : data[t]
   const counts = {}
   const doImport = db.transaction(() => {

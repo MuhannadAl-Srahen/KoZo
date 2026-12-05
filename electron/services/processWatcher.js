@@ -1100,11 +1100,13 @@ function scheduleNextTick() {
       // A launch being confirmed (a second game while one plays) needs the full scan: the light
       // tick only checks the running sessions, and the confirming tick would find nothing.
       const useLight = activeSessions.size > 0 && detectionBuffer.size === 0 && ticksSinceFullScan < every - 1
+      // Timed and named while it runs (lib/slowJob.js), so a freeze in a tick says so.
+      const slowJob = require('../lib/slowJob')
       if (useLight) {
         ticksSinceFullScan++
-        await lightTick()
+        await slowJob.track('watcher: light tick', slowJob.time('watcher: light tick', () => lightTick()))
       } else {
-        await fullScan()
+        await slowJob.track('watcher: full scan', slowJob.time('watcher: full scan', () => fullScan()))
       }
     } catch (err) {
       logger.error('processWatcher tick error', { message: err.message })
@@ -1331,8 +1333,16 @@ function clearSyncParking() { syncParked.clear() }
 // Run `fn` now if nothing is playing, otherwise once the last session ends.
 // Coalesced: queuing the same job repeatedly during a session runs it once.
 const deferredJobs = new Map()   // key → fn
+// Its part before the first await is timed; an async job is also named while it goes on, so a
+// freeze in its later steps says which job it was (lib/slowJob.js).
+function runIdleJob(key, fn) {
+  const slowJob = require('../lib/slowJob')
+  const out = slowJob.time(`idle job: ${key}`, fn)
+  slowJob.track(`idle job: ${key}`, out)
+  return out
+}
 function runWhenIdle(key, fn) {
-  if (!isSessionActive()) { require('../lib/slowJob').time(`idle job: ${key}`, fn); return }
+  if (!isSessionActive()) { runIdleJob(key, fn); return }
   deferredJobs.set(key, fn)
 }
 // Released one at a time, a few seconds apart, starting 20s after the game
@@ -1348,7 +1358,7 @@ function drainDeferred() {
     if (isSessionActive() || !deferredJobs.size) { draining = false; return }
     const [key, fn] = deferredJobs.entries().next().value
     deferredJobs.delete(key)
-    try { require('../lib/slowJob').time(`idle job: ${key}`, fn) } catch (e) { logger.warn(`deferred job "${key}" failed`, { message: e.message }) }
+    try { runIdleJob(key, fn) } catch (e) { logger.warn(`deferred job "${key}" failed`, { message: e.message }) }
     setTimeout(step, IDLE_GAP_MS)
   }
   setTimeout(step, IDLE_START_MS)

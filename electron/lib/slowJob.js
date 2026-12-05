@@ -29,4 +29,24 @@ function since(ms) {
   return recent.filter(r => r.at >= from)
 }
 
-module.exports = { time, note, since, KEEP_MS, LOG_MS }
+// Work that goes on after its first await (a loop over every game, a backup pass) is no longer
+// inside `time`, so a freeze it causes went into the log with no name (about one a minute in the
+// maker's logs). `track` keeps its name while it runs, and the freeze watchdog lists what was
+// running. Returns the promise it was given.
+const running = new Map()
+let runSeq = 0
+function track(name, promise) {
+  if (!promise || typeof promise.then !== 'function') return promise
+  const id = ++runSeq
+  running.set(id, { name, at: Date.now() })
+  const done = () => { running.delete(id) }
+  promise.then(done, done)
+  return promise
+}
+
+// Names of the tracked jobs still running, oldest first.
+function active() {
+  return [...running.values()].map(r => r.name)
+}
+
+module.exports = { time, note, since, track, active, KEEP_MS, LOG_MS }

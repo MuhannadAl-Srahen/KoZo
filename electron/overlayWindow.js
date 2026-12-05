@@ -42,6 +42,11 @@ function getOrCreate() {
     },
   })
 
+  // Like the main window (main.js): no new windows, and never navigated away from its own page,
+  // since a page loaded here would get the whole preload API (security review, 2026-12-05).
+  _win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  _win.webContents.on('will-navigate', (e) => e.preventDefault())
+
   // 'screen-saver' level stays above fullscreen game windows on Windows
   _win.setAlwaysOnTop(true, 'screen-saver')
   // Click-through: mouse events pass to the game below

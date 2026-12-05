@@ -110,12 +110,18 @@ async function forYou() {
   return start()
 }
 
-// The store sign-in this replaced kept its own storage; nothing reads it any more.
+// The store sign-in this replaced kept its own storage; nothing reads it any more. Its folder is
+// removed without opening it: `session.fromPartition` to clear it set up a whole browser session
+// on the main process at the first Upcoming visit of every run (1.6 s in the maker's log,
+// 2026-12-04) and made the folder again each time. Nothing in KoZo opens that session now.
 let cleared = false
 function clearOldStoreLogin() {
   if (cleared) return
   cleared = true
-  try { require('electron').session.fromPartition('persist:steamstore').clearStorageData().catch(() => {}) } catch {}
+  try {
+    const dir = path.join(require('electron').app.getPath('userData'), 'Partitions', 'steamstore')
+    fs.promises.rm(dir, { recursive: true, force: true }).catch(e => logger.debug('steamForYou: old store sign-in folder stays', { message: e.message }))
+  } catch {}
 }
 
 module.exports = { forYou, compute, playedSources, forYouItems, clearOldStoreLogin }

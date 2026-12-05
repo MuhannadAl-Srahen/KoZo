@@ -24,9 +24,9 @@ import t from '../styles/pillTabs.module.css'
 let trackedCache = null
 
 const VIEW_TABS = [
-  { key: 'steam',   label: 'Steam',   Icon: IconBrandSteam,     title: "Steam's release calendar" },
-  { key: 'tba',     label: 'TBA',     Icon: IconHourglass,      title: 'Games without a release date' },
-  { key: 'tracked', label: 'Tracked', Icon: IconBookmarkFilled, title: 'Releases you track' },
+  { key: 'steam',   label: 'Steam',   Icon: IconBrandSteam,     title: "Steam's release calendar", where: "on Steam's calendar" },
+  { key: 'tba',     label: 'TBA',     Icon: IconHourglass,      title: 'Games without a release date', where: 'in TBA' },
+  { key: 'tracked', label: 'Tracked', Icon: IconBookmarkFilled, title: 'Releases you track', where: 'in Tracked' },
 ]
 const VIEW_KEYS = VIEW_TABS.map(v => v.key)
 // Strip, Week and Month are gone: a saved one opens Steam's calendar.
@@ -130,8 +130,9 @@ export default function Upcoming() {
   // Searching and nothing matches here: say where there is something.
   const here = count(view)
   const elsewhere = searching && here === 0 ? VIEW_TABS.find(v => v.key !== view && count(v.key) > 0) : null
-  // Nothing on the page matches anywhere (Steam's store results still come below).
-  const nowhere = searching && here === 0 && !elsewhere && VIEW_TABS.every(v => count(v.key) != null)
+  // Nothing on the page matches anywhere (Steam's store results still come below). When the store
+  // has nothing either, SteamCalendar says so once, as the page's empty state.
+  const nowhere = searching && here === 0 && !elsewhere && VIEW_TABS.every(v => count(v.key) != null) && counts.store !== 0
   const editItem = editId != null ? items.find(i => i.id === editId) : null
 
   return (
@@ -157,7 +158,7 @@ export default function Upcoming() {
           )}
         </div>
         <div className={s.spacer} />
-        {view !== 'steam' && <CardSizeSlider pageKey="calendar" view={view} defaults={{ steam: 290, tba: 230, tracked: 240 }} />}
+        {(view !== 'steam' || searching) && <CardSizeSlider pageKey="calendar" view={view} defaults={{ steam: 290, tba: 230, tracked: 240 }} />}
       </div>
 
       <div className={t.tabRow}>
@@ -182,7 +183,7 @@ export default function Upcoming() {
           <ReleasedPanel onChanged={load} />
           {elsewhere && (
             <div className={s.elsewhere} data-upcoming-elsewhere>
-              Nothing in {VIEW_TABS.find(v => v.key === view).label} matches “{query.trim()}”.
+              Nothing {VIEW_TABS.find(v => v.key === view).where} matches “{query.trim()}”.
               <button type="button" className={s.elsewhereBtn} onClick={() => setViewMode(elsewhere.key)}>
                 Show {count(elsewhere.key)} in {elsewhere.label}
               </button>
@@ -190,7 +191,10 @@ export default function Upcoming() {
           )}
           {nowhere && (
             <div className={s.elsewhere} data-upcoming-nomatch>
-              Nothing on Steam's calendar, in TBA or in Tracked matches “{query.trim()}”. Steam's store is searched below: track a game from there.
+              <span>
+                Nothing on Steam's calendar, in TBA or in Tracked matches “{query.trim()}”.
+                {counts.store > 0 && " Steam's store has games for it below: track one from there."}
+              </span>
             </div>
           )}
           <SteamCalendar byAppId={byAppId} trackedRows={tracked} trackedLoaded={trackedLoaded}

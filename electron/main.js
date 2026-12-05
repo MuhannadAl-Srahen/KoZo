@@ -116,7 +116,7 @@ function armFastInstallCheck({ now = false, steam } = {}) {
     if (delay == null) return
     fastInstallTimer = setTimeout(() => {
       fastInstallTimer = null
-      ic.recheckMissing({ reason: now ? 'focus' : 'visible', steam }).catch(() => {}).finally(() => armFastInstallCheck())
+      require('./lib/slowJob').track('install recheck', ic.recheckMissing({ reason: now ? 'focus' : 'visible', steam }).catch(() => {}).finally(() => armFastInstallCheck()))
     }, now ? 0 : delay)
   } catch {}
 }
@@ -494,14 +494,16 @@ Close any program that may be using it and start KoZo again.`)
   // Periodic safety-net for automatic backup (no-op unless the user enabled it)
   require('./services/autoBackup').startPeriodic()
 
+  // The network library, loaded a package at a time before the first job goes online
+  // (lib/warmUp.js): loaded by that job in one go, it froze KoZo for up to 0.6 s at each start.
+  setTimeout(() => { watcher.runWhenIdle('warmUp', () => require('./lib/warmUp').start()) }, 3000)
+
   // Silently fill in any missing game genres in the background — no button,
   // no progress UI. Delayed AND idle-gated like every other background job:
   // its per-row store fetches + synchronous DB writes must not run while a
   // game is playing (KoZo is often autostarted alongside one).
   setTimeout(() => {
-    watcher.runWhenIdle('genreBackfill', () => {
-      require('./services/steamApi').runGenreBackfill().catch(() => {})
-    })
+    watcher.runWhenIdle('genreBackfill', () => require('./services/steamApi').runGenreBackfill().catch(() => {}))
   }, 8000)
 
   // Automatic achievement catch-up on startup, so unlocks earned while KoZo was
@@ -513,15 +515,13 @@ Close any program that may be using it and start KoZo again.`)
   // game), and the UI already renders is_installed=0 properly — it just was
   // never being updated after a drive change or reinstall.
   setTimeout(() => {
-    watcher.runWhenIdle('installCheck', () => {
-      require('./services/installCheck').reconcile().catch(() => {})
-    })
+    watcher.runWhenIdle('installCheck', () => require('./services/installCheck').reconcile().catch(() => {}))
   }, 6000)
   setInterval(checkInstalled, 5 * 60 * 1000)
   // With KoZo in the tray the same recheck rides on the watcher's idle ticks (20 to 45 s), and
   // the on-screen loop starts again after a game ends.
   watcher.onIdleTick(() => {
-    require('./services/installCheck').recheckMissing({ reason: 'tick' }).catch(() => {})
+    require('./lib/slowJob').track('install recheck', require('./services/installCheck').recheckMissing({ reason: 'tick' }).catch(() => {}))
     if (!fastInstallTimer) armFastInstallCheck()
   })
 
@@ -533,29 +533,30 @@ Close any program that may be using it and start KoZo again.`)
     try {
       const flag = require('./db/queries/settings').getSetting('steam_profile_private')
       if (!flag) return
-      watcher.runWhenIdle('steamPrivacyRecheck', () => {
-        require('./services/achievementSync').revalidateProfilePrivacy().catch(() => {})
-      })
+      watcher.runWhenIdle('steamPrivacyRecheck', () => require('./services/achievementSync').revalidateProfilePrivacy().catch(() => {}))
     } catch {}
   }, 10000)
 
-  setTimeout(() => {
-    watcher.runWhenIdle('startupCatchUp', () => {
-      // Cracked games: emulator save files.
-      require('./services/crackWatcher').scanAllCrackedGames().catch(() => {})
-      // Steam games: the Steam client's own local stats files. This needs no
-      // API key and — unlike the Web API — works with a private profile, which
-      // is why it's the primary path rather than a fallback.
-      require('./services/steamStatsWatcher').scanAllSteamGames().catch(() => {})
-      // Unlocks filed under the wrong session (once), and ones other people earned on shared accounts.
-      try { require('./services/steamAccounts').reviewStored() } catch {}
-      // A Steam game still called by its folder ("Excalibur") takes Steam's name for it.
-      require('./services/installCheck').steamNamesFromManifests().catch(() => {})
-      // Steam Web: new achievements in a game's list, and unlocks earned on
-      // another PC (the stats files above only know this one).
-      require('./services/achievementSync').sweepSteamGames().catch(() => {})
-    })
-  }, 20000)
+  // Each part starts on its own, a moment after the one before, and is named in the log: started
+  // in the same instant they held KoZo still for 0.4 to 0.7 s on every start (the maker's logs,
+  // 2026-12-01 to 12-05, `idle job: startupCatchUp`).
+  const catchUp = [
+    // Cracked games: emulator save files.
+    ['emulator files', () => require('./services/crackWatcher').scanAllCrackedGames()],
+    // Steam games: the Steam client's own local stats files. This needs no API key and, unlike
+    // the Web API, works with a private profile, which is why it's the primary path.
+    ['Steam stats files', () => require('./services/steamStatsWatcher').scanAllSteamGames()],
+    // Unlocks filed under the wrong session (once), and ones other people earned on shared accounts.
+    ['shared accounts', () => require('./services/steamAccounts').reviewStored()],
+    // A Steam game still called by its folder ("Excalibur") takes Steam's name for it.
+    ['Steam names', () => require('./services/installCheck').steamNamesFromManifests()],
+    // Steam Web: new achievements in a game's list, and unlocks earned on another PC (the stats
+    // files above only know this one).
+    ['Steam Web', () => require('./services/achievementSync').sweepSteamGames()],
+  ]
+  catchUp.forEach(([name, fn], i) => setTimeout(() => {
+    watcher.runWhenIdle(`startupCatchUp: ${name}`, () => fn().catch(() => {}))
+  }, 20000 + i * 1500))
 
   // Game-save backups: refresh the list of known save locations (weekly), turn
   // old-style folder backups into versioned ones (once), and fill the second
@@ -565,9 +566,12 @@ Close any program that may be using it and start KoZo again.`)
       // Backups live somewhere safe (never Temp), automatic backups on once. The drive list
       // first, without blocking, so ensure() finds it ready instead of waiting on PowerShell.
       try { await require('./services/backupHome').fixedDrivesAsync() } catch {}
-      try { require('./services/backupHome').ensure() } catch (e) { require('./logger').warn('backupHome failed', { message: e.message }) }
-      try { await require('./services/saveManifest').refresh() } catch (e) { require('./logger').warn('saveManifest refresh failed', { message: e.message }) }
-      try { require('./services/saveVault').cleanEmpty() } catch {}
+      // Each step timed by name (lib/slowJob.js): an unnamed 0.6 to 0.8 s freeze came about this
+      // long after every start in the maker's logs.
+      const step = (name, fn) => require('./lib/slowJob').time(`saveVaultStartup: ${name}`, fn)
+      try { step('backup folder', () => require('./services/backupHome').ensure()) } catch (e) { require('./logger').warn('backupHome failed', { message: e.message }) }
+      try { await step('save manifest', () => require('./services/saveManifest').refresh()) } catch (e) { require('./logger').warn('saveManifest refresh failed', { message: e.message }) }
+      try { step('empty folders', () => require('./services/saveVault').cleanEmpty()) } catch {}
       // Every game's saves, found on their own (saveDetect).
       try { await require('./services/saveDetect').confirmAll() } catch {}
       try {
@@ -580,7 +584,7 @@ Close any program that may be using it and start KoZo again.`)
           settingsQ.setSetting('save_vault_migrated', '1')
           if (n) require('./logger').info(`saveVault: imported ${n} older backup(s)`)
         }
-        require('./services/backupCopy').syncNow().catch(e => require('./logger').warn('backupCopy: startup sync failed', { message: e.message }))
+        step('second copy', () => require('./services/backupCopy').syncNow()).catch(e => require('./logger').warn('backupCopy: startup sync failed', { message: e.message }))
       } catch (e) { require('./logger').warn('saveVault startup failed', { message: e.message }) }
       try { require('./services/googleDrive').syncSoon(5000) } catch {}
     })
@@ -595,16 +599,14 @@ Close any program that may be using it and start KoZo again.`)
     watcher.runWhenIdle('shortcutIcons', () => {
       let hex = null
       try { hex = require('./db/queries/settings').getSetting('accent_color') } catch {}
-      require('./services/shortcutIcon').update(hex).catch(e => require('./logger').debug('shortcut icons failed', { message: e.message }))
+      return require('./services/shortcutIcon').update(hex).catch(e => require('./logger').debug('shortcut icons failed', { message: e.message }))
     })
   }, 60000)
 
   // Upcoming's data, ready before the first visit (network only, and nothing at
   // all while its cache is fresh).
   setTimeout(() => {
-    watcher.runWhenIdle('upcomingWarm', () => {
-      require('./services/steamApi').warmUpcoming().catch(e => require('./logger').debug('warmUpcoming failed', { message: e.message }))
-    })
+    watcher.runWhenIdle('upcomingWarm', () => require('./services/steamApi').warmUpcoming().catch(e => require('./logger').debug('warmUpcoming failed', { message: e.message })))
   }, 15000)
 
   // "It's out now!" — notify when a tracked upcoming game's release date passes.

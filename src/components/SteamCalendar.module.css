@@ -232,7 +232,10 @@
 .coverWideFg { object-fit: contain; object-position: center 38%; }
 /* Art still loading: a shimmer in the cover's box */
 .coverPending { display: block; }
-.coverEmpty {
+/* No picture: the Steam mark in the middle. div. so a card's own picture class (UpcomingCard's
+   .art is display: block, loaded later) can't put it back at the top (the maker: "why the
+   steam icon is not in the center"). */
+div.coverEmpty {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -613,6 +616,9 @@
   color: var(--text-muted);
   font-size: var(--fs-xs);
 }
+/* Upcoming's search, done with nothing found: the row stays (it loads later weeks) but takes no room.
+   The page's empty state says the rest. */
+.moreRow:empty { min-height: 1px; }
 
 /* ── Tracked view ─────────────────────────────────────────────── */
 
@@ -632,10 +638,29 @@
    Measured from Steam's page: weekday names centred over a short line, darker day boxes
    with a dark date bar, today lit, one game as a tall cover, two to four stacked wide. */
 .calWrap { display: flex; flex-direction: column; gap: var(--sp-16); }
+.calBody { display: flex; flex-direction: column; gap: var(--sp-16); }
 .calHead { display: flex; flex-direction: column; gap: var(--sp-10); }
 .calTitleRow { display: flex; align-items: baseline; gap: var(--sp-12); flex-wrap: wrap; }
 .calTitle { margin: 0; font-size: var(--fs-lg); font-weight: 700; color: var(--text-primary); }
 .calControls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-12) var(--sp-16); }
+/* While searching: the choices fold into this button at the end of the title line. */
+.choicesBtn {
+  align-self: center; margin-left: auto;
+  display: inline-flex; align-items: center; gap: var(--sp-6);
+  height: 30px; padding: 0 var(--sp-10);
+  border: 1px solid var(--border-subtle); border-radius: var(--r-input);
+  background: var(--neutral-bg); color: var(--text-secondary);
+  font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.choicesBtn:hover { color: var(--text-primary); }
+.choicesBtn[aria-expanded="true"] { color: var(--text-primary); border-color: color-mix(in srgb, var(--a) 40%, transparent); }
+.choicesCount {
+  min-width: 18px; padding: 0 5px; border-radius: var(--r-pill);
+  background: var(--a); color: var(--accent-ink);
+  font-size: var(--fs-2xs); font-weight: 700; line-height: 18px; text-align: center;
+}
+.choicesBtn svg:last-child { transition: transform 0.15s ease; }
+.choicesOpen { transform: rotate(180deg); }
 .calField { display: flex; flex-direction: column; gap: 4px; }
 .calField > span:first-child {
   font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted);
@@ -670,7 +695,7 @@
   background: color-mix(in srgb, var(--a) 14%, var(--surface-1));
   outline: 1px solid color-mix(in srgb, var(--a) 60%, transparent);
 }
-.calDayToday .calDayHead { background: var(--a); color: var(--accent-ink, #fff); }
+.calDayToday .calDayHead { background: var(--a); color: var(--accent-ink); }
 .calDayList { display: flex; flex-direction: column; gap: var(--sp-10); padding: var(--sp-8) var(--sp-8) 0; }
 .calCap { position: relative; }
 .calCapHit {
@@ -754,7 +779,7 @@
 .groupCount { order: 2; font-size: var(--fs-xs); letter-spacing: 0; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 /* How long until it, on the picture: green once out, the accent within a week. */
 .capWhen_out { background: color-mix(in srgb, #16a34a 88%, black); color: #fff; }
-.capWhen_soon { background: var(--a); color: var(--accent-ink, #fff); }
+.capWhen_soon { background: var(--a); color: var(--accent-ink); }
 
 /* ── Loading: each view's own shape (CalendarSkeleton, CapGridSkeleton in SteamCalendar.jsx) ──
    The same boxes as the loaded views, with capsules that shimmer. Own class names for the rows

@@ -381,7 +381,8 @@ export default function Sidebar() {
                   onDoubleClick={() => !rail && setRenaming(group)}>{head}</div>)}
             <NavLink
               onContextMenu={e => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, path, group }) }}
-              to={path}
+              // With something new on Discounts, straight to My games, where it is.
+              to={path === '/deals' && newDeals > 0 ? '/deals?tab=mine' : path}
               end={path === '/'}
               data-gpnav=""
               data-tour={`nav-${path === '/' ? 'library' : path.slice(1)}`}

@@ -210,6 +210,67 @@ function targetsFor(game, sources, files = null) {
   } catch { return sources }
 }
 
+// ── What a restore may write (security review, 2026-12-05) ──────────────────
+// A restore point says where its files go: absolute folders (`sources`) and each file's
+// path inside one (`files[].p`). Both were trusted, and restore points also arrive from
+// outside: a .kozo file someone sends, a folder or cloud copy picked in Backups. A crafted
+// one could write anywhere ("..\..\" in a name, or the Startup folder as a source, so a
+// script ran at the next sign-in) or swap out and delete a whole folder such as Documents.
+// Pure: { refuse: message or null, skip: Set of file indexes left out }.
+const RUNNABLE = /\.(exe|dll|com|scr|pif|cpl|msi|msp|bat|cmd|ps1|psm1|vbs|vbe|jse|wsf|wsh|hta|lnk|reg)$/i
+function safeRelPath(p) {
+  const segs = String(p).split('/')
+  return segs.every(s => s && s !== '.' && s !== '..' && !/[\\:\0]/.test(s))
+}
+function restorePlan(sources, files, env = {}) {
+  const w = path.win32
+  const norm = (p) => w.resolve(String(p)).replace(/[\\/]+$/, '').toLowerCase()
+  const inside = (p, dir) => { if (!dir) return false; const a = norm(p), b = norm(dir); return a === b || a.startsWith(b + '\\') }
+  const home = env.home || ''
+  // Folders shared by many programs: a save folder is always somewhere inside them.
+  const shared = new Set([
+    home, ...['Documents', 'Desktop', 'Downloads', 'AppData', 'Saved Games', 'Pictures', 'Videos', 'Music', 'OneDrive', 'Favorites', 'Links', 'Contacts', 'Searches', 'Documents\\My Games', 'AppData\\Local', 'AppData\\Roaming', 'AppData\\LocalLow'].map(d => home && w.join(home, d)),
+    env.documents, env.documents && w.join(env.documents, 'My Games'), env.appData, env.localAppData,
+    env.programData, env.public, env.public && w.join(env.public, 'Documents'), env.programFiles, env.programFilesX86,
+  ].filter(Boolean).map(norm))
+  const refuse = (where) => ({ refuse: `This restore point names a place KoZo won't put a save (${where}). Nothing was changed`, skip: new Set() })
+  if (!Array.isArray(sources) || !Array.isArray(files)) return refuse('it is damaged')
+  for (const src of sources) {
+    const s = String(src || '')
+    if (!w.isAbsolute(s) || /\0/.test(s)) return refuse(s || 'no folder')
+    const n = norm(s)
+    if (n === norm(w.parse(s).root) || shared.has(n)) return refuse(s)
+    if (/\\microsoft\\windows\\start menu(\\|$)/.test(n)) return refuse(s)
+    for (const dir of [env.windir, env.userData, env.backupRoot]) if (inside(s, dir)) return refuse(s)
+  }
+  const skip = new Set()
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i] || {}
+    if (!Number.isInteger(f.s) || f.s < 0 || f.s >= sources.length || !/^[0-9a-f]{40}$/i.test(String(f.h))) return refuse('it is damaged')
+    const p = String(f.p ?? '')
+    if (p === '') {
+      if (files.filter(x => x && x.s === f.s).length !== 1) return refuse('it is damaged')
+      if (RUNNABLE.test(String(sources[f.s]))) skip.add(i)
+      continue
+    }
+    if (!safeRelPath(p)) return refuse(p)
+    if (RUNNABLE.test(p)) skip.add(i)
+  }
+  return { refuse: null, skip }
+}
+function restoreEnv() {
+  const e = process.env
+  let userData = null, documents = null
+  try { const { app } = require('electron'); userData = app.getPath('userData'); documents = app.getPath('documents') } catch {}
+  let backups = null
+  try { backups = backupRoot() } catch {}
+  return {
+    home: require('os').homedir(), documents, userData, backupRoot: backups,
+    appData: e.APPDATA, localAppData: e.LOCALAPPDATA, programData: e.ProgramData || e.PROGRAMDATA, public: e.PUBLIC,
+    programFiles: e.ProgramFiles, programFilesX86: e['ProgramFiles(x86)'], windir: e.SystemRoot || e.windir || 'C:\\Windows',
+  }
+}
+
 function listSnapshots(game) {
   const vault = existingVault(game)
   if (!vault) return []
@@ -223,6 +284,28 @@ function listSnapshots(game) {
         id: snap.id, createdAt: snap.createdAt, reason: snap.reason, label: snap.label || null,
         sources: sourcesHere(snap.sources), files: snap.files.length, bytes: snap.bytes,
       })
+    } catch {}
+  }
+  out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+  return out
+}
+
+// Every restore point of a game, whole, newest first, read without making the main process wait
+// for the disk (for the game page, which asks as it opens: crackSaves.progressOffer read them all
+// twice there, about 0.2 s of KoZo held still on each open in the maker's logs).
+async function readSnapshotsAsync(game) {
+  const vault = existingVault(game)
+  if (!vault) return []
+  const dir = path.join(vault, 'snapshots')
+  let names = []
+  try { names = (await fs.promises.readdir(dir)).filter(n => n.endsWith('.json')) } catch {}
+  const out = []
+  for (const n of names) {
+    try {
+      const snap = JSON.parse(await fs.promises.readFile(path.join(dir, n), 'utf8'))
+      if (!snap?.id || !Array.isArray(snap.files)) continue
+      snap.sources = sourcesHere(snap.sources)
+      out.push(snap)
     } catch {}
   }
   out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
@@ -332,6 +415,12 @@ function restore(game, id) {
   const vault = vaultDir(game)
   const snap = readSnapshot(vault, id)
   snap.sources = targetsFor(game, snap.sources, snap.files)
+  const plan = restorePlan(snap.sources, snap.files, restoreEnv())
+  if (plan.refuse) { logger.warn(`saveVault: refused a restore of "${game.name}"`, { id, why: plan.refuse }); throw new Error(plan.refuse) }
+  if (plan.skip.size) {
+    logger.warn(`saveVault: ${plan.skip.size} file(s) that could start a program left out of "${game.name}"'s restore`, { id })
+    snap.files = snap.files.filter((_, i) => !plan.skip.has(i))
+  }
   // A restore point from another PC can name a drive this one doesn't have.
   const away = snap.sources.find(src => !fs.existsSync(path.parse(src).root))
   if (away) throw new Error(`This restore point's save folder is on ${path.parse(away).root}, which this PC doesn't have. Nothing was changed`)
@@ -396,6 +485,8 @@ function exportSnapshot(game, id, destRoot) {
   const snap = readSnapshot(vault, id)
   const out = path.join(destRoot, `${game.name.replace(/[<>:"/\\|?*]/g, '')} ${snap.id}`)
   for (const f of snap.files) {
+    // A name with ".." would land outside the folder picked (restorePlan).
+    if (f.p && !safeRelPath(f.p)) continue
     const base = snap.sources.length > 1 ? path.join(out, `Location ${f.s + 1}`) : out
     const dest = f.p ? path.join(base, ...f.p.split('/')) : path.join(base, path.basename(snap.sources[f.s]))
     fs.mkdirSync(path.dirname(dest), { recursive: true })
@@ -635,6 +726,6 @@ function migrateLegacy(game) {
 }
 
 module.exports = {
-  snapshot, listSnapshots, readSnapshotFor, targetsFor, restore, compare, exportSnapshot, remove, mapSource,
+  snapshot, listSnapshots, readSnapshotFor, readSnapshotsAsync, targetsFor, restore, compare, exportSnapshot, remove, mapSource, restorePlan,
   prune, prunePolicy, gc, usage, enforceCap, capGb, syncMirror, migrateLegacy, mirrorRoot, cleanEmpty,
 }

@@ -52,7 +52,9 @@ app.commandLine.appendSwitch('mute-audio')
 // Memory is read after a forced clean-up (gc), or it swings 100 MB+ from run to run.
 app.commandLine.appendSwitch('js-flags', '--expose-gc')
 // No network from the background process (axios follows these); the window's is cancelled below.
-process.env.HTTPS_PROXY = process.env.HTTP_PROXY = 'http://127.0.0.1:9'
+// PERF_ONLINE=1: network on (Steam's store and its pictures, as a real search uses them).
+const ONLINE = process.env.PERF_ONLINE === '1'
+if (!ONLINE) process.env.HTTPS_PROXY = process.env.HTTP_PROXY = 'http://127.0.0.1:9'
 
 // Every request to the background process, timed.
 let where = 'start'
@@ -78,6 +80,14 @@ process.env.KOZO_RENDERER = 'dist'
 // measures a usual start, not the very first one.
 try { fs.cpSync(path.join(app.getPath('appData'), 'KoZo', 'icon-cache'), path.join(tmp, 'icon-cache'), { recursive: true }) } catch {}
 if (!fs.existsSync(path.join(tmp, 'icon-cache'))) { try { const ic = require(path.join(root, 'electron', 'appIcon.js')); ic.getWindowImage(); ic.getTrayImage() } catch {} }
+// PERF_CACHES=1: your Steam store caches (Steam's calendar, Upcoming, picks, Discounts, the save
+// manifest; store data only, nothing of yours), so a start reads what a real start reads: a
+// fresh profile has none, and the maker's start froze in upcomingWarm while this check didn't.
+if (process.env.PERF_CACHES === '1') {
+  for (const f of ['steam-calendar.json', 'upcoming-cache.json', 'picks-cache.json', 'steam-foryou.json', 'deals-cache.json', 'save-manifest.json']) {
+    try { fs.copyFileSync(path.join(app.getPath('appData'), 'KoZo', f), path.join(tmp, f)) } catch {}
+  }
+}
 
 // Same numbers every run.
 let seed = 20261109
@@ -224,7 +234,7 @@ const tMain = performance.now()
 const main = require(path.join(root, 'electron', 'main.js'))
 
 app.whenReady().then(async () => {
-  session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => cb({ cancel: !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(d.url) }))
+  if (!ONLINE) session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => cb({ cancel: !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(d.url) }))
 
   let win
   for (let i = 0; i < 600 && !win; i++) {
@@ -258,6 +268,74 @@ app.whenReady().then(async () => {
     console.log(`START ${startMs} ms | first paint ${paint?.firstPaint} ms | scripts ${paint?.scriptsKB} KB | window memory ${memMb} MB | freezes ${stalls.filter(s => s.at === 'start').map(s => s.ms).join(',') || 'none'}`)
     app.isQuitting = true
     return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 300)
+  }
+
+  // PERF_SEARCH=1 (with PERF_CACHES=1 for your Steam calendar): Upcoming's search typed a letter
+  // at a time, as a person types (the maker: "a lag when I search on a game in the upcoming").
+  // Each letter: the time until the window has drawn the result, the window's long tasks, and
+  // main-process stalls. PERF_SEARCH_WORDS=a,b picks the words, PERF_SEARCH_COUNT the calendar's
+  // Game count (0 = All), PERF_SEARCH_TABS=steam,tba the tabs.
+  if (process.env.PERF_SEARCH === '1') {
+    const words = (process.env.PERF_SEARCH_WORDS || 'resident evil,sim').split(',')
+    const tabs = (process.env.PERF_SEARCH_TABS || 'steam,tba').split(',')
+    const count = process.env.PERF_SEARCH_COUNT
+    // PERF_LOOK='{"glow":"strong",...}' (and PERF_ACCENT='#a78bfa'): a look to measure in, such as
+    // the maker's (Strong glow and the moving glow make every redraw cost more).
+    if (process.env.PERF_LOOK || process.env.PERF_ACCENT) {
+      const was = await ev(`window.kozo.api.settings.get('appearance').then(r => r?.data || '{}')`)
+      const look = { ...JSON.parse(was || '{}'), ...JSON.parse(process.env.PERF_LOOK || '{}') }
+      await ev(`Promise.all([window.kozo.api.settings.set('appearance', ${JSON.stringify(JSON.stringify(look))}), ${process.env.PERF_ACCENT ? `window.kozo.api.settings.set('accent_color', ${JSON.stringify(process.env.PERF_ACCENT)})` : 'null'}]).then(() => true)`)
+      wc.reload(); await sleep(3000)
+      await ev(`(() => { document.hasFocus = () => true; const el = document.documentElement; const off = () => { if (el.hasAttribute('data-inactive')) el.removeAttribute('data-inactive') }; new MutationObserver(off).observe(el, { attributes: true, attributeFilter: ['data-inactive'] }); off(); return true })()`)
+    }
+    await ev(`localStorage.setItem('kozo:calendar:view', 'steam'); ${count != null ? `localStorage.setItem('kozo:calendar:count', ${JSON.stringify(count)});` : ''} location.hash = '#/upcoming'; true`)
+    for (let i = 0; i < 300; i++) { if (await ev(`!!document.querySelector('[data-steam-weeks] [data-cap]')`).catch(() => false)) break; await sleep(100) }
+    await sleep(4000)
+    const items = await ev(`document.querySelector('[data-steam-weeks]')?.innerText.match(/(\\d+) games? in these weeks/)?.[1] || '?'`)
+    await ev(`(() => {
+      window.__lts = []
+      new PerformanceObserver(l => { for (const e of l.getEntries()) window.__lts.push({ at: e.startTime, ms: e.duration }) }).observe({ type: 'longtask', buffered: false })
+      window.__gapsS = []; let last = performance.now()
+      const f = (now) => { const g = now - last; if (g > 50) window.__gapsS.push({ at: now, ms: g }); last = now; requestAnimationFrame(f) }
+      requestAnimationFrame(f)
+      window.__type = (q) => new Promise(res => {
+        const el = document.querySelector('[data-upcoming-search] input')
+        const t0 = performance.now()
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, q)
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+        requestAnimationFrame(() => requestAnimationFrame(() => res(performance.now() - t0)))
+      })
+      return true
+    })()`)
+    const results = []
+    for (const tab of tabs) {
+      await ev(`document.querySelector('[data-upcoming-tab=${tab}]').click(); true`); await sleep(2500)
+      for (const word of words) {
+        where = `upcoming search: ${tab}, "${word}"`
+        const s0 = stalls.length
+        const p0 = await ev('performance.now()')
+        const lat = []
+        for (let i = 1; i <= word.length; i++) { lat.push(await ev(`window.__type(${JSON.stringify(word.slice(0, i))})`)); await sleep(130) }
+        await sleep(2500)   // Steam's store search and any later weeks come in here
+        const back = []
+        for (let i = word.length - 1; i >= 0; i--) { back.push(await ev(`window.__type(${JSON.stringify(word.slice(0, i))})`)); await sleep(130) }
+        await sleep(1500)
+        const w = await ev(`({ lt: window.__lts.filter(e => e.at >= ${p0}), gaps: window.__gapsS.filter(e => e.at >= ${p0}) })`)
+        const r = (a) => Math.round(a)
+        const sorted = [...lat].sort((a, b) => a - b)
+        results.push({ tab, word, typing: lat.map(r), median: r(sorted[Math.floor(sorted.length / 2)]), worst: r(Math.max(...lat)), deleting: back.map(r),
+          longTasks: w.lt.length, longTaskMs: r(w.lt.reduce((s, e) => s + e.ms, 0)), worstLongTask: r(Math.max(0, ...w.lt.map(e => e.ms))),
+          worstFrameGap: r(Math.max(0, ...w.gaps.map(e => e.ms))), mainStalls: stalls.slice(s0).map(s => s.ms) })
+      }
+    }
+    console.log(`\nUPCOMING SEARCH, Steam calendar ${items} games (Game count ${count ?? 'default'})`)
+    for (const x of results) {
+      console.log(`  ${x.tab} "${x.word}": per letter median ${x.median} ms, worst ${x.worst} ms | long tasks ${x.longTasks} (${x.longTaskMs} ms, worst ${x.worstLongTask} ms) | worst frame gap ${x.worstFrameGap} ms | main stalls ${x.mainStalls.join(',') || 'none'}`)
+      console.log(`    typing: ${x.typing.join(' ')} | deleting: ${x.deleting.join(' ')}`)
+    }
+    if (OUT) fs.writeFileSync(OUT, JSON.stringify({ items, count, results }, null, 1))
+    app.isQuitting = true
+    return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 500)
   }
 
   if (IDLE) {

@@ -366,12 +366,30 @@ function readForeign() {
   try { return JSON.parse(settingsQ().getSetting('steam_foreign_found') || 'null') || { total: 0, games: [] } } catch { return { total: 0, games: [] } }
 }
 
+// A game's achievement list file (UserGameStatsSchema_<appid>.bin, up to 1.3 MB on the maker's PC)
+// read once, not once per Steam account: every account's file is checked against the same list,
+// and the start's sweep and its review of shared accounts read the same games one after the other.
+// Kept while the file's time and size stay the same; only read, never changed.
+const schemaCache = new Map()
+function schemaRoot(schemaFile) {
+  const st = fs.statSync(schemaFile)
+  const key = `${schemaFile}|${st.mtimeMs}|${st.size}`
+  if (schemaCache.has(key)) return schemaCache.get(key)
+  const root = require('./binaryKV').parseBinaryKV(fs.readFileSync(schemaFile))
+  if (root) {
+    for (const k of schemaCache.keys()) if (k.startsWith(schemaFile + '|')) schemaCache.delete(k)
+    schemaCache.set(key, root)
+    while (schemaCache.size > 6) schemaCache.delete(schemaCache.keys().next().value)
+  }
+  return root
+}
+
 // name (lowercase) -> seconds, for one stats file. null when it can't be read.
 function readEntries(statsFile, schemaFile) {
   try {
     const { parseBinaryKV, unlockedWithTimes } = require('./binaryKV')
     const stats = parseBinaryKV(fs.readFileSync(statsFile))
-    const schema = parseBinaryKV(fs.readFileSync(schemaFile))
+    const schema = schemaRoot(schemaFile)
     if (!stats || !schema) return null
     const set = unlockedWithTimes(schema, stats)
     if (!set) return null
@@ -446,7 +464,8 @@ function progressFor(gameId) {
   if (!steam) return []
   const { parseBinaryKV, achievementProgress } = require('./binaryKV')
   let schema
-  try { schema = parseBinaryKV(fs.readFileSync(path.join(steam, 'appcache', 'stats', `UserGameStatsSchema_${g.steam_app_id}.bin`))) } catch { return [] }
+  try { schema = schemaRoot(path.join(steam, 'appcache', 'stats', `UserGameStatsSchema_${g.steam_app_id}.bin`)) } catch { return [] }
+  if (!schema) return []
   const accs = accountsForApp(g.steam_app_id)
     .map(a => { try { return { ...a, mtime: fs.statSync(a.statsFile).mtimeMs } } catch { return null } })
     .filter(Boolean)
@@ -468,28 +487,31 @@ function progressFor(gameId) {
 
 // Look through the stored Steam unlocks for ones other people earned on a shared account.
 // Nothing is removed here: the answer goes to the Steam accounts window, which asks.
-function findForeign() {
-  const db = require('../db/database').getDb()
-  const games = db.prepare(`
+function foreignGames(db) {
+  return db.prepare(`
     SELECT g.id, g.name, g.steam_app_id FROM games g
     WHERE g.steam_app_id IS NOT NULL AND IFNULL(g.is_cracked,0) != 1
       AND EXISTS (SELECT 1 FROM achievement_unlocks au JOIN achievements a ON a.id = au.achievement_id
                   WHERE a.game_id = g.id AND au.source IN ('steam_stats','steam_api'))`).all()
-  const found = { total: 0, games: [], rows: [] }
-  for (const g of games) {
-    const files = gameFiles(g.steam_app_id)
-    if (!files.some(f => f.mode !== 'mine')) continue
-    const stored = db.prepare(`
-      SELECT au.id, au.achievement_id, au.session_id, au.unlocked_at, au.source, a.steam_api_name AS name
-      FROM achievement_unlocks au JOIN achievements a ON a.id = au.achievement_id
-      WHERE a.game_id = ? AND au.source IN ('steam_stats','steam_api')`).all(g.id)
-    const windows = sessionWindows(db.prepare('SELECT id, started_at, ended_at FROM sessions WHERE game_id = ?').all(g.id))
-    const rows = foreignRows(stored, files, windows)
-    if (!rows.length) continue
-    found.total += rows.length
-    found.games.push({ id: g.id, name: g.name, n: rows.length })
-    found.rows.push(...rows.map(r => ({ id: r.id, achievement_id: r.achievement_id, session_id: r.session_id, unlocked_at: r.unlocked_at, source: r.source })))
-  }
+}
+
+// One game's stored Steam unlocks that someone else earned on a shared account, into `found`.
+function addForeign(db, g, found) {
+  const files = gameFiles(g.steam_app_id)
+  if (!files.some(f => f.mode !== 'mine')) return
+  const stored = db.prepare(`
+    SELECT au.id, au.achievement_id, au.session_id, au.unlocked_at, au.source, a.steam_api_name AS name
+    FROM achievement_unlocks au JOIN achievements a ON a.id = au.achievement_id
+    WHERE a.game_id = ? AND au.source IN ('steam_stats','steam_api')`).all(g.id)
+  const windows = sessionWindows(db.prepare('SELECT id, started_at, ended_at FROM sessions WHERE game_id = ?').all(g.id))
+  const rows = foreignRows(stored, files, windows)
+  if (!rows.length) return
+  found.total += rows.length
+  found.games.push({ id: g.id, name: g.name, n: rows.length })
+  found.rows.push(...rows.map(r => ({ id: r.id, achievement_id: r.achievement_id, session_id: r.session_id, unlocked_at: r.unlocked_at, source: r.source })))
+}
+
+function keepForeignSummary(found) {
   const summary = { total: found.total, games: found.games }
   try {
     const s = settingsQ()
@@ -497,6 +519,23 @@ function findForeign() {
     if ((s.getSetting('steam_foreign_found') || '') !== next) s.setSetting('steam_foreign_found', next)
   } catch {}
   return found
+}
+
+function findForeign() {
+  const db = require('../db/database').getDb()
+  const found = { total: 0, games: [], rows: [] }
+  for (const g of foreignGames(db)) addForeign(db, g, found)
+  return keepForeignSummary(found)
+}
+
+// The same, giving the window a turn between games: at the start it read every Steam game's
+// files for every account in one go, part of a 0.4 to 0.7 s freeze on each start.
+async function findForeignAsync() {
+  const db = require('../db/database').getDb()
+  const breathe = require('../lib/yieldEvery').yieldEvery()
+  const found = { total: 0, games: [], rows: [] }
+  for (const g of foreignGames(db)) { addForeign(db, g, found); await breathe() }
+  return keepForeignSummary(found)
 }
 
 function recountSessions(db, sessionIds) {
@@ -548,7 +587,7 @@ function restoreUnlocks(rows) {
 // At an idle start. Once: unlocks filed under a session they didn't happen in go to the right
 // one (a backlog read at a session's start was all filed under that session: one session showed
 // 59 unlocks). Every time: look for other people's unlocks, for the accounts window to offer.
-function reviewStored() {
+async function reviewStored() {
   const db = require('../db/database').getDb()
   const s = settingsQ()
   if (s.getSetting('unlock_session_fix_v1') !== '1') {
@@ -577,7 +616,7 @@ function reviewStored() {
       if (moved) { try { require('./autoBackup').markDirty() } catch {} }
     } catch (e) { logger.warn('steamAccounts: session fix failed', { message: e.message }) }
   }
-  try { return findForeign() } catch (e) { logger.warn('steamAccounts: review failed', { message: e.message }); return null }
+  try { return await findForeignAsync() } catch (e) { logger.warn('steamAccounts: review failed', { message: e.message }); return null }
 }
 
 module.exports = {

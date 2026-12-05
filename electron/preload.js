@@ -109,7 +109,7 @@ contextBridge.exposeInMainWorld('kozo', {
     },
     steam: {
       testKey: (key) => ipcRenderer.invoke('steam:testKey', key),
-      search: (query) => ipcRenderer.invoke('steam:search', query),
+      search: (query, opts) => ipcRenderer.invoke('steam:search', query, opts),
       getStoreArt: (appId) => ipcRenderer.invoke('steam:getStoreArt', appId),
       resolveId: (input, apiKey) => ipcRenderer.invoke('steam:resolveId', input, apiKey),
       refresh: (gameId) => ipcRenderer.invoke('steam:refresh', gameId),
