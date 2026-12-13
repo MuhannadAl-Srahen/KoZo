@@ -34,3 +34,14 @@ jobs:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+      # Tells Bing and the search engines that share its news (IndexNow) which pages changed, so
+      # they don't wait to find out. The key is public on purpose: it only proves the site is ours.
+      # Google doesn't take part. A refusal never fails the publish.
+      - name: Tell search engines
+        run: |
+          key=$(basename site/????????????????????????????????.txt .txt)
+          urls=$(grep -o '<loc>[^<]*' site/sitemap.xml | sed 's/<loc>//' | jq -R . | jq -s .)
+          body=$(jq -n --arg key "$key" --argjson urls "$urls" '{host:"kozoapp.cloud",key:$key,keyLocation:("https://kozoapp.cloud/"+$key+".txt"),urlList:$urls}')
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 30 -H 'Content-Type: application/json; charset=utf-8' -d "$body" https://api.indexnow.org/indexnow) || true
+          echo "IndexNow answered $code"
+          case "$code" in 200|202) ;; *) echo "::warning::IndexNow did not take the pages (answer $code)";; esac

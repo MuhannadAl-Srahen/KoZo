@@ -74,6 +74,7 @@ export default function BigPictureCustomize({ onClose }) {
         <Choice label="Background" value={bp.bg} onPick={v => set({ bg: v })} options={[['art', 'Game art'], ['blur', 'Blurred'], ['plain', 'Plain']]} />
         <Stepper label="Darken" value={bp.darken} min={0} max={80} step={10} unit="%" onPick={v => set({ darken: v })} />
         <Stepper label="Blur" value={bp.blur} min={0} max={40} step={8} unit=" px" onPick={v => set({ blur: v })} />
+        <Choice label="Top bar" value={bp.bar} onPick={v => set({ bar: v })} options={[['shaded', 'Shaded'], ['clear', 'Clear']]} />
         <Choice label="Buttons" value={bp.buttons} onPick={v => set({ buttons: v })} options={[['xbox', 'Xbox'], ['playstation', 'PlayStation']]} />
         <Choice label="Hint bar" value={bp.hints} onPick={v => set({ hints: v })} options={[[true, 'Shown'], [false, 'Hidden']]} />
 

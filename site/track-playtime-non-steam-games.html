@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How to Track Playtime on Non-Steam Games (Windows)</title>
+<meta name="description" content="See how long you play every PC game: what Steam, Epic and GOG count, what they miss, and how to keep one playtime total for all of them on Windows.">
+<meta name="theme-color" content="#08090a">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="KoZo">
+<meta property="og:title" content="How to Track Playtime on Non-Steam Games (Windows)">
+<meta property="og:description" content="See how long you play every PC game: what Steam, Epic and GOG count, what they miss, and how to keep one playtime total for all of them on Windows.">
+<meta property="og:url" content="https://kozoapp.cloud/track-playtime-non-steam-games.html">
+<meta property="og:image" content="https://kozoapp.cloud/assets/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://kozoapp.cloud/track-playtime-non-steam-games.html">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192">
+<script>
+  try {
+    var saved = JSON.parse(localStorage.getItem('kozo-site') || '{}')
+    if (saved.accent) document.documentElement.style.setProperty('--a', saved.accent)
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<main class="doc guide">
+  <a class="doc-brand" href="index.html"><img src="assets/favicon.svg" alt="" width="30" height="26"><span>KoZo</span></a>
+  <h1>Track playtime on non-Steam games</h1>
+  <p class="doc-date">Last updated December 13, 2026</p>
+  <p>Every store counts its own games in its own way, and a game with no launcher isn't counted by anyone. Here is what you can see today, and how to keep one total for every game on your PC.</p>
+
+  <h2>What each store shows</h2>
+  <ul>
+    <li><b>Steam</b> shows hours for games you own there. For a game you add by hand as a non-Steam game, it kept no playtime for years. In May 2026 a counter for those games appeared in Steam's beta client, so look at the game's page in your own Steam to see if you have it.</li>
+    <li><b>Epic Games</b> shows your time too. Open your Library, press the three dots on a game and look for "You've played".</li>
+    <li><b>GOG Galaxy</b> shows the time for your GOG games and for accounts you connect to it.</li>
+    <li><b>Games with no launcher</b> have nowhere to look, unless the game counts its own hours.</li>
+  </ul>
+  <p>So the answer to "how long did I play this?" is spread over several apps, and they don't agree on what counts. Steam, for one, counts the whole time a game is open, also while you're away from the PC.</p>
+
+  <h2>One playtime total for every game</h2>
+  <p>KoZo is a game tracker for Windows that watches for your games itself, so it doesn't matter where they came from.</p>
+  <ol>
+    <li>Install KoZo and press <b>Scan PC</b>. It finds games from Steam, Epic, GOG and Xbox, and games in plain folders.</li>
+    <li>Is one missing? Press <b>Add Game</b> and pick the game's .exe file.</li>
+    <li>Play, from KoZo or the way you always do. The session starts and ends by itself.</li>
+  </ol>
+  <img class="guide-shot" src="assets/shots/sm/sessions.webp" srcset="assets/shots/sm/sessions.webp 1200w, assets/shots/sessions.webp 2000w" sizes="(max-width: 760px) 94vw, 728px" width="1200" height="762" alt="A game's sessions in KoZo, with the playtime of each day" loading="lazy">
+
+  <h2>What KoZo counts</h2>
+  <ul>
+    <li>The clock stops after five minutes with no keyboard, mouse or controller, and when you switch to another app for a minute. You can change both, or turn them off.</li>
+    <li>Anything under a minute isn't a session, so a crash on start adds nothing.</li>
+    <li>If your PC sleeps or KoZo closes in the middle of a game, the session isn't lost.</li>
+    <li>If you forgot to add a game, KoZo notices when you play it, offers to add it, and keeps the plays it saw.</li>
+  </ul>
+
+  <h2>Questions</h2>
+  <p><b>Can it bring in hours from before?</b> KoZo starts counting the day you install it. For Steam games it also shows the hours Steam counted, beside its own, when Steam has more.</p>
+  <p><b>Does it slow the game down?</b> It's built not to. It starts no new processes while you play, and leaves heavy work like backups until you close the game.</p>
+  <p><b>Where is my playtime saved?</b> In a file on your own PC. There is no account to make.</p>
+
+  <p class="guide-get"><a class="btn-hex" href="https://github.com/MuhannadAl-Srahen/KoZo/releases/latest">Download KoZo for Windows</a></p>
+  <p class="doc-date">Windows 10 and 11. Open source, no account. The installer isn't code signed yet, so Windows may ask you to confirm it.</p>
+
+  <h2>More guides</h2>
+  <ul>
+    <li><a href="achievements-for-non-steam-games.html">Achievements for games with no launcher, like Goldberg</a></li>
+    <li><a href="game-save-backup.html">Where game saves are, and how to back them up</a></li>
+  </ul>
+  <p class="doc-links"><a href="index.html">What KoZo does</a><a href="https://github.com/MuhannadAl-Srahen/KoZo">GitHub</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></p>
+</main>
+</body>
+</html>

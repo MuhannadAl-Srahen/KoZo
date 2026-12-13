@@ -317,6 +317,18 @@ async function fetchReleaseNotes(version) {
   return { version, notes: String(r.data?.body || '').trim(), url: r.data?.html_url || null }
 }
 
+// Pure: show "What's new" by itself, and write down this version as seen?
+// Only after a real update, to a newer version. A copy run from the source never touches it: it
+// shares the maker's profile, so it wrote 1.17.0 there, and the installed 1.16.4 took the change
+// for an update and opened 1.16.4's notes just as 1.17.0 arrived. A fresh install only writes its
+// version. With a newer KoZo on its way the bar already offers that one's notes, so the old ones
+// stay out of the way (they are in Settings > About).
+function whatsNewPlan({ seen, current, packaged, state }) {
+  if (!packaged || seen === current) return { record: false, show: false }
+  const updated = !!seen && isNewer(current, seen)
+  return { record: true, show: updated && state !== 'downloading' && state !== 'ready' }
+}
+
 // This version's notes: the ones in the build, else the GitHub release's.
 async function notesFor(version) {
   const local = localReleaseNotes(version)
@@ -327,4 +339,4 @@ async function notesFor(version) {
   return (await fetchReleaseNotes(version).catch(() => null)) || { version, notes: '' }
 }
 
-module.exports = { setupAutoUpdate, checkOnShow, shouldCheck, retryDelay, checkForUpdates, fetchLatestRelease, isNewer, getState, setState, installUpdate, fetchReleaseNotes, localReleaseNotes, notesFor, getAutoUpdater }
+module.exports = { setupAutoUpdate, checkOnShow, shouldCheck, retryDelay, whatsNewPlan, checkForUpdates, fetchLatestRelease, isNewer, getState, setState, installUpdate, fetchReleaseNotes, localReleaseNotes, notesFor, getAutoUpdater }

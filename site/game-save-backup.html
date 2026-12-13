@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Game Save Backup on Windows: Find and Protect Your Saves</title>
+<meta name="description" content="Where PC games keep their save files, how to back them up by hand, and how to back up and restore every game save by itself on Windows.">
+<meta name="theme-color" content="#08090a">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="KoZo">
+<meta property="og:title" content="Game Save Backup on Windows: Find and Protect Your Saves">
+<meta property="og:description" content="Where PC games keep their save files, how to back them up by hand, and how to back up and restore every game save by itself on Windows.">
+<meta property="og:url" content="https://kozoapp.cloud/game-save-backup.html">
+<meta property="og:image" content="https://kozoapp.cloud/assets/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://kozoapp.cloud/game-save-backup.html">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192">
+<script>
+  try {
+    var saved = JSON.parse(localStorage.getItem('kozo-site') || '{}')
+    if (saved.accent) document.documentElement.style.setProperty('--a', saved.accent)
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+<main class="doc guide">
+  <a class="doc-brand" href="index.html"><img src="assets/favicon.svg" alt="" width="30" height="26"><span>KoZo</span></a>
+  <h1>Back up your game saves</h1>
+  <p class="doc-date">Last updated December 13, 2026</p>
+  <p>Not every game has cloud saves, and cloud saves don't help when a broken save is copied over the good one. A backup with older versions does.</p>
+
+  <h2>Where PC games keep their saves</h2>
+  <p>There is no single place. These are the most common ones. You can paste the ones with % signs into the address bar of any folder window:</p>
+  <ul>
+    <li><code>%USERPROFILE%\Documents\My Games</code> and <code>%USERPROFILE%\Saved Games</code></li>
+    <li><code>%LOCALAPPDATA%</code>, where many Unreal games use <code>&lt;Game&gt;\Saved\SaveGames</code></li>
+    <li><code>%USERPROFILE%\AppData\LocalLow</code>, where many Unity games save</li>
+    <li><code>%APPDATA%</code></li>
+    <li><code>userdata</code> in Steam's folder, for some games that use Steam Cloud</li>
+    <li>The game's own folder, for some older games</li>
+  </ul>
+
+  <h2>Backing up by hand</h2>
+  <ol>
+    <li>Close the game first, so no file is half written.</li>
+    <li>Copy the whole save folder, not one file from it.</li>
+    <li>Put the copy on another drive, and the date in its name.</li>
+    <li>To go back, keep a copy of the save you have now, then put the old folder in its place.</li>
+  </ol>
+  <p>It works. The hard part is remembering to do it.</p>
+
+  <h2>Backing up by itself</h2>
+  <p>KoZo is a game tracker for Windows that also looks after your saves. There is nothing to set up.</p>
+  <ul>
+    <li>It finds where each game in your library saves, and backs it up before and after you play.</li>
+    <li>It keeps everything for 7 days, then one a day up to 30 days, then one a week up to 90. A file that didn't change is stored once.</li>
+    <li>Before it puts an old save back, it shows what changes and keeps the one you have now, so you can undo it.</li>
+    <li>It can keep a second copy in Google Drive for Desktop, Dropbox, MEGA, iCloud, or on a USB stick.</li>
+  </ul>
+
+  <h2>Questions</h2>
+  <p><b>Are there limits?</b> Yes. A single file over 256 MB is skipped, and the backups stay under a size you choose. Logs, caches and videos are left out.</p>
+  <p><b>Can I move my saves to a new PC?</b> Yes. KoZo can put everything in one file: your library, hours and game saves. Open that file in KoZo on the new PC.</p>
+  <p><b>Is it a promise?</b> No backup is. Keep your own copy of a save you can't afford to lose.</p>
+
+  <p class="guide-get"><a class="btn-hex" href="https://github.com/MuhannadAl-Srahen/KoZo/releases/latest">Download KoZo for Windows</a></p>
+  <p class="doc-date">Windows 10 and 11. Open source, no account. The installer isn't code signed yet, so Windows may ask you to confirm it.</p>
+
+  <h2>More guides</h2>
+  <ul>
+    <li><a href="track-playtime-non-steam-games.html">How to track playtime on non-Steam games</a></li>
+    <li><a href="achievements-for-non-steam-games.html">Achievements for games with no launcher, like Goldberg</a></li>
+  </ul>
+  <p class="doc-links"><a href="index.html">What KoZo does</a><a href="https://github.com/MuhannadAl-Srahen/KoZo">GitHub</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></p>
+</main>
+</body>
+</html>

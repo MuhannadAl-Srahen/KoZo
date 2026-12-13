@@ -68,10 +68,11 @@ function bulkUpsertAchievements(gameId, achievements) {
     INSERT INTO achievements (game_id, steam_api_name, display_name, description, icon_url, icon_locked_url, global_unlock_percent, is_hidden)
     VALUES (@game_id, @steam_api_name, @display_name, @description, @icon_url, @icon_locked_url, @global_unlock_percent, @is_hidden)
     ON CONFLICT(game_id, steam_api_name) DO UPDATE SET
-      display_name = excluded.display_name,
-      description = excluded.description,
-      icon_url = excluded.icon_url,
-      icon_locked_url = excluded.icon_locked_url,
+      -- A list with only api names ("ACH01", no icon: Steam's full one didn't answer) never
+      -- replaces real names.
+      display_name = CASE WHEN excluded.icon_url IS NULL AND icon_url IS NOT NULL THEN display_name ELSE excluded.display_name END,
+      description = CASE WHEN excluded.icon_url IS NULL AND icon_url IS NOT NULL THEN description ELSE excluded.description END,
+      icon_locked_url = CASE WHEN excluded.icon_url IS NULL AND icon_url IS NOT NULL THEN icon_locked_url ELSE excluded.icon_locked_url END,
       -- COALESCE, not a bare assignment. getGlobalAchievementPercentages
       -- returns {} on ANY failure (a timeout, a 500, a rate-limit), so every
       -- row arrives with global_unlock_percent = null and one transient blip
@@ -80,7 +81,8 @@ function bulkUpsertAchievements(gameId, achievements) {
       -- badges and the XP rarity bonus. A null now means "not known this
       -- time", never "zero".
       global_unlock_percent = COALESCE(excluded.global_unlock_percent, global_unlock_percent),
-      is_hidden = excluded.is_hidden
+      is_hidden = CASE WHEN excluded.icon_url IS NULL AND icon_url IS NOT NULL THEN is_hidden ELSE excluded.is_hidden END,
+      icon_url = COALESCE(excluded.icon_url, icon_url)
   `)
   // Steam writes the same achievement's name in capitals in its Web API
   // ("BIOME_REACHED_LIGHTHOUSE") and in small letters on the profile page the keyless

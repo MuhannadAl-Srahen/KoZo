@@ -26,7 +26,7 @@ const COLORS = [
 ].filter(c => !process.env.SHOTS_COLORS || process.env.SHOTS_COLORS.split(',').includes(c[0]))
 let failedShots = []
 // Taken in Lime only: the site doesn't show these (12 colors of them only added weight).
-const LIME_ONLY = new Set(['activity', 'achievements', 'plan-board', 'gamelist', 'appearance'])
+const LIME_ONLY = new Set(['activity', 'achievements', 'plan-board', 'gamelist', 'appearance', 'game-achievements'])
 
 {
   const realTop = BrowserWindow.prototype.setAlwaysOnTop
@@ -118,7 +118,7 @@ async function seedLibrary(db) {
       try { const p = await steamApi.downloadBanner(g.appid, g.id); gamesQ.updateGame(g.id, { banner_local_path: p }) } catch (e) { console.log('no banner', g.name, e.message) }
       try { await steamApi.downloadHero(g.appid, g.id) } catch {}
       try { const art = await steamApi.getStoreArt(g.appid); if (art?.genres?.length) gamesQ.updateGame(g.id, { genres: JSON.stringify(art.genres) }) } catch {}
-      if (process.env.KOZO_STEAM_KEY) { try { await sync.ensureSchema(g.id, { force: true }) } catch (e) { console.log('no list', g.name, e.message) } }
+      try { await sync.ensureSchema(g.id, { force: true }) } catch (e) { console.log('no list', g.name, e.message) }   // works without a key too
     }
   }))
 
@@ -269,6 +269,9 @@ app.whenReady().then(async () => {
     await save('game-cinematic')
     await ev(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Store')?.click(); true`); await sleep(900)
 
+    await clickText('[role=tab]', '/^Achievements/'); await sleep(1500)
+    await save('game-achievements')
+
     await clickText('[role=tab]', '/Sessions/'); await sleep(900)
     // A session opened under its row, as in the app.
     await ev(`(() => { const rows = [...document.querySelectorAll('[data-session-row]')]; const best = rows.find(r => /\\d/.test(r.querySelector('[title*="achievements"]')?.innerText || '')) || rows[0]; best?.click(); return rows.length })()`)
@@ -283,10 +286,25 @@ app.whenReady().then(async () => {
     await go('#/activity?tab=achievements', 2200)
     await save('achievements')
 
-    await go('#/upcoming', 11000)
+    // A full week: the first Monday four weeks on, with 250 games (this week can be nearly empty).
+    await ev(`localStorage.setItem('kozo:calendar:count', '250'); true`)
+    await go('#/upcoming', 9000)
+    const monday = new Date(Date.now() + 28 * 86400000); while (monday.getDay() !== 1) monday.setDate(monday.getDate() + 1)
+    const week = monday.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })
+    const there = await ev(`(async () => {
+      for (let i = 0; i < 25; i++) {
+        const head = [...document.querySelectorAll('.app-main *')].find(x => !x.children.length && x.textContent.trim().toLowerCase() === ${JSON.stringify(week.toLowerCase())})
+        if (head) { head.scrollIntoView({ block: 'start' }); return true }
+        const panel = [...document.querySelectorAll('.app-main, .app-main *')].filter(x => x.scrollHeight > x.clientHeight + 200 && /auto|scroll/.test(getComputedStyle(x).overflowY)).sort((a, b) => b.clientHeight - a.clientHeight)[0]
+        panel?.scrollBy(0, 1200); await new Promise(r => setTimeout(r, 700))
+      }
+      return false
+    })()`)
+    if (!there) console.log(`Upcoming: ${week} not found`)
+    await sleep(2500)
     await save('upcoming')
 
-    await go('#/deals', 12000)
+    await go('#/deals?tab=deals', 12000)
     await save('discounts')
 
     await go(`#/like?app=${star.appid}`, 11000)

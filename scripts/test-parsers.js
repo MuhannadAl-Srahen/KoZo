@@ -241,6 +241,12 @@ console.log('\nbuildCandidates')
   const up = require(path.join(__dirname, '..', 'electron', 'services', 'appUpdater.js'))
   const MIN = 60 * 1000
   const now = 10_000_000
+  const wn = (o) => { const p = up.whatsNewPlan({ seen: '1.16.4', current: '1.17.0', packaged: true, state: 'idle', ...o }); return `${p.record ? 'record' : '-'},${p.show ? 'show' : '-'}` }
+  check("what's new: once after an update, never again for the same version", wn() === 'record,show' && wn({ seen: '1.17.0' }) === '-,-', wn())
+  check("what's new: a fresh install only writes its version", wn({ seen: null }) === 'record,-')
+  check("what's new: an older version never shows its notes as new", wn({ seen: '1.17.0', current: '1.16.4' }) === 'record,-')
+  check("what's new: a copy run from the source leaves it alone", wn({ packaged: false }) === '-,-')
+  check("what's new: not the old notes while a newer KoZo is coming", wn({ state: 'ready' }) === 'record,-' && wn({ state: 'downloading' }) === 'record,-')
   check('update: the first look always goes', up.shouldCheck({ now, lastAt: 0, state: 'idle', checking: false, gap: 20 * MIN }))
   check('update: opening the window looks again after 20 minutes, not sooner',
     up.shouldCheck({ now, lastAt: now - 21 * MIN, state: 'idle', checking: false, gap: 20 * MIN })
@@ -1135,6 +1141,23 @@ console.log('\nachIconUrl')
   check('no icon stays null', achIconUrl(null) === null && achIconUrl(undefined) === null)
 }
 
+console.log('\nachievement list without a key')
+{
+  const { schemaFromPublicList } = require(path.join(__dirname, '..', 'electron', 'services', 'steamApi.js'))
+  const { isNameless } = require(path.join(__dirname, '..', 'electron', 'services', 'achievementSync.js'))
+  const list = schemaFromPublicList(1245620, [
+    { internal_name: 'ACH03', localized_name: 'Margit', localized_desc: 'Defeated Margit', icon: 'a.jpg', icon_gray: 'b.jpg', hidden: false },
+    { internal_name: 'ACH01', localized_name: 'Elden Lord', localized_desc: 'A spoiler', icon: 'c.jpg', icon_gray: '', hidden: true },
+    { internal_name: '', localized_name: 'No key' }, { internal_name: 'ACH09', localized_name: '' },
+  ])
+  check('real names, descriptions and both icons', list[0].name === 'ACH03' && list[0].displayName === 'Margit' && list[0].description === 'Defeated Margit'
+    && list[0].icon === 'https://shared.fastly.steamstatic.com/community_assets/images/apps/1245620/a.jpg' && list[0].icongray.endsWith('/b.jpg'))
+  check('a hidden one is marked and never spoiled', list[1].hidden === 1 && list[1].description === null && list[1].icongray.endsWith('/c.jpg'))
+  check('no name yet: kept under its api name, so its unlock still counts', list.length === 3 && list[2].displayName === 'ACH09')
+  check('no list at all is an empty one', schemaFromPublicList(1, undefined).length === 0)
+  check('only api names = asked again', isNameless([{ icon_url: null }, { icon_url: null }]) && !isNameless([{ icon_url: null }, { icon_url: 'x' }]) && !isNameless([]))
+}
+
 // ── Switching away from a game ───────────────────────────────────────────────
 console.log('\nforegroundProbe')
 {
@@ -1950,7 +1973,16 @@ async function installCheckTests() {
   const root = path.join(require('os').tmpdir(), `kozo-install-test-${process.pid}`)
   const put = (rel) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x'); return f }
   const has = async (rel, more = {}) => ic.hasGameFile({ id: Math.random(), install_path: path.join(root, rel), ...more })
+  const acf = (flags) => ({ acf: { stateFlags: flags } }), none = { acf: null }
+  check('no folder: no manifest in any Steam library = gone', ic.pathlessVerdict([none, none]) === 'gone')
+  check('no folder: fully installed in one library', ic.pathlessVerdict([none, null, acf(4)]) === 'installed')
+  check('no folder: a library that can\'t be read, or a download, says nothing', ic.pathlessVerdict([none, null]) === null && ic.pathlessVerdict([none, acf(1026)]) === null && ic.pathlessVerdict([]) === null)
   try {
+    fs.mkdirSync(path.join(root, 'lib1', 'steamapps'), { recursive: true }); fs.mkdirSync(path.join(root, 'lib2', 'steamapps'), { recursive: true })
+    const libs = ['lib1', 'lib2'].map(l => path.join(root, l)), ask = (more = []) => ic.pathlessState({ steam_app_id: 77 }, [...libs, ...more])
+    const before = await ask(), unplugged = await ask([path.join(root, 'lib3')])
+    fs.writeFileSync(path.join(libs[1], 'steamapps', 'appmanifest_77.acf'), '"AppState"\n{\n\t"appid"\t\t"77"\n\t"StateFlags"\t\t"4"\n\t"installdir"\t\t"Seven"\n}\n')
+    check('no folder: read from real manifest files', before === 'gone' && unplugged === null && await ask() === 'installed')
     put('kept/Kept.exe')
     put('uninstalled/saves/slot1.sav')
     put('uninstalled/unins000.exe')

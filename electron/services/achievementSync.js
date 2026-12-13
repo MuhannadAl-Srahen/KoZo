@@ -308,13 +308,17 @@ function clearEmptySchema(appid) {
 
 // `refresh`: fetch even when a list is stored, and add what's new (a game
 // update that adds achievements; the stored list never grew before).
+// Only api names and no icons ("ACH01"): Steam's full list didn't answer when it was saved.
+const isNameless = (list) => list.length > 0 && list.every(a => !a.icon_url)
+
 async function ensureSchema(gameId, { force = false, refresh = false } = {}) {
   const { getDb }     = require('../db/database')
   const settingsQ     = require('../db/queries/settings')
   const achievementsQ = require('../db/queries/achievements')
 
   let local = achievementsQ.listAchievementsForGame(gameId)
-  if (local.length > 0 && !refresh) return local
+  const nameless = isNameless(local) && !process.env.KOZO_SMOKE   // the smoke test's lists have no icons on purpose
+  if (local.length > 0 && !refresh && !nameless) return local
 
   const game = getDb().prepare('SELECT * FROM games WHERE id = ?').get(gameId)
   // Cracked/unzipped games often carry only a name-matched manual_appid — use it
@@ -323,7 +327,7 @@ async function ensureSchema(gameId, { force = false, refresh = false } = {}) {
   if (!appid || isForeignLauncher(game)) return local
 
   const bk = `${gameId}:${appid}`
-  if (!force && Date.now() - (schemaFailAt.get(bk) || 0) < SCHEMA_RETRY_MS) return local
+  if ((!force || nameless) && Date.now() - (schemaFailAt.get(bk) || 0) < SCHEMA_RETRY_MS) return local
   // Persisted across restarts — this appid has no schema to fetch.
   if (!force && isKnownEmptySchema(appid)) return local
 
@@ -360,7 +364,8 @@ async function ensureSchema(gameId, { force = false, refresh = false } = {}) {
       achievementsQ.bulkUpsertAchievements(gameId, achievements)
       logger.info(`ensureSchema: fetched ${achievements.length} achievements for "${game.name}"`)
       local = achievementsQ.listAchievementsForGame(gameId)
-      schemaFailAt.delete(bk)
+      if (isNameless(local)) schemaFailAt.set(bk, Date.now())
+      else schemaFailAt.delete(bk)
       clearEmptySchema(appid)
     } else {
       // Steam has nothing for this appid — remember it so we don't ask again on
@@ -668,9 +673,34 @@ async function syncPlayerUnlocks(gameId) {
 // another PC or a Steam Deck. The local stats-file scan only sees this PC.
 const SWEEP_MS = 12 * 3600_000
 const SCHEMA_REFRESH_MS = 7 * 24 * 3600_000
+// Lists saved with only api names get their real names and icons, connected to Steam or not.
+async function repairNamelessLists() {
+  if (process.env.KOZO_SMOKE) return 0
+  const games = require('../db/database').getDb().prepare(`
+    SELECT g.* FROM games g JOIN achievements a ON a.game_id = g.id
+    WHERE g.steam_app_id IS NOT NULL OR g.manual_appid IS NOT NULL
+    GROUP BY g.id HAVING COUNT(a.icon_url) = 0`).all()
+  let repaired = 0
+  for (const g of games) {
+    try { if (require('./processWatcher').isSessionActive()) break } catch {}
+    try {
+      if (isForeignLauncher(g)) await importSchemaFromAppId(g.id, g.manual_appid || g.steam_app_id)
+      else await ensureSchema(g.id, { refresh: true })
+      if (!isNameless(require('../db/queries/achievements').listAchievementsForGame(g.id))) repaired++
+    } catch (e) { logger.debug(`achievementSync: names not repaired for "${g.name}"`, { message: e.message }) }
+    await new Promise(r => setTimeout(r, 1200))   // gentle on Steam
+  }
+  if (repaired) {
+    logger.info(`achievementSync: ${repaired} game(s) got their achievement names and icons back`)
+    broadcastToRenderers('game:updated', null)
+  }
+  return repaired
+}
+
 async function sweepSteamGames() {
   const { getDb } = require('../db/database')
   const settingsQ = require('../db/queries/settings')
+  await repairNamelessLists()
   if (!settingsQ.getSetting('steam_user_id')) return { games: 0 }
   let marks = {}
   try { marks = JSON.parse(settingsQ.getSetting('ach_sweep_at') || '{}') } catch {}
@@ -706,4 +736,4 @@ async function sweepSteamGames() {
   return { games: games.length, added, refreshed }
 }
 
-module.exports = { sweepSteamGames, fetchAndStoreAchievements, syncAfterSession, syncPlayerUnlocks, ensureSchema, importSchemaFromAppId, autoImportSchemaByName, emitNewUnlocks, isForeignLauncher, getLastSyncError, revalidateProfilePrivacy, resetAccountState, accountState, silenceGame, unsilenceGame }
+module.exports = { sweepSteamGames, repairNamelessLists, isNameless, fetchAndStoreAchievements, syncAfterSession, syncPlayerUnlocks, ensureSchema, importSchemaFromAppId, autoImportSchemaByName, emitNewUnlocks, isForeignLauncher, getLastSyncError, revalidateProfilePrivacy, resetAccountState, accountState, silenceGame, unsilenceGame }

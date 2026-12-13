@@ -32,6 +32,7 @@ export const DEFAULT_BIG_PICTURE = {
   blur: 0,             // extra blur on the art, 0 to 40 (px)
   buttons: 'xbox',     // xbox | playstation: how controller buttons are drawn
   hints: true,         // the controller hint bar
+  bar: 'shaded',       // shaded | clear: the dark behind the top bar
 }
 
 export const DEFAULT_APPEARANCE = {

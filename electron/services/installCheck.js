@@ -16,8 +16,8 @@
 //   • a game on a disconnected drive flips to not-installed and flips straight
 //     back when the drive returns, which is exactly what "not available right
 //     now" should look like;
-//   • games with no install_path at all are left alone (nothing to check —
-//     Steam-only entries are legitimately launchable via steam://).
+//   • a Steam game with no install_path is asked of Steam's own files
+//     (pathlessVerdict); any other game with no folder is left alone.
 //
 // PERF: async fs.access, one per game, and gated on no session running (see
 // main.js) — it must never walk the disk while a game is playing. It runs at start, when the
@@ -295,6 +295,20 @@ async function reconcile({ quick = false } = {}) {
     try { setFlag.run(want, g.id); changed.push({ id: g.id, name: g.name, want }) } catch {}
   }
 
+  // Steam games with no folder stored: nothing checked them, so one uninstalled long ago stayed
+  // "installed" with a Play button (the maker's PRAGMATA).
+  for (const g of steamPathless(db)) {
+    let v = null
+    try { v = await pathlessState(g) } catch {}
+    if (v === 'installed' && g.is_installed !== 1) {
+      const dest = await steamDest(g).catch(() => null)
+      if (!dest) continue
+      try { setPath.run(dest, g.id); changed.push({ id: g.id, name: g.name, want: 1 }) } catch {}
+    } else if (v === 'gone' && g.is_installed === 1) {
+      try { setFlag.run(0, g.id); changed.push({ id: g.id, name: g.name, want: 0 }) } catch {}
+    }
+  }
+
   const nowMissing = changed.filter(c => c.want === 0).length
   const nowFound   = changed.filter(c => c.want === 1).length
 
@@ -395,6 +409,33 @@ async function steamDest(g, libs = steamLibraries()) {
     }
   }
   return null
+}
+
+// A Steam game KoZo keeps no folder for. Pure: `apps` is one entry per Steam library, null when
+// that library can't be read (an unplugged drive), else { acf } with the game's manifest or null.
+// Steam writes a manifest for every game it has, so none in any readable library means it's gone;
+// with a library missing nobody can say, so nothing changes.
+function pathlessVerdict(apps) {
+  const list = apps || []
+  if (list.some(a => a?.acf && isFullyInstalled(a.acf.stateFlags))) return 'installed'
+  if (!list.length || list.some(a => !a || a.acf)) return null   // unreadable, or still downloading
+  return 'gone'
+}
+async function pathlessState(g, libs = steamLibraries()) {
+  return pathlessVerdict(await Promise.all(libs.map(async (lib) => {
+    const apps = path.join(lib, 'steamapps')
+    if (!(await exists(apps))) return null
+    if (!(await exists(path.join(apps, `appmanifest_${g.steam_app_id}.acf`)))) return { acf: null }
+    const acf = await readAcf(apps, g.steam_app_id)
+    return acf ? { acf } : null
+  })))
+}
+function steamPathless(db) {
+  try {
+    return db.prepare(`SELECT id, name, install_path, exe_name, is_installed, steam_app_id, is_cracked, source FROM games
+      WHERE IFNULL(install_path, '') = '' AND steam_app_id IS NOT NULL AND source = 'steam' AND IFNULL(is_cracked, 0) = 0
+        AND IFNULL(launch_file, '') = '' AND IFNULL(launch_uri, '') = ''`).all()
+  } catch { return [] }
 }
 
 // ── The fast recheck ─────────────────────────────────────────────────────────
@@ -526,5 +567,5 @@ module.exports = {
   steamNamesFromManifests,
   reconcile, findNewLocation, hasGameFile, fromSteamManifest, steamLibraries,
   recheckMissing, announce, steamState, steamDest, isSteamManaged,
-  pickRecheck, fastDelay, throttleDelay, steamFolderOf, parseAcf, isFullyInstalled, splitGameFolder,
+  pathlessVerdict, pathlessState, pickRecheck, fastDelay, throttleDelay, steamFolderOf, parseAcf, isFullyInstalled, splitGameFolder,
 }

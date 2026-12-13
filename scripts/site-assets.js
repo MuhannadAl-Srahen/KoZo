@@ -52,6 +52,8 @@ function buildFavicon() {
   }).join(' ')
   const polys = centers.map(([x, y]) => `<polygon points="${hex(x, y)}" fill="#9FFF02"/>`).join('')
   fs.writeFileSync(path.join(OUT, 'favicon.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-26 -23 52 46">${polys}</svg>\n`)
+  // Search results and phones want a square picture, 48 px or a multiple of it.
+  fs.writeFileSync(path.join(OUT, 'icon-192.png'), require('./gen-icon').makeHoneycombPng(192, { background: [8, 9, 10], fill: 0.8, color: [159, 255, 2] }))
   console.log('favicon written')
 }
 

@@ -40,6 +40,9 @@ Only Muhannad can do these:
      public repository, with the installer published to GitHub releases.
    - Maintainer, reviewer and approver: Muhannad Al-Sraheen
    - Reputation: give the real numbers on that day (stars, downloads). Don't round them up.
+   - The form's Download URL is optional and wants a page that already says the project uses
+     SignPath: leave it empty until they accept.
+   - Category, name, email, how you found them, the agreement and the robot check are his to fill.
 3. Wait for their answer. They may say no, and KoZo can ask again when more people use it.
 
 ## If they accept
