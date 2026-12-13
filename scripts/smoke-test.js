@@ -2244,6 +2244,12 @@ app.whenReady().then(async () => {
     // One game with wide art, for the banner behind the posters.
     const bpDb = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
     const bpGame = bpDb.prepare('SELECT id FROM games WHERE is_archived = 0 AND is_hidden = 0 ORDER BY id LIMIT 1').get().id
+    // The test games' folders are made up, so KoZo calls them uninstalled, and Big Picture's Home
+    // shows only installed ones: installed for this part, with the check that would undo it held.
+    const bpCheck = require(path.join(root, 'electron', 'services', 'installCheck.js')), bpReal = { reconcile: bpCheck.reconcile, recheckMissing: bpCheck.recheckMissing }
+    bpCheck.reconcile = async () => ({ checked: 0 }); bpCheck.recheckMissing = async () => ({ found: 0, moved: 0 })
+    const bpWas = bpDb.prepare('SELECT id, is_installed FROM games').all()
+    bpDb.prepare('UPDATE games SET is_installed = 1').run()
     const bpArt = path.join(app.getPath('userData'), 'banners', 'smoke-wide.png')
     fs.mkdirSync(path.dirname(bpArt), { recursive: true })
     fs.writeFileSync(bpArt, require('electron').nativeImage.createFromBitmap(Buffer.alloc(320 * 100 * 4, 180), { width: 320, height: 100 }).toPNG())
@@ -2256,13 +2262,19 @@ app.whenReady().then(async () => {
       const wait = (ms) => new Promise(r => setTimeout(r, ms))
       const root = document.querySelector('[data-bigpicture-root]'), main = root.querySelector('main')
       const play = !!root.querySelector('[data-bp-play]'), wide = main.scrollWidth > main.clientWidth + 1
-      root.style.height = '420px'; await wait(100); main.scrollTo(0, 400); await wait(500)
-      const down = { at: main.scrollTop, moved: root.hasAttribute('data-bp-moved'), scrolled: root.hasAttribute('data-bp-scrolled') }
-      main.scrollTo(0, 0); await wait(400); root.style.height = ''
-      return { play, wide, down, up: !root.hasAttribute('data-bp-moved') && !root.hasAttribute('data-bp-scrolled') }
+      // Home: the rows move under the banner, which stays (a player's ask).
+      const area = root.querySelector('[data-gparea]'), name = () => Math.round(root.querySelector('h1').getBoundingClientRect().top)
+      // The test library's few games share one line, so there is nothing to scroll: give each row its own.
+      const rows = [...area.querySelectorAll('[data-gprow]')], lines = new Set(rows.map(r => r.offsetTop)).size
+      rows.forEach(r => { r.style.flexBasis = '100%' }); await wait(100)
+      const before = name(); area.scrollTo(0, 400); await wait(600)
+      const last = [...area.querySelectorAll('[data-gprow]')].at(-1)
+      const down = { at: area.scrollTop, main: main.scrollTop, stays: name() === before, bar: root.hasAttribute('data-bp-moved'), moved: root.hasAttribute('data-bp-rows-moved'), fits: last.getBoundingClientRect().height >= last.querySelector('[data-gpnav]').offsetHeight }
+      area.scrollTo(0, 0); await wait(600); rows.forEach(r => { r.style.flexBasis = '' })
+      return { rows: rows.length, lines, play, wide, down, up: !root.hasAttribute('data-bp-rows-moved') }
     })()`)
     check('Big Picture: Play beside the name, nothing sideways', bpLook.play && !bpLook.wide, JSON.stringify(bpLook))
-    check('Big Picture: the art steps back when you scroll into the rows', bpLook.down.moved && bpLook.down.scrolled && bpLook.up, JSON.stringify(bpLook))
+    check('Big Picture: the banner stays while the rows move under it', bpLook.down.at > 50 && bpLook.down.main === 0 && bpLook.down.stays && bpLook.down.moved && !bpLook.down.bar && bpLook.up, JSON.stringify(bpLook))
     // Pointing at a game in the Library tab: its banner comes up and stays. It faded in to full and
     // then vanished, leaving the blurred copy (the maker: "after a moment turn into a blur").
     const bpBanner = await ev(`(async () => {
@@ -2282,6 +2294,33 @@ app.whenReady().then(async () => {
     check('Big Picture: the banner of the game you point at stays', bpBanner.end > 0.2 && bpBanner.peak <= bpBanner.end + 0.02, JSON.stringify(bpBanner))
     check('Big Picture: covers are decoded with the page, never later', bpBanner.covers)
     bpDb.prepare('UPDATE games SET hero_local_path = NULL WHERE id = ?').run(bpGame)
+    // An uninstalled game is never on Home or Up next and has no Play anywhere; the Library opens on
+    // Installed and shows it under All, marked.
+    bpDb.prepare('UPDATE games SET is_installed = 0 WHERE id = ?').run(bpGame)
+    win.webContents.send('game:updated', bpGame); await sleep(900)
+    const bpAway = await ev(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms))
+      const root = () => document.querySelector('[data-bigpicture-root]'), card = () => root().querySelector('[data-game-id="${bpGame}"]')
+      const press = (t, sel = 'nav button') => [...root().querySelectorAll(sel)].find(b => b.textContent.trim() === t)?.click()
+      const home = !!card()
+      press('Up next'); await wait(500); const next = !!card()
+      press('Library'); await wait(500); const installed = { there: !!card(), others: root().querySelectorAll('[data-game-id]').length }
+      press('All', 'main button'); await wait(400); const all = card()?.innerText || ''
+      card()?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); await wait(100)
+      card()?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 })); await wait(300)
+      const menu = document.querySelector('[role=menu]')?.innerText || ''
+      document.querySelector('[role=menu]')?.parentElement?.click(); await wait(300)
+      press('Home'); await wait(500)
+      const hero = root().querySelector('h1')?.textContent
+      location.hash = '#/big?game=${bpGame}'; await wait(900)
+      const screen = { play: !!root().querySelector('[data-bp-play]'), note: !!root().querySelector('[data-bp-away]'), name: root().querySelector('h1')?.textContent }
+      history.back(); await wait(700); press('Library'); await wait(300); press('Installed', 'main button'); await wait(200); press('Home'); await wait(400)
+      return { home, next, installed, all, menu, hero, screen }
+    })()`)
+    check('Big Picture: an uninstalled game is not on Home, Up next or Installed', !bpAway.home && !bpAway.next && !bpAway.installed.there && bpAway.installed.others > 0 && bpAway.hero !== bpAway.screen.name, JSON.stringify(bpAway))
+    check('Big Picture: under All it says Not installed and has no Play', /Not installed/.test(bpAway.all) && /Open/.test(bpAway.menu) && !/(^|\n)Play(\n|$)/.test(bpAway.menu) && !bpAway.screen.play && bpAway.screen.note, JSON.stringify(bpAway))
+    bpDb.prepare('UPDATE games SET is_installed = 1 WHERE id = ?').run(bpGame)
+    win.webContents.send('game:updated', bpGame); await sleep(700)
     // Customize: the drawer changes the look at once, Escape closes only the drawer,
     // and "Back to the usual look" restores it.
     const custom = await ev(`(async () => {
@@ -2290,22 +2329,24 @@ app.whenReady().then(async () => {
       const pick = (t) => [...document.querySelectorAll('[data-bp-customize] button')].find(b => b.textContent.trim() === t)?.click()
       document.querySelector('[data-bp-customize-btn]')?.click(); await wait(500)
       const opened = !!document.querySelector('[data-bp-customize]')
-      pick('Grid'); pick('Wide'); pick('PlayStation'); await wait(400)
-      const changed = { layout: root()?.dataset.bpLayout, shape: root()?.dataset.bpShape, glyphs: document.documentElement.dataset.padGlyphs, grid: !!root()?.querySelector('[class*=grid_] [data-game-id]') }
+      pick('Grid'); pick('Wide'); pick('PlayStation'); pick('Clear'); await wait(400)
+      const changed = { bar: root()?.dataset.bpBar, layout: root()?.dataset.bpLayout, shape: root()?.dataset.bpShape, glyphs: document.documentElement.dataset.padGlyphs, grid: !!root()?.querySelector('[class*=grid_] [data-game-id]') }
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(500)
       const closedOnly = !document.querySelector('[data-bp-customize]') && !!root()
       document.querySelector('[data-bp-customize-btn]')?.click(); await wait(400)
       ;[...document.querySelectorAll('[data-bp-customize] button')].find(b => /usual look/.test(b.textContent))?.click(); await wait(400)
-      const reset = { layout: root()?.dataset.bpLayout, shape: root()?.dataset.bpShape, glyphs: document.documentElement.dataset.padGlyphs || null }
+      const reset = { bar: root()?.dataset.bpBar, layout: root()?.dataset.bpLayout, shape: root()?.dataset.bpShape, glyphs: document.documentElement.dataset.padGlyphs || null }
       document.querySelector('[data-bp-customize] button[aria-label="Close"]')?.click(); await wait(300)
       return { opened, changed, closedOnly, reset }
     })()`)
-    check('Big Picture: Customize changes the look at once', custom.opened && custom.changed.layout === 'grid' && custom.changed.shape === 'wide' && custom.changed.glyphs === 'playstation' && custom.changed.grid, JSON.stringify(custom))
+    check('Big Picture: Customize changes the look at once', custom.opened && custom.changed.layout === 'grid' && custom.changed.bar === 'clear' && custom.changed.shape === 'wide' && custom.changed.glyphs === 'playstation' && custom.changed.grid, JSON.stringify(custom))
     check('Big Picture: Escape closes only the Customize panel', custom.closedOnly, JSON.stringify(custom))
-    check('Big Picture: back to the usual look', custom.reset.layout === 'shelves' && custom.reset.shape === 'tall' && custom.reset.glyphs === null, JSON.stringify(custom))
+    check('Big Picture: back to the usual look', custom.reset.layout === 'shelves' && custom.reset.bar === 'shaded' && custom.reset.shape === 'tall' && custom.reset.glyphs === null, JSON.stringify(custom))
     await escape(); await sleep(1200)
     check('Big Picture: Escape leaves', await ev(`!document.querySelector('[data-bigpicture-root]')`))
     check('Big Picture: back to a window', !win.isFullScreen())
+    for (const g of bpWas) bpDb.prepare('UPDATE games SET is_installed = ? WHERE id = ?').run(g.is_installed, g.id)
+    Object.assign(bpCheck, bpReal)
     check('Big Picture: no errors', errorsSince(before).length === 0, errorsSince(before).join(' | '))
 
     // ── Overlay: its own small page, up before the toast, and toasts still show ──

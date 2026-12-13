@@ -88,11 +88,29 @@ function clearFocus() {
   }
 }
 
+// Rows under something that stays (Big Picture's banner): the ring's row goes to the top of the
+// area, whole, and the strip moves sideways only as far as it must. "nearest" moved the page a few
+// pixels on the first row, so the next row's title showed up cut (a player's report).
+function showInArea(el) {
+  const area = el.closest('[data-gparea]')
+  const row = area && el.closest('[data-gprow]')
+  if (!row) return false
+  const behavior = document.documentElement.dataset.motion === 'off' ? 'auto' : 'smooth'
+  area.scrollTo({ top: row.offsetTop, behavior })
+  const strip = el.parentElement
+  const pad = parseFloat(getComputedStyle(strip).paddingLeft) || 0
+  const r = el.getBoundingClientRect(), box = strip.getBoundingClientRect()
+  const past = r.left < box.left + pad ? r.left - box.left - pad : r.right > box.right - pad ? r.right - box.right + pad : 0
+  if (past) strip.scrollTo({ left: strip.scrollLeft + past, behavior })
+  return true
+}
+
 function setFocus(el) {
   clearFocus()
   if (!el) return
   _focused = el
   el.setAttribute('data-gpfocus', '')
+  if (showInArea(el)) return
   try { el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }) } catch {}
 }
 
@@ -165,7 +183,13 @@ function firstTarget(targets) {
 
 // Geometric nearest neighbour in `dir` from the current focus rect.
 function moveFocus(dir) {
-  const targets = visibleTargets()
+  // From outside a scrolling area, only what shows in it: rows scrolled away sit behind the banner.
+  const targets = visibleTargets().filter(el => {
+    const area = el.closest('[data-gparea]')
+    if (!area || area.contains(_focused)) return true
+    const a = area.getBoundingClientRect(), r = el.getBoundingClientRect()
+    return r.bottom > a.top + 4 && r.top < a.bottom - 4
+  })
   if (!targets.length) return
   if (!_focused || !document.contains(_focused) || !targets.includes(_focused)) {
     setFocus(firstTarget(targets))
@@ -238,6 +262,14 @@ function moveFocus(dir) {
     // Inside a vertical menu (Settings sections), stay in it until its end.
     const group = vertical && _focused.closest('nav, [role="tablist"][aria-orientation="vertical"]')
     if (group && cands.some(x => group.contains(x.el))) cands = cands.filter(x => group.contains(x.el))
+    // Inside a scrolling area, up / down stay in it while it has more rows that way, whatever is
+    // drawn over the ones scrolled out of sight.
+    const area = vertical && _focused.closest('[data-gparea]')
+    if (area && cands.some(x => area.contains(x.el))) {
+      const inside = cands.filter(x => area.contains(x.el))
+      const nearest = Math.min(...inside.map(x => x.gap))
+      return inside.filter(x => x.gap <= nearest + 24).sort((a, b) => a.off - b.off || a.gap - b.gap)[0].el
+    }
     if (!vertical) {
       const line = cands.filter(x => x.off <= 4).sort((a, b) => a.gap - b.gap)
       return line[0]?.el || null
@@ -251,7 +283,11 @@ function moveFocus(dir) {
     }
     return null
   }
-  const best = pickAligned() || pick(true) || pick(false)
+  let best = pickAligned()
+  // The end of a row in a scrolling area is its end: the nearest thing past it was a game in the
+  // row above, so Right on the last one jumped there.
+  if (!best && (dir === 'left' || dir === 'right') && _focused.closest('[data-gparea]')) return
+  best = best || pick(true) || pick(false)
   if (best) { setFocus(best); return }
   // Left from a flyout with nothing further left: back to its parent menu.
   if (dir === 'left' && document.querySelectorAll('[role="menu"]').length > 1) pressEscape()

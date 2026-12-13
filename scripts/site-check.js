@@ -74,7 +74,7 @@ function check(where, name, ok, extra = '') {
 // What's checked once: the words on the site and the links between its files.
 function checkFiles() {
   const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')
-  const pages = ['index.html', 'privacy.html', 'terms.html']
+  const pages = fs.readdirSync(ROOT).filter(f => f.endsWith('.html'))
   const texts = [...pages, 'robots.txt', 'sitemap.xml', 'js/game.js', 'js/sections.js', 'js/smooth.js', 'assets/covers.js']
   for (const f of texts) {
     const t = read(f)
@@ -108,6 +108,18 @@ function checkFiles() {
   check('search', 'one h1, and it says game tracker', h1s.length === 1 && /game tracker/i.test(h1s[0][1]), h1s.length)
   let ld = null
   try { ld = JSON.parse((home.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) || [])[1]) } catch {}
+  const site = [...home.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => { try { return JSON.parse(m[1]) } catch { return null } })
+  check('search', "the site's own name is KoZo, not its address", site.every(Boolean) && site.some(x => x['@type'] === 'WebSite' && x.name === 'KoZo'))
+  // The guides: one subject each, found from the home page, each with its own title and address.
+  const seenTitles = new Set()
+  for (const f of pages) {
+    const t = read(f), ti = (t.match(/<title>([^<]*)/) || [])[1] || '', de = (t.match(/<meta name="description" content="([^"]*)"/) || [])[1] || ''
+    check('search', `${f} has its own title and description, and they fit`, ti.length > 5 && ti.length <= 65 && !seenTitles.has(ti) && de.length > 20 && de.length <= 170, `${ti.length} ${de.length}`)
+    seenTitles.add(ti)
+    check('search', `${f} names its own address, and the home page links it`, t.includes(`<link rel="canonical" href="https://kozoapp.cloud/${f === 'index.html' ? '' : f}">`) && (f === 'index.html' || home.includes(`href="${f}"`)))
+  }
+  const keys = fs.readdirSync(ROOT).filter(f => /^[0-9a-f]{32}\.txt$/.test(f))
+  check('search', 'one IndexNow key file, holding its own name', keys.length === 1 && read(keys[0]) === keys[0].slice(0, 32), keys.join(' '))
   check('search', 'the structured data reads, and names the app and its kind', !!ld && ld.name === 'KoZo' && /game tracker/i.test(ld.description || ''))
   const robots = fs.existsSync(path.join(ROOT, 'robots.txt')) ? read('robots.txt') : ''
   check('search', 'robots.txt lets search engines in and names the sitemap', /Allow: \//.test(robots) && /Sitemap: https:\/\/kozoapp\.cloud\/sitemap\.xml/.test(robots))
@@ -434,7 +446,7 @@ async function runSize([name, width, height, touch], port) {
   await scrollTo(1e7, 300)
   await shot('foot')
 
-  for (const page of ['privacy.html', 'terms.html']) {
+  for (const page of fs.readdirSync(ROOT).filter(f => f.endsWith('.html') && f !== 'index.html')) {
     await win.loadURL(`http://127.0.0.1:${port}/${page}`)
     await sleep(250)
     const sideways = await ev('document.documentElement.scrollWidth')

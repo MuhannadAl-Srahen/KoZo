@@ -1747,16 +1747,17 @@ handle('app:getVersion', () => require('electron').app.getVersion())
 handle('app:checkForUpdates', () => require('./services/appUpdater').checkForUpdates())
 handle('app:updateState', () => require('./services/appUpdater').getState())
 handle('app:installUpdate', () => require('./services/appUpdater').installUpdate())
-// "What's new" — shown once after the installed version changes. A fresh
-// install just records its version (nothing to compare against).
+// "What's new", shown once after an update. When, and why not: appUpdater.whatsNewPlan.
 handle('app:whatsNew', async () => {
   const settingsQ = require('./db/queries/settings')
+  const up = require('./services/appUpdater')
   const current = require('../package.json').version
-  const seen = settingsQ.getSetting('last_seen_version')
-  if (seen === current) return null
-  settingsQ.setSetting('last_seen_version', current)
-  if (!seen) return null
-  return require('./services/appUpdater').notesFor(current)
+  const plan = up.whatsNewPlan({
+    seen: settingsQ.getSetting('last_seen_version'), current,
+    packaged: require('electron').app.isPackaged, state: up.getState().state,
+  })
+  if (plan.record) settingsQ.setSetting('last_seen_version', current)
+  return plan.show ? up.notesFor(current) : null
 })
 // Settings > About > Report a problem: the text and the link, private details taken out. Sends nothing.
 handle('app:report', (opts) => require('./services/problemReport').report(opts || {}))

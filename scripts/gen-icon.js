@@ -34,8 +34,8 @@ function pngChunk(type, data) {
 
 // `background` [r, g, b] fills the square (the phone's home-screen icons, which must not be
 // see-through), and `fill` is how much of it the honeycomb takes (a phone crops the edges).
-function makeHoneycombPng(size, { background = null, fill = 0.92 } = {}) {
-  const [r, g, b] = [167, 139, 250]   // #a78bfa
+function makeHoneycombPng(size, { background = null, fill = 0.92, color = [167, 139, 250] } = {}) {
+  const [r, g, b] = color   // #a78bfa unless asked
   const pixels = Buffer.alloc(size * size * 4, 0)
   if (background) for (let i = 0; i < size * size; i++) pixels.set([...background, 255], i * 4)
 

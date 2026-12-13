@@ -7,6 +7,7 @@
 <meta name="description" content="KoZo is a game tracker for Windows. It records playtime, sessions and achievements for every PC game, from Steam, Epic and GOG to games with no launcher. Open source.">
 <meta name="theme-color" content="#08090a">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="KoZo">
 <meta property="og:title" content="KoZo, the game tracker for Windows: you play, it keeps score">
 <meta property="og:description" content="A game tracker for Windows: playtime, sessions and achievements for every game on your PC, by itself. Open source, no account.">
 <meta property="og:url" content="https://kozoapp.cloud/">
@@ -16,6 +17,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://kozoapp.cloud/">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
 <link rel="preload" href="assets/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
 <script>
   // The visitor's color and motion setting, before anything paints. Motion is this page's own
@@ -34,7 +37,10 @@
   })()
 </script>
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "KoZo", "alternateName": "KoZo Game Tracker", "url": "https://kozoapp.cloud/", "image": "https://kozoapp.cloud/assets/og.jpg", "screenshot": "https://kozoapp.cloud/assets/shots/library.webp", "operatingSystem": "Windows 10, Windows 11", "applicationCategory": "GameApplication", "applicationSubCategory": "Game tracker", "description": "A game tracker for Windows that records playtime, sessions and achievements for every PC game, from Steam, Epic and GOG to games with no launcher, with save backups and a companion phone app.", "featureList": ["Automatic playtime and session tracking", "Achievements from Steam and from emulators like Goldberg and CODEX", "Achievement toasts over your game", "Game List and monthly Play Plan", "Game save backups", "Steam discounts and price alerts", "Upcoming releases", "Big Picture mode for controllers", "Companion phone app"], "downloadUrl": "https://github.com/MuhannadAl-Srahen/KoZo/releases/latest", "license": "https://opensource.org/licenses/MIT", "sameAs": ["https://github.com/MuhannadAl-Srahen/KoZo"]}
+{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "KoZo", "alternateName": "KoZo Game Tracker", "url": "https://kozoapp.cloud/", "sameAs": "https://github.com/MuhannadAl-Srahen/KoZo", "image": "https://kozoapp.cloud/assets/og.jpg", "screenshot": "https://kozoapp.cloud/assets/shots/library.webp", "operatingSystem": "Windows 10, Windows 11", "applicationCategory": "GameApplication", "applicationSubCategory": "Game tracker", "description": "A game tracker for Windows that records playtime, sessions and achievements for every PC game, from Steam, Epic and GOG to games with no launcher, with save backups and a companion phone app.", "featureList": ["Automatic playtime and session tracking", "Achievements from Steam and from emulators like Goldberg and CODEX", "Achievement toasts over your game", "Game List and monthly Play Plan", "Game save backups", "Steam discounts and price alerts", "Upcoming releases", "Big Picture mode for controllers", "Companion phone app"], "downloadUrl": "https://github.com/MuhannadAl-Srahen/KoZo/releases/latest", "license": "https://opensource.org/licenses/MIT", "sameAs": ["https://github.com/MuhannadAl-Srahen/KoZo"]}
+</script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "WebSite", "name": "KoZo", "alternateName": ["KoZo Game Tracker", "kozoapp.cloud"], "url": "https://kozoapp.cloud/"}
 </script>
 <link rel="stylesheet" href="css/site.css">
 </head>
@@ -152,7 +158,7 @@
         <div class="dive-open hexclip" id="dive-open">
           <figure class="beat" data-beat="0">
             <div class="win"><div class="win-bar"><svg class="win-logo" viewBox="-26 -23 52 46" aria-hidden="true"></svg><span>KoZo</span><i></i><i></i><i></i></div>
-              <img src="assets/shots/library.webp" srcset="assets/shots/sm/library.webp 1200w, assets/shots/library.webp 2000w" sizes="(max-width: 880px) calc(100vw - 32px), 72vw" width="1440" height="900" alt="KoZo's Library: game covers with playtime and achievements" decoding="async"></div>
+              <img src="assets/shots/library.webp" srcset="assets/shots/sm/library.webp 1200w, assets/shots/library.webp 2000w" sizes="(max-width: 880px) calc(100vw - 32px), 72vw" width="1440" height="900" alt="KoZo game tracker: the Library, game covers with playtime and achievements" decoding="async"></div>
             <figcaption>
               <p class="beat-tag">Library</p>
               <h3>Every game in one place.</h3>
@@ -161,7 +167,7 @@
           </figure>
           <figure class="beat hexclip" data-beat="1">
             <div class="win"><div class="win-bar"><svg class="win-logo" viewBox="-26 -23 52 46" aria-hidden="true"></svg><span>KoZo</span><i></i><i></i><i></i></div>
-              <img src="assets/shots/game.webp" srcset="assets/shots/sm/game.webp 1200w, assets/shots/game.webp 2000w" sizes="(max-width: 880px) calc(100vw - 32px), 72vw" width="1440" height="900" alt="A game's page in KoZo with its hours, unlocks and next achievements" decoding="async" loading="lazy"></div>
+              <img src="assets/shots/game.webp" srcset="assets/shots/sm/game.webp 1200w, assets/shots/game.webp 2000w" sizes="(max-width: 880px) calc(100vw - 32px), 72vw" width="1440" height="900" alt="KoZo game tracker: a game's page with its hours, unlocks and next achievements" decoding="async" loading="lazy"></div>
             <figcaption>
               <p class="beat-tag">Game page</p>
               <h3>Every game has its story.</h3>
@@ -304,7 +310,7 @@
           <p class="sec-lede">Your library knows what you like, so KoZo can tell you what's coming, what's cheap and what's worth your time.</p>
         </div>
         <figure class="slide"><img src="assets/shots/upcoming.webp" srcset="assets/shots/sm/upcoming.webp 1200w, assets/shots/upcoming.webp 2000w" sizes="(max-width: 880px) 84vw, 62vw" width="1440" height="900" alt="KoZo's Upcoming calendar" loading="lazy" decoding="async">
-          <figcaption><h3>Upcoming</h3><p>A release calendar laid out like Steam's. For you on Steam shows your wishlist and games like the ones you play there; Like my games shows what matches your library, best match first, with trailers.</p></figcaption></figure>
+          <figcaption><h3>Upcoming</h3><p>A release calendar laid out like Steam's, picked from what you play and what Steam players want most. Track a game and KoZo tells you when its date changes, and the day it's out.</p></figcaption></figure>
         <figure class="slide"><img src="assets/shots/discounts.webp" srcset="assets/shots/sm/discounts.webp 1200w, assets/shots/discounts.webp 2000w" sizes="(max-width: 880px) 84vw, 62vw" width="1440" height="900" alt="KoZo's Discounts page, ranked for the player" loading="lazy" decoding="async">
           <figcaption><h3>Discounts</h3><p>Only sales worth a look: 500 reviews or more and at least 80% positive, ranked for you by the discount and your taste. The lowest price ever, other stores, and an alert when a game hits your price.</p></figcaption></figure>
         <figure class="slide"><img src="assets/shots/like.webp" srcset="assets/shots/sm/like.webp 1200w, assets/shots/like.webp 2000w" sizes="(max-width: 880px) 84vw, 62vw" width="1440" height="900" alt="KoZo's Games like page" loading="lazy" decoding="async">
@@ -333,7 +339,7 @@
     <div class="tier-body">
       <dl class="xp-list">
         <div><dt>+60</dt><dd>for every hour you play</dd></div>
-        <div><dt>+30 to 80</dt><dd>for each unlock, more the rarer it is</dd></div>
+        <div><dt>+55 to 500</dt><dd>for each unlock, more the rarer it is</dd></div>
         <div><dt>+50</dt><dd>for each day in your longest streak</dd></div>
         <div><dt>+250</dt><dd>for every game you finish</dd></div>
       </dl>
@@ -343,7 +349,7 @@
 
   <!-- Couch mode -->
   <section class="couch" id="couch">
-    <img class="couch-art" src="assets/shots/big.webp" srcset="assets/shots/sm/big.webp 1200w, assets/shots/big.webp 2000w" sizes="100vw" width="1440" height="900" alt="KoZo's Big Picture mode on a TV-style layout" loading="lazy" decoding="async">
+    <img class="couch-art" src="assets/shots/big.webp" srcset="assets/shots/sm/big.webp 1200w, assets/shots/big.webp 2000w" sizes="100vw" width="1440" height="900" alt="KoZo game tracker in Big Picture mode, for a TV and a controller" loading="lazy" decoding="async">
     <div class="couch-copy">
       <p class="eyebrow"><span>Big Picture</span></p>
       <h2 class="title" data-fit aria-label="Couch mode.">
@@ -466,6 +472,7 @@
   <section class="faq" id="faq">
     <h2 class="faq-title">Questions</h2>
     <div class="faq-list">
+      <details><summary>What is KoZo?</summary><p>KoZo is a video game tracker for Windows. It notices when you play, counts your playtime, shows your achievements, backs up your game saves, and keeps a list of what to play next, for every game on your PC.</p></details>
       <details><summary>Which games does it work with?</summary><p>Steam, Epic, GOG, Xbox, EA and Ubisoft, and games with no launcher at all, including achievements from emulators like Goldberg and CODEX. If it runs on your PC, you can add it.</p></details>
       <details><summary>Will it slow my games down?</summary><p>It's built not to. KoZo stops its animations behind your game, starts no new processes while you play, and leaves heavy work until you close the game.</p></details>
       <details><summary>Why does Windows warn me when I install it?</summary><p>The installer isn't code signed yet, so Windows may show "Windows protected your PC". Choose More info, then Run anyway. All of the code is public on GitHub if you want to check it first.</p></details>
@@ -474,6 +481,11 @@
       <details><summary>Where does my data live?</summary><p>On your PC. Backups go where you choose. Only if you turn on KoZo on your phone does a copy of your library and Game List go online, and you can delete it at any time. KoZo asks Steam, GOG, CheapShark and IsThereAnyDeal for art, game details and prices. The <a href="privacy.html">privacy page</a> has the details.</p></details>
       <details><summary>Does it work on Mac or Linux?</summary><p>Not at the moment. KoZo runs on Windows 10 and 11.</p></details>
       <details><summary>Does it update itself?</summary><p>Yes. A new version downloads by itself, and KoZo asks if you want to restart now, never while you're playing. If you'd rather wait, it installs the next time you quit KoZo.</p></details>
+      <p class="faq-guides"><b>Guides</b>
+        <a href="track-playtime-non-steam-games.html">Track playtime on non-Steam games</a>
+        <a href="achievements-for-non-steam-games.html">Achievements for games with no launcher</a>
+        <a href="game-save-backup.html">Back up your game saves</a>
+      </p>
     </div>
   </section>
 </main>

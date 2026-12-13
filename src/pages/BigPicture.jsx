@@ -38,6 +38,10 @@ const TABS = [
   { key: 'next',    label: 'Up next' },
 ]
 const START_WAIT_MS = 20000
+// On this PC right now (installCheck keeps it true). Home and Up next show only these, and Play is
+// never offered for another (the maker: 34 of 42 games here were uninstalled, each with a Play button).
+const isHere = (g) => g.is_installed !== 0
+const LIBRARY_KEY = 'kozo:bp:library'   // 'all', else installed only
 
 // Customize > Covers > Wide: the game's stored wide art, else its cover.
 // decoding="sync", never "async": every game you point at draws its 4K banner, and after about 14
@@ -61,14 +65,16 @@ function Clock() {
 }
 
 function Card({ g, live, wide, small, onOpen, onFocusGame, onMenu }) {
+  const away = !isHere(g) && !live
   return (
-    <div className={s.card} data-gpnav="" data-game-id={g.id}
+    <div className={`${s.card} ${away ? s.cardOff : ''}`} data-gpnav="" data-game-id={g.id} data-away={away ? '' : undefined}
       onMouseEnter={() => onFocusGame?.(g)}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e, g) }}>
       <button type="button" className={s.cardBtn} data-gpclick="" onClick={() => onOpen(g)} onFocus={() => onFocusGame?.(g)} title={g.name}>
         <span className={s.cardArt}>
           <Poster g={g} wide={wide} small={small} />
           {live && <span className={s.cardLive}><span className={s.liveDot} /> Playing</span>}
+          {away && <span className={s.cardAway}>Not installed</span>}
         </span>
         <span className={s.cardName}>{g.name}</span>
       </button>
@@ -80,7 +86,7 @@ function Card({ g, live, wide, small, onOpen, onFocusGame, onMenu }) {
 function Row({ title, Icon, games, lead, ...cardProps }) {
   if (!games.length && !lead) return null
   return (
-    <section className={s.row}>
+    <section className={s.row} data-gprow="">
       <h2 className={s.rowTitle}>{Icon && <Icon size={22} />} {title}</h2>
       <div className={s.rowScroll}>
         {lead}
@@ -109,6 +115,7 @@ function GameScreen({ g, live, liveMin, onPlay, onRate, onMenu }) {
   const next = (ach || []).filter(a => !a.unlocked_at && !a.is_hidden)
     .sort((a, b) => (b.global_unlock_percent || 0) - (a.global_unlock_percent || 0)).slice(0, 4)
   const score = g.rating ? Math.round(g.rating) : null
+  const here = isHere(g) || live
 
   return (
     <div className={s.game} key={g.id}>
@@ -129,10 +136,14 @@ function GameScreen({ g, live, liveMin, onPlay, onRate, onMenu }) {
             )}
           </div>
           <div className={s.heroActions}>
-            <button type="button" className={s.playBtn} onClick={() => onPlay(g)} disabled={!!live} data-gpautofocus="">
-              <IconPlayerPlayFilled size={26} /> {live ? 'Playing' : 'Play'}
-            </button>
-            <button type="button" className={s.ghostBtn} onClick={() => onRate(g)}>
+            {here
+              ? (
+                <button type="button" className={s.playBtn} onClick={() => onPlay(g)} disabled={!!live} data-gpautofocus="" data-bp-play>
+                  <IconPlayerPlayFilled size={26} /> {live ? 'Playing' : 'Play'}
+                </button>
+              )
+              : <span className={s.awayNote} data-bp-away>Not installed on this PC</span>}
+            <button type="button" className={s.ghostBtn} onClick={() => onRate(g)} data-gpautofocus={here ? undefined : ''}>
               {score
                 ? <><IconStarFilled size={20} style={{ color: ratingColor(score) }} /> {score}/10</>
                 : <><IconStarFilled size={20} /> Rate</>}
@@ -184,7 +195,7 @@ function GameScreen({ g, live, liveMin, onPlay, onRate, onMenu }) {
                 </div>
               ))}
             </div>
-          ) : <div className={s.panelEmpty}>No sessions yet. Press Play to start one.</div>}
+          ) : <div className={s.panelEmpty}>No sessions yet.{here ? ' Press Play to start one.' : ''}</div>}
         </section>
       </div>
     </div>
@@ -250,14 +261,15 @@ export default function BigPicture() {
   const [upNextIds, setUpNextIds] = useState([])
   const [ratings, setRatings] = useState({})   // game id → rating (Game List row)
   const [level, setLevel] = useState(null)
-  const [focus, setFocus] = useState(null)
+  const [focusGame, setFocus] = useState(null)
   const [tab, setTab] = useState('home')
   // Big Picture has its own size, whatever the app's UI scale (a TV-sized
   // page zoomed again by the app's scale overflowed).
   useEffect(() => { setZoomLock(0.85); return () => setZoomLock(null) }, [])
   const [query, setQuery] = useState('')
   const [keyboard, setKeyboard] = useState(false)   // on-screen keyboard (controller search)
-  const [installedOnly, setInstalledOnly] = useState(false)
+  const [installedOnly, setInstalledOnly] = useState(() => { try { return localStorage.getItem(LIBRARY_KEY) !== 'all' } catch { return true } })
+  const pickLibrary = (only) => { setInstalledOnly(only); try { localStorage.setItem(LIBRARY_KEY, only ? 'installed' : 'all') } catch {} }
   const [ctx, setCtx] = useState(null)
   const [msg, setMsg] = useState(null)
   const [picking, setPicking] = useState(false)
@@ -349,23 +361,25 @@ export default function BigPicture() {
   }, [launch?.g?.id, launch?.stage])
 
   const rows = useMemo(() => {
-    const list = games || []
-    const byId = new Map(list.map(g => [g.id, g]))
+    const every = games || []
+    const byId = new Map(every.map(g => [g.id, g]))
+    const list = every.filter(g => isHere(g) || liveIds.has(g.id))
     const recent = list.filter(g => g.last_played_at)
       .sort((a, b) => new Date(b.last_played_at) - new Date(a.last_played_at)).slice(0, 14)
-    const upNext = upNextIds.map(id => byId.get(id)).filter(Boolean)
+    const hereIds = new Set(list.map(g => g.id))
+    const upNext = upNextIds.filter(id => hereIds.has(id)).map(id => byId.get(id))
     // Not the ones Continue playing already shows: both rows were often the same games.
     const inRecent = new Set(recent.map(g => g.id))
     const added = list.filter(g => !inRecent.has(g.id)).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)).slice(0, 14)
     const favorites = list.filter(g => g.is_favorite)
-    const all = [...list].sort((a, b) => a.name.localeCompare(b.name))
-    return { recent, upNext, added, favorites, all, byId }
-  }, [games, upNextIds])
+    const all = [...every].sort((a, b) => a.name.localeCompare(b.name))
+    return { recent, upNext, added, favorites, all, byId, here: all.filter(g => hereIds.has(g.id)) }
+  }, [games, upNextIds, liveIds])
 
   const q = query.trim().toLowerCase()
-  const libraryList = rows.all
-    .filter(g => !installedOnly || g.is_installed)
-    .filter(g => !q || g.name.toLowerCase().includes(q))
+  const found = (list) => (q ? list.filter(g => g.name.toLowerCase().includes(q)) : list)
+  const libraryList = found(installedOnly ? rows.here : rows.all)
+  const awayCount = installedOnly ? found(rows.all).length - libraryList.length : 0
   const opened = openId ? rows.byId.get(openId) : null
 
   // The hero follows the controller ring too (gamepadNav sets data-gpfocus).
@@ -381,7 +395,7 @@ export default function BigPicture() {
     return () => mo.disconnect()
   }, [games])
   useEffect(() => {
-    if (!focus && games?.length) setFocus(rows.recent[0] || rows.all[0])
+    if (!focusGame && games?.length) setFocus(rows.recent[0] || rows.here[0] || rows.all[0])
   }, [games])
 
   // LB / RB switch tabs (lib/gamepadNav.js sends kozo:bp-tab in Big Picture).
@@ -394,7 +408,10 @@ export default function BigPicture() {
     return () => window.removeEventListener('kozo:bp-tab', on)
   }, [openId])
   // A new tab or screen starts at its top.
-  useEffect(() => { rootRef.current?.querySelector(`.${s.main}`)?.scrollTo({ top: 0 }) }, [tab, openId])
+  useEffect(() => {
+    rootRef.current?.querySelector(`.${s.main}`)?.scrollTo({ top: 0 })
+    rootRef.current?.removeAttribute('data-bp-rows-moved')
+  }, [tab, openId])
 
   // Attributes, not state: they only change how the page is drawn. `moved` softens the cut under the
   // bar, `scrolled` (the game's name is mostly gone) dims the sharp art.
@@ -403,6 +420,12 @@ export default function BigPicture() {
     rootRef.current?.toggleAttribute('data-bp-moved', scrollTop > 4)
     rootRef.current?.toggleAttribute('data-bp-scrolled', scrollTop > clientHeight * 0.2)
   }
+
+  // Home: the banner stays and only the rows move under it, so every game you point at shows its
+  // name, hours and achievements there (a player's ask; the rows used to push it off the screen).
+  const onRowsScroll = (e) => rootRef.current?.toggleAttribute('data-bp-rows-moved', e.currentTarget.scrollTop > 4)
+  // The wheel over the banner moves the rows too.
+  function onHeroWheel(e) { e.currentTarget.parentElement.querySelector('[data-gparea]')?.scrollBy({ top: e.deltaY }) }
 
   function exit() {
     if ((window.history.state?.idx ?? 0) > 0) navigate(-1)
@@ -423,6 +446,12 @@ export default function BigPicture() {
 
   async function play(g) {
     if (!g) return
+    const now = rows.byId.get(g.id) || g
+    if (!isHere(now)) {
+      setDone(null)
+      setMsg({ variant: 'warning', title: now.name, message: "This game isn't installed on this PC. Install it again and it comes back here by itself." })
+      return
+    }
     setDone(null)
     setLaunch({ g, stage: 'starting' })
     launchedRef.current.add(g.id)
@@ -458,6 +487,10 @@ export default function BigPicture() {
     </div>
   )
 
+  // The game in the banner, as it is now. Home never stays on one that isn't here (pointed at in
+  // the Library tab, or uninstalled meanwhile).
+  const pointed = focusGame && (rows.byId.get(focusGame.id) || focusGame)
+  const focus = tab !== 'home' || (pointed && (isHere(pointed) || liveIds.has(pointed.id))) ? pointed : rows.recent[0] || rows.here[0] || null
   const shown = opened || focus
   const { src: art, wide } = useHeroArt(shown)
   const ach = focus?._total > 0 ? `${focus._unlocked ?? 0}/${focus._total}` : null
@@ -469,7 +502,7 @@ export default function BigPicture() {
 
   return (
     <div className={s.root} ref={rootRef} data-bigpicture-root="" data-bp-view={opened ? 'game' : tab}
-      data-bp-layout={bp.layout} data-bp-shape={bp.shape} data-bp-size={bp.size} data-bp-corners={bp.corners} data-bp-bg={bp.bg}
+      data-bp-layout={bp.layout} data-bp-shape={bp.shape} data-bp-size={bp.size} data-bp-corners={bp.corners} data-bp-bg={bp.bg} data-bp-bar={bp.bar}
       style={{ '--bp-focus': bp.focus || undefined, '--bp-darken': String(bp.darken / 100), '--bp-blur': `${bp.blur}px` }}>
       <div className={s.backdrop} aria-hidden="true">
         {/* The art twice: blurred and dark over the whole screen (the rows sit on its colors), and
@@ -526,8 +559,8 @@ export default function BigPicture() {
         {opened ? (
           <GameScreen g={opened} live={!!liveOf(opened)} liveMin={minutesOf(liveOf(opened))} onPlay={play} onRate={setRating} onMenu={menuFor} />
         ) : tab === 'home' ? (
-          <>
-            <section className={s.hero}>
+          <div className={s.home}>
+            <section className={s.hero} onWheel={onHeroWheel}>
               {focus ? (
                 <div key={focus.id} className={s.heroRow}>
                   <div className={s.heroInfo}>
@@ -555,12 +588,18 @@ export default function BigPicture() {
                 </div>
               ) : games && games.length === 0 ? (
                 <h1 className={s.heroName}>Your Library is empty</h1>
+              ) : games ? (
+                <div className={s.heroInfo}>
+                  <h1 className={s.heroName}>No games installed</h1>
+                  <div className={s.heroMeta}><span>The games you played before are in the Library tab, under All.</span></div>
+                </div>
               ) : null}
             </section>
+            <div className={s.rowsArea} data-gparea="" onScroll={onRowsScroll}>
             {bp.layout === 'grid' ? (
               <div className={s.grid}>
                 {pickTile}
-                {libraryList.map(g => <Card key={g.id} g={g} live={liveIds.has(g.id)} {...cardProps} />)}
+                {rows.here.map(g => <Card key={g.id} g={g} live={liveIds.has(g.id)} {...cardProps} />)}
               </div>
             ) : (
               <div className={s.rows}>
@@ -570,7 +609,8 @@ export default function BigPicture() {
                 {bp.layout !== 'spotlight' && <Row title="Recently added" Icon={IconHistory} games={rows.added} {...cardProps} />}
               </div>
             )}
-          </>
+            </div>
+          </div>
         ) : (
           <div className={s.gridPage}>
             <div className={s.gridHead}>
@@ -578,8 +618,8 @@ export default function BigPicture() {
               <span className={s.gridCount}>{tab === 'next' ? rows.upNext.length : libraryList.length} games</span>
               {tab === 'library' && (
                 <div className={s.chips}>
-                  <button type="button" className={`${s.chip} ${!installedOnly ? s.chipOn : ''}`} onClick={() => setInstalledOnly(false)}>All</button>
-                  <button type="button" className={`${s.chip} ${installedOnly ? s.chipOn : ''}`} onClick={() => setInstalledOnly(true)}>Installed</button>
+                  <button type="button" className={`${s.chip} ${installedOnly ? s.chipOn : ''}`} onClick={() => pickLibrary(true)} aria-pressed={installedOnly}>Installed</button>
+                  <button type="button" className={`${s.chip} ${!installedOnly ? s.chipOn : ''}`} onClick={() => pickLibrary(false)} aria-pressed={!installedOnly}>All</button>
                 </div>
               )}
             </div>
@@ -587,7 +627,11 @@ export default function BigPicture() {
               {tab === 'next' && pickTile}
               {(tab === 'next' ? rows.upNext : libraryList).map(g => <Card key={g.id} g={g} live={liveIds.has(g.id)} {...cardProps} />)}
             </div>
-            {tab === 'library' && !libraryList.length && <div className={s.panelEmpty}>No games match.</div>}
+            {tab === 'library' && !libraryList.length && (
+              <div className={s.panelEmpty}>
+                {awayCount > 0 ? `${awayCount} ${awayCount === 1 ? "game isn't" : "games aren't"} installed. Press All to see ${awayCount === 1 ? 'it' : 'them'}.` : 'No games match.'}
+              </div>
+            )}
           </div>
         )}
        </div>
@@ -600,7 +644,7 @@ export default function BigPicture() {
           onClose={() => setCtx(null)}
           header={{ cover: posterOf(ctx.g), name: ctx.g.name, sub: ctx.g.total_playtime_seconds > 0 ? formatPlaytime(ctx.g.total_playtime_seconds) : 'Not played yet' }}
           items={[
-            { label: 'Play', Icon: IconPlayerPlayFilled, color: 'var(--a)', onClick: () => play(ctx.g) },
+            isHere(ctx.g) && !liveIds.has(ctx.g.id) && { label: 'Play', Icon: IconPlayerPlayFilled, color: 'var(--a)', onClick: () => play(ctx.g) },
             !opened && { label: 'Open', Icon: IconInfoCircle, onClick: () => openGame(ctx.g) },
             { label: ctx.g.rating ? `Change rating (${Math.round(ctx.g.rating)}/10)` : 'Rate…', Icon: IconStarFilled, color: '#fbbf24', onClick: () => setRating(ctx.g) },
             { divider: true },

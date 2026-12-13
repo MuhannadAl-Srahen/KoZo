@@ -135,16 +135,37 @@
 }
 /* Scrolled cards fade out under the bar instead of being cut. */
 .root[data-bp-moved] .main { mask-image: linear-gradient(to bottom, transparent 0, #000 34px); }
-.main::-webkit-scrollbar { display: none; }
+.main::-webkit-scrollbar, .rowsArea::-webkit-scrollbar { display: none; }
 :global(html[data-gamepad]) .main { scroll-behavior: smooth; }
 
-/* ── Home hero ──────────────────────────────────────────────── */
+/* ── Home ───────────────────────────────────────────────────── */
+/* The banner stays and the rows scroll under it, one line of rows at a time with a controller
+   (gamepadNav showInArea). A whole row always fits: in a short window the banner gives way. */
+.root[data-bp-view="home"] .main { overflow: hidden; padding-bottom: 0; }
+.root[data-bp-view="home"] .view { height: 100%; }
+.home { height: 100%; display: flex; flex-direction: column; }
+.rowsArea {
+  position: relative;
+  flex: 1 1 calc(var(--bp-poster) * 1.5 + 210px);
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: clamp(56px, 7vh, 90px);   /* room for the controller hints */
+  scrollbar-width: none;
+  container-type: size;
+}
+.root[data-bp-shape="wide"] .rowsArea { flex-basis: calc(var(--bp-poster) * 0.985 + 210px); }
+.root[data-bp-rows-moved] .rowsArea { mask-image: linear-gradient(to bottom, transparent 0, #000 12px); }
+/* The last line can reach the top too, so no cut-off row is left above it. */
+.row:last-child { min-height: 100cqh; }
+
 .hero {
-  min-height: clamp(210px, 35vh, 500px);
+  flex: 0 1000 clamp(210px, 35vh, 500px);
+  min-height: min-content;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 10px var(--bp-pad) clamp(14px, 2.4vh, 32px);
+  padding: 10px var(--bp-pad) clamp(4px, 1.2vh, 18px);
 }
 .heroRow { display: flex; align-items: flex-end; gap: clamp(16px, 1.8vw, 32px); }
 .heroInfo { display: flex; flex-direction: column; gap: clamp(6px, 1vh, 14px); min-width: 0; }
@@ -218,7 +239,7 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  padding: 0 var(--bp-pad);
+  padding: 12px var(--bp-pad) 0;
   font-size: clamp(18px, 1.45vw, 28px);
   font-weight: 700;
 }
@@ -228,7 +249,7 @@
   gap: clamp(14px, 1.3vw, 26px);
   overflow-x: auto;
   /* Room above and below for the focused card's scale-up and glow. */
-  padding: 16px var(--bp-pad) 18px;
+  padding: 22px var(--bp-pad) 24px;
   scroll-padding-inline: var(--bp-pad);
   scrollbar-width: none;
 }
@@ -270,7 +291,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color 0.15s ease;
+  transition: color 0.15s ease, translate 0.2s ease;
 }
 .card:hover .cardArt { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(255, 255, 255, 0.4); }
 .card:hover .cardName { color: #fff; }
@@ -281,7 +302,7 @@
   transform: scale(1.06);
   box-shadow: 0 0 0 3px var(--a), 0 0 34px color-mix(in srgb, var(--a) 45%, transparent), 0 20px 46px rgba(0, 0, 0, 0.6);
 }
-.card[data-gpfocus] .cardName { color: #fff; }
+.card[data-gpfocus] .cardName { color: #fff; translate: 0 calc(var(--bp-poster) * 0.07); }   /* clear of the grown poster */
 .cardLive {
   position: absolute;
   top: 10px;
@@ -297,6 +318,30 @@
 }
 .cardLive { background: var(--status-playing); color: #04130a; }
 .cardLive .liveDot { background: #04130a; width: 7px; height: 7px; }
+/* Not on this PC (Library tab, All): quiet, and it says why. */
+.cardOff .cardArt > :not(.cardAway) { filter: grayscale(0.7) brightness(0.5); }
+.cardOff .cardName { color: rgba(255, 255, 255, 0.6); }
+.cardAway {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 1;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: rgba(8, 8, 14, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: clamp(11px, 0.75vw, 14px);
+  font-weight: 700;
+}
+.awayNote {
+  display: inline-flex;
+  align-items: center;
+  padding: clamp(10px, 1.2vh, 16px) 0;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: clamp(15px, 1.1vw, 20px);
+  font-weight: 700;
+}
 
 .pickCard .cardArt {
   background: linear-gradient(160deg, color-mix(in srgb, var(--a) 38%, var(--surface-2)), var(--surface-2));
@@ -417,7 +462,7 @@
 
 /* Short windows: a smaller hero so a whole row of posters still fits. */
 @media (max-height: 820px) {
-  .hero { min-height: 0; }
+  .hero { flex-basis: 0; }
   .heroName, .gameName { font-size: clamp(26px, 2.8vw, 48px); }
   .top { padding-top: 10px; padding-bottom: 6px; }
 }
@@ -505,7 +550,10 @@
 .root[data-bp-bg="blur"] .backdropSoft { filter: blur(40px) saturate(1.25) brightness(0.5); }
 .backdropShade::after { content: ''; position: absolute; inset: 0; background: rgba(8, 8, 14, var(--bp-darken, 0)); pointer-events: none; }
 /* Spotlight: one big game, two rows. */
-.root[data-bp-layout="spotlight"] .hero { min-height: clamp(240px, 48vh, 640px); }
+.root[data-bp-layout="spotlight"] .hero { flex-basis: clamp(240px, 48vh, 640px); }
 .root[data-bp-layout="spotlight"] .heroName { font-size: clamp(40px, 4.6vw, 96px); }
 /* Grid: every game under a smaller banner. */
-.root[data-bp-layout="grid"] .hero { min-height: clamp(150px, 22vh, 300px); }
+.root[data-bp-layout="grid"] .hero { flex-basis: clamp(150px, 22vh, 300px); }
+/* Top bar > Clear: nothing dark behind it (a player's ask). Its buttons keep their own pills. */
+.root[data-bp-bar="clear"] .top { background: none; }
+.root[data-bp-bar="clear"] .backdropShade { background: linear-gradient(90deg, rgba(8, 8, 14, 0.78) 0%, rgba(8, 8, 14, 0.46) 34%, transparent 68%); }

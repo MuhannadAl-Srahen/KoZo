@@ -771,3 +771,13 @@ html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="
 .doc b { color: var(--text); font-weight: 650; }
 .doc-date { font: 400 12px/1.5 var(--mono); font-stretch: 88%; color: var(--muted); }
 .doc-links { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 12px; }
+/* The guides: pages that answer what people search for. */
+.doc ol { display: grid; gap: 10px; padding-left: 22px; list-style: decimal; }
+.doc code { font: 400 0.88em/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.guide h1 { font-size: clamp(34px, 6.4vw, 62px); text-wrap: balance; }
+.guide-shot { width: 100%; height: auto; margin-block: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.guide-get { margin-top: 28px; }
+.doc .btn-hex { color: var(--on-a); text-decoration: none; }
+.faq-guides { display: flex; flex-wrap: wrap; gap: 0 22px; margin-top: 28px; font-size: 15px; }
+.faq-guides b { flex-basis: 100%; }
+.faq-guides a { color: var(--a); text-underline-offset: 3px; padding: 10px 0; }   /* a finger's height */
