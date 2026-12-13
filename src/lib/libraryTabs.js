@@ -35,18 +35,9 @@ export function settleTab(tab, counts, off = []) {
   return LIBRARY_TABS.includes(tab) && (tab === 'current' || (counts?.[tab] > 0 && !off.includes(tab))) ? tab : 'current'
 }
 
-// A ?show= link, then the tab used earlier in this run, then a one-time move of an old
-// On hold / Finished / Dropped status filter (those are tabs now).
-export function startTab({ show, remembered, savedStatus } = {}) {
+// A ?show= link, then the tab used earlier in this run.
+export function startTab({ show, remembered } = {}) {
   if (LIBRARY_TABS.includes(show)) return show
   if (LIBRARY_TABS.includes(remembered)) return remembered
-  if (savedStatus === 'on_hold' || savedStatus === 'finished' || savedStatus === 'dropped') return savedStatus
   return 'current'
-}
-
-// The status dropdown on Current: '' = all, 'playing', 'none' = no status yet.
-export function matchesStatus(g, filter) {
-  if (!filter) return true
-  if (filter === 'none') return !g?.completion_status
-  return g?.completion_status === filter
 }

@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('kozo', {
   // Bumped with every preload/IPC change. The renderer compares it to its own
   // copy (src/components/UpdateBanner.jsx) to spot a main process that is
   // older than the UI it is showing (a dev session that was never restarted).
-  rev: 46,
+  rev: 47,
   // Settings → Appearance → UI scale.
   ui: {
     // The saved look ({ appearance, accent }), read at once before the first render, so
@@ -35,10 +35,14 @@ contextBridge.exposeInMainWorld('kozo', {
       bulkUpdate: (ids, patch) => ipcRenderer.invoke('games:bulkUpdate', ids, patch),
       bulkRestore: (before) => ipcRenderer.invoke('games:bulkRestore', before),
       finished: () => ipcRenderer.invoke('games:finished'),
+      orderFinished: (entries) => ipcRenderer.invoke('games:orderFinished', entries),
+      playedLately: () => ipcRenderer.invoke('games:playedLately'),
       update: (id, data) => ipcRenderer.invoke('games:update', id, data),
       delete: (id) => ipcRenderer.invoke('games:delete', id),
       launchMiss: () => ipcRenderer.invoke('games:launchMiss'),
       dismissLaunchMiss: (id) => ipcRenderer.invoke('games:dismissLaunchMiss', id),
+      unknown: () => ipcRenderer.invoke('games:unknown'),
+      unknownAnswer: (key, what) => ipcRenderer.invoke('games:unknownAnswer', key, what),
       uninstalled: () => ipcRenderer.invoke('games:uninstalled'),
       uninstalledAnswer: (id, action) => ipcRenderer.invoke('games:uninstalledAnswer', id, action),
       setWatchedExe: (id, proc) => ipcRenderer.invoke('games:setWatchedExe', id, proc),
@@ -118,6 +122,7 @@ contextBridge.exposeInMainWorld('kozo', {
       detectUser: () => ipcRenderer.invoke('steam:detectUser'),
       accounts: () => ipcRenderer.invoke('steam:accounts'),
       accountState: () => ipcRenderer.invoke('steam:accountState'),
+      hoursFor: (gameId) => ipcRenderer.invoke('steam:hoursFor', gameId),
       useAccount: (steamId) => ipcRenderer.invoke('steam:useAccount', steamId),
       setAccountMode: (steamId, mode) => ipcRenderer.invoke('steam:setAccountMode', steamId, mode),
       removeForeign: () => ipcRenderer.invoke('steam:removeForeign'),
@@ -129,6 +134,8 @@ contextBridge.exposeInMainWorld('kozo', {
       appAssets: (appIds) => ipcRenderer.invoke('steam:appAssets', appIds),
       similar: (appId) => ipcRenderer.invoke('steam:similar', appId),
       similarMore: (appId) => ipcRenderer.invoke('steam:similarMore', appId),
+      tags: () => ipcRenderer.invoke('steam:tags'),
+      byGenre: (tagId, opts) => ipcRenderer.invoke('steam:byGenre', tagId, opts),
       tasteProfile: () => ipcRenderer.invoke('steam:tasteProfile'),
       picks: () => ipcRenderer.invoke('steam:picks'),
       reviews: (appId) => ipcRenderer.invoke('steam:reviews', appId),
@@ -249,7 +256,10 @@ contextBridge.exposeInMainWorld('kozo', {
       saleMap: () => ipcRenderer.invoke('deals:saleMap'),
       unseen: () => ipcRenderer.invoke('deals:unseen'),
       unseenDetails: () => ipcRenderer.invoke('deals:unseenDetails'),
+      byGenre: (tagId, page) => ipcRenderer.invoke('deals:byGenre', tagId, page),
       gamePrices: (appid) => ipcRenderer.invoke('deals:gamePrices', appid),
+      priceHistory: (appid) => ipcRenderer.invoke('deals:priceHistory', appid),
+      setHistoryKey: (key) => ipcRenderer.invoke('deals:setHistoryKey', key),
       setTarget: (appid, cents, meta) => ipcRenderer.invoke('deals:setTarget', appid, cents, meta),
       alertAtLowest: (appid, meta) => ipcRenderer.invoke('deals:alertAtLowest', appid, meta),
       listState: (appid) => ipcRenderer.invoke('deals:listState', appid),
@@ -292,6 +302,7 @@ contextBridge.exposeInMainWorld('kozo', {
       setInteractive: (v) => ipcRenderer.invoke('overlay:setInteractive', v),
       applyAccent: (hex) => ipcRenderer.invoke('overlay:applyAccent', hex),
       addUnknownGame: (data) => ipcRenderer.invoke('overlay:addUnknownGame', data),
+      neverUnknownGame: (data) => ipcRenderer.invoke('overlay:neverUnknownGame', data),
       openLaunchMiss: () => ipcRenderer.invoke('overlay:openLaunchMiss'),
     },
     sgdb: {
@@ -318,6 +329,7 @@ contextBridge.exposeInMainWorld('kozo', {
       installUpdate: () => ipcRenderer.invoke('app:installUpdate'),
       whatsNew: () => ipcRenderer.invoke('app:whatsNew'),
       releaseNotes: () => ipcRenderer.invoke('app:releaseNotes'),
+      report: (opts) => ipcRenderer.invoke('app:report', opts),
       setFullScreen: (on) => ipcRenderer.invoke('app:setFullScreen', on),
       minimize: () => ipcRenderer.invoke('app:minimize'),
       isInFront: () => ipcRenderer.invoke('app:isInFront'),
@@ -408,6 +420,7 @@ contextBridge.exposeInMainWorld('kozo', {
       onStorageProgress: sub('storage:progress', pass),
       onDealsUpdated: sub('deals:updated', pass),
       onAccentChanged: sub('accent:changed', pass),
+      onUnknownGamesChanged: sub('unknown-games:changed', pass),
       onUnknownProcessAdd: sub('unknown-process:add', pass),
       onLaunchMiss: sub('launch:miss', pass),
       onUninstalledChanged: sub('uninstalled:changed', pass),

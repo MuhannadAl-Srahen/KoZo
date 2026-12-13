@@ -12,8 +12,12 @@
 
 /* Same rule as the Library: everything stays on one row, buttons fold to icons first. */
 .oneRow { flex-wrap: nowrap; }
-.oneRow > .btnSecondary, .oneRow > .btnPrimary, .oneRow > .viewToggle { flex-shrink: 0; white-space: nowrap; }
-.oneRow > .pageTitle { flex: 1 0 auto; white-space: nowrap; }
+/* Finding on the left (title, search, dropdown), doing at the right edge: on a wide window the
+   whole row sat bunched up on the left (the maker). The search fills first, up to its limit. */
+.spacer { flex: 1 1 0; min-width: 0; margin-left: calc(-1 * var(--sp-8)); }
+.oneRow > .searchBox { flex-grow: 1000; max-width: 340px; }
+/* The title never grows: with flex 1 it pushed the search to the right, away from it. */
+.oneRow > .btnSecondary, .oneRow > .btnPrimary, .oneRow > .viewToggle, .oneRow > .pageTitle { flex-shrink: 0; white-space: nowrap; }
 @container (max-width: 1020px) {
   .btnLabel { display: none; }
   .btnSecondary:has(> .btnLabel) { padding-left: 9px; padding-right: 9px; }
@@ -24,7 +28,7 @@
 
 .pageTitle {
   composes: pageTitle from '../styles/page.module.css';
-  flex: 1;
+  flex-shrink: 0;
 }
 
 .pageTitleCount {

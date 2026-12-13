@@ -404,6 +404,7 @@ function UnknownGameToast({ toast, onDismiss }) {
   function never(e) {
     e.stopPropagation()
     dismissForever(toast.exe_name)
+    try { window.kozo?.api?.overlay?.neverUnknownGame?.({ exe_name: toast.exe_name, install_path: toast.install_path }) } catch {}
     close()
   }
 
@@ -704,7 +705,10 @@ export default function OverlayApp() {
     on(window.kozo?.events?.onUnknownGameOverlay, (data) => {
       if (!data?.exe_name) return
       const key = data.exe_name.toLowerCase()
-      if (loadDismissed().has(key)) return
+      if (loadDismissed().has(key)) {
+        try { window.kozo?.api?.overlay?.neverUnknownGame?.({ exe_name: data.exe_name, install_path: data.install_path }) } catch {}
+        return
+      }
       if (toastsRef.current.some(t => t.type === 'unknown' && t.exe_name?.toLowerCase() === key)) return
       playQuestion()
       setToasts(q => q.some(t => t.type === 'unknown' && t.exe_name?.toLowerCase() === key)

@@ -45,12 +45,15 @@ jobs:
       # KoZo's Google client for Drive sign-in, kept out of the public code
       # (docs/google-drive.md). The Google app is published, so a build without them
       # would hide Google sign-in from everyone: missing secrets stop the release.
-      - name: Add the Google client
+      # The IsThereAnyDeal key for the price history chart (docs/price-history.md) goes in the same
+      # file. Without it the release still goes out, with a warning here and no chart in it.
+      - name: Add the Google client and the price history key
         env:
+          KOZO_ITAD_KEY: ${{ secrets.KOZO_ITAD_KEY }}
           KOZO_GOOGLE_CLIENT_ID: ${{ secrets.KOZO_GOOGLE_CLIENT_ID }}
           KOZO_GOOGLE_CLIENT_SECRET: ${{ secrets.KOZO_GOOGLE_CLIENT_SECRET }}
         run: |
-          node -e "const {KOZO_GOOGLE_CLIENT_ID:id,KOZO_GOOGLE_CLIENT_SECRET:secret}=process.env; if(!id||!secret){console.log('::error::The secrets KOZO_GOOGLE_CLIENT_ID and KOZO_GOOGLE_CLIENT_SECRET are not set, so this build would have no Google sign-in');process.exit(1)} require('fs').writeFileSync('electron/defaults.local.js','module.exports='+JSON.stringify({GOOGLE_CLIENT_ID:id,GOOGLE_CLIENT_SECRET:secret})+'\n');console.log('Google client added')"
+          node -e "const {KOZO_GOOGLE_CLIENT_ID:id,KOZO_GOOGLE_CLIENT_SECRET:secret,KOZO_ITAD_KEY:itad}=process.env; if(!id||!secret){console.log('::error::The secrets KOZO_GOOGLE_CLIENT_ID and KOZO_GOOGLE_CLIENT_SECRET are not set, so this build would have no Google sign-in');process.exit(1)} if(!itad)console.log('::warning::The secret KOZO_ITAD_KEY is not set, so this build has no price history chart'); require('fs').writeFileSync('electron/defaults.local.js','module.exports='+JSON.stringify({GOOGLE_CLIENT_ID:id,GOOGLE_CLIENT_SECRET:secret,ITAD_KEY:itad||''})+'\n');console.log('Google client added')"
 
       - name: Build and publish release
         env:

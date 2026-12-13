@@ -17,6 +17,7 @@ import AchImg from '../components/ui/AchImg'
 import { ratingColor } from '../components/ui/RatingPicker'
 import { setZoomLock, useAppearance, DEFAULT_BIG_PICTURE } from '../context/AppearanceContext'
 import BigPictureCustomize from '../components/BigPictureCustomize'
+import { posterOf, useHeroArt } from '../lib/heroArt'
 import s from './BigPicture.module.css'
 
 // Big Picture: KoZo full screen for the couch and the TV.
@@ -36,31 +37,6 @@ const TABS = [
   { key: 'next',    label: 'Up next' },
 ]
 const START_WAIT_MS = 20000
-
-function posterOf(g) {
-  if (g.banner_local_path) return fileUrl(g.banner_local_path, g.banner_rev)
-  return g.banner_url || null
-}
-// Wide art for the backdrop: the stored hero, else Steam's (asked once per
-// game and remembered), else the poster, blurred so it doesn't look stretched.
-const steamHero = new Map()
-function useHeroArt(g) {
-  const [, bump] = useState(0)
-  const id = g?.steam_app_id
-  useEffect(() => {
-    if (!g || g.hero_local_path || !id || steamHero.has(id)) return
-    steamHero.set(id, null)
-    window.kozo?.api?.steam?.appAssets?.([id]).then(res => {
-      const a = res?.ok ? res.data?.[id] : null
-      steamHero.set(id, a?.hero2x || a?.hero || a?.header2x || a?.header || null)
-      bump(n => n + 1)
-    }).catch(() => {})
-  }, [g?.id])
-  if (!g) return { src: null, wide: false }
-  if (g.hero_local_path) return { src: fileUrl(g.hero_local_path), wide: true }
-  if (id && steamHero.get(id)) return { src: steamHero.get(id), wide: true }
-  return { src: posterOf(g), wide: false }
-}
 
 // Customize > Covers > Wide: the game's stored wide art, else its cover.
 function Poster({ g, wide = false }) {
@@ -96,6 +72,7 @@ function Card({ g, live, wide, onOpen, onFocusGame, onMenu }) {
   )
 }
 
+// A row only as wide as its games: two short ones share a line (BigPicture.module.css .rows).
 function Row({ title, Icon, games, lead, ...cardProps }) {
   if (!games.length && !lead) return null
   return (
@@ -373,7 +350,9 @@ export default function BigPicture() {
     const recent = list.filter(g => g.last_played_at)
       .sort((a, b) => new Date(b.last_played_at) - new Date(a.last_played_at)).slice(0, 14)
     const upNext = upNextIds.map(id => byId.get(id)).filter(Boolean)
-    const added = [...list].sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)).slice(0, 14)
+    // Not the ones Continue playing already shows: both rows were often the same games.
+    const inRecent = new Set(recent.map(g => g.id))
+    const added = list.filter(g => !inRecent.has(g.id)).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)).slice(0, 14)
     const favorites = list.filter(g => g.is_favorite)
     const all = [...list].sort((a, b) => a.name.localeCompare(b.name))
     return { recent, upNext, added, favorites, all, byId }
@@ -412,6 +391,14 @@ export default function BigPicture() {
   }, [openId])
   // A new tab or screen starts at its top.
   useEffect(() => { rootRef.current?.querySelector(`.${s.main}`)?.scrollTo({ top: 0 }) }, [tab, openId])
+
+  // Attributes, not state: they only change how the page is drawn. `moved` softens the cut under the
+  // bar, `scrolled` (the game's name is mostly gone) sends the sharp art away.
+  function onMainScroll(e) {
+    const { scrollTop, clientHeight } = e.currentTarget
+    rootRef.current?.toggleAttribute('data-bp-moved', scrollTop > 4)
+    rootRef.current?.toggleAttribute('data-bp-scrolled', scrollTop > clientHeight * 0.2)
+  }
 
   function exit() {
     if ((window.history.state?.idx ?? 0) > 0) navigate(-1)
@@ -476,12 +463,15 @@ export default function BigPicture() {
   const focusLive = liveOf(focus)
 
   return (
-    <div className={s.root} ref={rootRef} data-bigpicture-root=""
+    <div className={s.root} ref={rootRef} data-bigpicture-root="" data-bp-view={opened ? 'game' : tab}
       data-bp-layout={bp.layout} data-bp-shape={bp.shape} data-bp-size={bp.size} data-bp-corners={bp.corners} data-bp-bg={bp.bg}
       style={{ '--bp-focus': bp.focus || undefined, '--bp-darken': String(bp.darken / 100), '--bp-blur': `${bp.blur}px` }}>
       <div className={s.backdrop} aria-hidden="true">
-        {art && <img key={art} src={art} alt="" className={`${s.backdropImg} ${wide ? '' : s.backdropSoft}`} />}
-        <div className={`${s.backdropShade} ${opened ? s.backdropShadeGame : ''}`} />
+        {/* The art twice: blurred and dark over the whole screen (the rows sit on its colors), and
+            sharp at the top, behind the game's name. It leaves when you scroll into the rows. */}
+        {art && <img key={`soft-${art}`} src={art} alt="" className={s.backdropSoft} />}
+        {art && wide && <img key={art} src={art} alt="" className={s.backdropImg} />}
+        <div className={s.backdropShade} />
       </div>
 
       <header className={s.top}>
@@ -526,7 +516,7 @@ export default function BigPicture() {
         </button>
       </header>
 
-      <main className={s.main}>
+      <main className={s.main} onScroll={onMainScroll}>
        <div key={opened ? `game-${opened.id}` : tab} className={s.view}>
         {opened ? (
           <GameScreen g={opened} live={!!liveOf(opened)} liveMin={minutesOf(liveOf(opened))} onPlay={play} onRate={setRating} onMenu={menuFor} />
@@ -548,6 +538,13 @@ export default function BigPicture() {
                           <span className={s.heroAchBar}><span style={{ width: `${achPct}%` }} /></span>
                         </span>
                       )}
+                      {focus.rating && <span><IconStarFilled size={18} style={{ color: ratingColor(Math.round(focus.rating)) }} /> {Math.round(focus.rating)}/10</span>}
+                    </div>
+                    <div className={s.heroActions}>
+                      <button type="button" className={s.playBtn} onClick={() => play(focus)} disabled={!!focusLive} data-bp-play>
+                        <IconPlayerPlayFilled size={22} /> {focusLive ? 'Playing' : 'Play'}
+                      </button>
+                      <button type="button" className={s.ghostBtn} onClick={() => openGame(focus)}><IconInfoCircle size={20} /> Details</button>
                     </div>
                   </div>
                 </div>

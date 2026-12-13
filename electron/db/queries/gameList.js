@@ -16,10 +16,11 @@ function listGameListItems(filters = {}) {
   `
   const params = []
 
-  // Genre filter — genres is a JSON array string, LIKE match is fine at this scale.
+  // Genre filter: Steam's genres and tags, which needs more than LIKE (lib/genreMatch.js).
   if (filters.genre) {
-    query += " AND gl.genres LIKE ?"
-    params.push(`%"${filters.genre}"%`)
+    const { hasGenre } = require('../../lib/genreMatch')
+    const ids = genreRows().filter(r => hasGenre(r, filters.genre)).map(r => r.id)
+    query += ` AND gl.id IN (${ids.join(',')})`
   }
 
   // Custom-list filter — only items that belong to the given list.
@@ -110,6 +111,8 @@ function updateGameListItem(id, data) {
     .join(', ')
 
   if (!sets) return getGameListItem(id)
+  // Another Steam game: the old one's tags are wrong for it (services/gameTags.js fills them).
+  if ('steam_app_id' in data) getDb().prepare('UPDATE game_list SET tags = NULL WHERE id = ? AND CAST(COALESCE(steam_app_id, 0) AS INTEGER) != CAST(COALESCE(?, 0) AS INTEGER)').run(id, data.steam_app_id ?? null)
   getDb().prepare(`UPDATE game_list SET ${sets} WHERE id = @id`).run({ ...data, id })
   return getGameListItem(id)
 }
@@ -118,14 +121,10 @@ function deleteGameListItem(id) {
   getDb().prepare('DELETE FROM game_list WHERE id = ?').run(id)
 }
 
-// Distinct genre names across the game_list, for filter chips.
+const genreRows = () => getDb().prepare("SELECT id, genres, tags FROM game_list WHERE COALESCE(genres, '[]') != '[]' OR COALESCE(tags, '[]') != '[]'").all()
+// The genres the Game List's dropdown offers.
 function distinctGenres() {
-  const rows = getDb().prepare('SELECT genres FROM game_list WHERE genres IS NOT NULL').all()
-  const set = new Set()
-  for (const r of rows) {
-    try { for (const g of JSON.parse(r.genres)) set.add(g) } catch {}
-  }
-  return [...set].sort()
+  return require('../../lib/genreMatch').genresIn(genreRows())
 }
 
 // Persist a drag on one page of a (possibly filtered) view. Writing orders for

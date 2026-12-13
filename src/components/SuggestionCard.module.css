@@ -1,4 +1,4 @@
-/* The suggestion card: the same corner and surface as UninstalledCard and LaunchMissCard. */
+/* The suggestion card and UnknownGameCard: the same corner and surface as UninstalledCard and LaunchMissCard. */
 .card {
   position: fixed;
   right: var(--sp-16);
@@ -20,7 +20,8 @@
    game. And never over an open window (the rating window after a finish comes first). */
 :global(body:has([data-launch-miss])) .card,
 :global(body:has([data-uninstalled])) .card,
-:global(body:has([role="dialog"])) .card { display: none; }
+:global(body:has([role="dialog"])) .card,
+:global(body:has([data-unknown-game])) .card:not([data-unknown-game]) { display: none; }
 
 .head { display: flex; align-items: center; gap: var(--sp-10); min-width: 0; }
 .art {

@@ -1,0 +1,60 @@
+.panel {
+  grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--sp-10); min-width: 0; padding: var(--sp-16);
+  border-radius: var(--r-card); border: 1px solid var(--border); background: var(--surface-1);
+}
+.headRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-8); min-height: 30px; }
+.head {
+  display: flex; align-items: center; gap: var(--sp-8);
+  font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary);
+}
+.head svg { color: var(--a); }
+.zooms { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface-2); }
+.zoom {
+  min-width: 40px; height: 26px; padding: 0 10px; border: 0; border-radius: var(--r-pill); background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer;
+}
+.zoom:hover { color: var(--text-primary); }
+.zoomOn, .zoomOn:hover { background: color-mix(in srgb, var(--a) 18%, transparent); color: var(--a); }
+:global(html[data-accent-pale]) .zoomOn { background: var(--ad); box-shadow: inset 0 0 0 1px var(--ab); font-weight: 700; }
+
+.box { position: relative; height: 210px; min-width: 0; border-radius: 8px; outline: none; touch-action: pan-y; }
+.box:focus-visible { box-shadow: inset 0 0 0 2px var(--ab); }
+.box svg { display: block; }
+.grid { stroke: var(--border-subtle); stroke-width: 1; shape-rendering: crispEdges; }
+.floor { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
+.tick { fill: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tickYear { fill: var(--text-secondary); font-weight: 700; }
+.area { fill: color-mix(in srgb, var(--a) 11%, transparent); }
+.line { fill: none; stroke: var(--a); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.low { stroke: var(--success); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.85; }
+.cross { stroke: var(--text-muted); stroke-width: 1; }
+.dot { fill: var(--a); stroke: var(--surface-1); stroke-width: 2; }
+
+.tip {
+  position: absolute; top: 6px; z-index: 2; display: flex; flex-direction: column; gap: 3px; margin-left: 12px;
+  padding: 8px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-3);
+  box-shadow: var(--elev-2); white-space: nowrap; pointer-events: none; font-size: var(--fs-xs); color: var(--text-secondary);
+}
+.tipLeft { margin-left: -12px; transform: translateX(-100%); }
+.tipDay { font-weight: 600; }
+.tipPrice { display: flex; align-items: center; gap: 7px; }
+.tip b { font-size: var(--fs-md); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.tip s { color: var(--text-muted); }
+.pct { padding: 1px 5px; border-radius: 5px; background: #4c6b22; color: #beee11; font-weight: 800; }
+.tipSub { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+.lowRow { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.lowRow svg { color: var(--success); flex-shrink: 0; }
+.lowRow b { color: var(--text-primary); }
+.none { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-base); color: var(--text-secondary); }
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-8); }
+.note { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-xs); line-height: var(--lh-base); color: var(--text-muted); }
+.link { padding: 0; border: 0; background: none; color: var(--a); font: inherit; cursor: pointer; }
+.link:hover { text-decoration: underline; }
+.ghost {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px; border-radius: var(--r-pill);
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text-secondary);
+  font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.ghost:hover { border-color: color-mix(in srgb, var(--a) 50%, var(--border)); color: var(--a); }
+.srOnly { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; }

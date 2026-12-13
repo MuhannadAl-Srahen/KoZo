@@ -24,6 +24,7 @@ function userError(message) { const e = new Error(message); e.expected = true; r
 function bk() {
   try { require('./services/autoBackup').markDirty() } catch {}
   try { require('./services/cloudSync').markDirty() } catch {}
+  try { require('./services/gameTags').soon() } catch {}   // a new game has no tags yet
 }
 
 // Send an event to EVERY open renderer. Using getAllWindows()[0] alone was unsafe:
@@ -223,9 +224,11 @@ async function addLibraryGame(data, { quick = false } = {}) {
     })
   }
 
+  try { require('./services/gameTags').soon() } catch {}
   try { gameListQ.ensureListRowForGame(gamesQ.getGame(game.id) || game) } catch (e) {
     logger.warn('games:add: Game List sync failed', { message: e.message })
   }
+  claimPlays()
   bk()
   return game
 }
@@ -268,6 +271,7 @@ handle('games:linkSteam', async (id, { steam_app_id, name, exe_name, install_pat
   const fresh = gamesQ.getGame(game.id)
   try { gameListQ.ensureListRowForGame(fresh) } catch {}
   dropNameTwins(fresh)
+  claimPlays()
   const { downloadBanner } = require('./services/steamApi')
   downloadBanner(fresh.steam_app_id, fresh.id, capsule ? [capsule] : [])
     .then(p => { gamesQ.updateGame(fresh.id, { banner_local_path: p }); broadcast('game:updated', fresh.id) }).catch(() => {})
@@ -393,6 +397,13 @@ handle('shell:openExternal', (url) => {
 // Delete for good: the game with its sessions and achievements (both cascade).
 // Its Game List row stays, unlinked. The cover and banner files go too.
 // Play was pressed and the watched file never started: services/launchCheck.js.
+// Games played without being in KoZo: the corner card's list and its answer (services/unknownGames.js).
+handle('games:unknown', () => require('./services/unknownGames').list())
+handle('games:unknownAnswer', (key, what) => require('./services/unknownGames').answer(String(key || ''), what))
+// Its earlier plays come in as sessions as soon as a game is in the Library.
+function claimPlays() {
+  try { require('./services/unknownGames').claim() } catch (e) { logger.warn('games: earlier plays failed', { message: e.message }) }
+}
 handle('games:launchMiss', () => require('./services/launchCheck').current())
 handle('games:dismissLaunchMiss', (id) => { require('./services/launchCheck').dismiss(Number(id)); return true })
 handle('games:setWatchedExe', async (id, proc) => {
@@ -1742,6 +1753,8 @@ handle('app:whatsNew', async () => {
   if (!seen) return null
   return require('./services/appUpdater').notesFor(current)
 })
+// Settings > About > Report a problem: the text and the link, private details taken out. Sends nothing.
+handle('app:report', (opts) => require('./services/problemReport').report(opts || {}))
 // Settings > About > What's new: this version's notes, any time.
 handle('app:releaseNotes', () => require('./services/appUpdater').notesFor(require('../package.json').version))
 
@@ -2300,6 +2313,7 @@ handle('scanner:addGames', async (games) => {
       logger.warn('scanner:addGames failed for one game', { message: e.message, name: g.name })
     }
   }
+  if (added.length) claimPlays()
   if (bannerJobs.length) await Promise.allSettled(bannerJobs)
   if (added.length) broadcast('game:updated', null)
 
@@ -2330,6 +2344,7 @@ handle('steam:detectUser', () => require('./services/steamStatsWatcher').detectL
 // Settings > Connections > Steam accounts.
 handle('steam:accounts', () => require('./services/steamAccounts').listAccounts())
 handle('steam:accountState', () => require('./services/achievementSync').accountState())
+handle('steam:hoursFor', (gameId) => require('./services/steamAccounts').hoursFor(gameId))
 handle('steam:useAccount', (steamId) => require('./services/steamAccounts').useAccount(steamId))
 handle('steam:setAccountMode', (steamId, mode) => require('./services/steamAccounts').setMode(steamId, mode))
 handle('steam:removeForeign', () => require('./services/steamAccounts').removeForeign())
@@ -2359,10 +2374,20 @@ handle('deals:list', (opts) => require('./services/deals').getDeals(opts || {}))
 handle('deals:markSeen', () => require('./services/deals').markSeen())
 // The next page of Steam's sales, when Discounts is scrolled to its end.
 handle('deals:more', () => require('./services/deals').moreDeals())
+// Every sale in one genre, for a search like "Horror" on Discounts.
+handle('deals:byGenre', (tagId, page) => require('./services/deals').dealsByGenre(tagId, page))
 handle('deals:saleMap', () => require('./services/deals').saleMap())
 handle('deals:unseen', () => require('./services/deals').unseen())
 handle('deals:unseenDetails', () => require('./services/deals').unseenDetails())
 handle('deals:gamePrices', (appid) => require('./services/deals').gamePrices(appid))
+handle('deals:priceHistory', (appid) => require('./services/deals').priceHistory(appid))
+// The user's own IsThereAnyDeal key (Settings > Connections > Advanced), kept only once accepted.
+handle('deals:setHistoryKey', async (key) => {
+  const clean = String(key || '').trim()
+  const t = await require('./services/priceHistory').testKey(clean)
+  if (t.valid) settingsQ.setSetting('itad_key', clean)
+  return t
+})
 handle('deals:setTarget', (appid, cents, meta) => require('./services/deals').setTarget(appid, cents, meta))
 // Right-click "Tell me at its lowest price": an alert at the deepest discount it has had.
 handle('deals:alertAtLowest', (appid, meta) => require('./services/deals').alertAtLowest(appid, meta))
@@ -2390,6 +2415,9 @@ handle('steam:news', (appid) => require('./services/steamNews').getNews(appid))
 handle('steam:similar', (appId) => require('./services/steamApi').similarGames(Number(appId)))
 // The second batch, when Games like is scrolled to its end.
 handle('steam:similarMore', (appId) => require('./services/steamApi').similarMore(Number(appId)))
+// Searching by genre: Steam's tags by name, and the games that carry one.
+handle('steam:tags', async () => [...await require('./services/steamApi').getTagNames()].map(([id, name]) => ({ id, name })))
+handle('steam:byGenre', (tagId, opts) => require('./services/steamApi').gamesByGenre(tagId, opts || {}))
 handle('steam:appAssets', async (appIds) => Object.fromEntries(await require('./services/steamApi').getAppAssets(appIds, { allowStale: true })))
 
 // Called when the Upcoming tab opens: warms the store-details cache for every
@@ -2484,7 +2512,7 @@ handle('sgdb:test', (key) => require('./services/steamGridDb').testKey(key))
 // Which keys KoZo brings itself (Settings shows "built in" for those).
 handle('keys:builtIn', () => {
   const d = require('./defaults')
-  return { steamgriddb: !!d.STEAMGRIDDB_KEY, discord: !!d.DISCORD_CLIENT_ID, discordId: d.DISCORD_CLIENT_ID || null }
+  return { steamgriddb: !!d.STEAMGRIDDB_KEY, priceHistory: !!d.ITAD_KEY, discord: !!d.DISCORD_CLIENT_ID, discordId: d.DISCORD_CLIENT_ID || null }
 })
 handle('sgdb:search', (name) => require('./services/steamGridDb').searchGame(name))
 // Rate a finished game 1 to 10. The rating lives on the Game List row; a
@@ -2507,6 +2535,15 @@ handle('gameList:rate', ({ listId = null, gameId = null } = {}, rating) => {
 // Every finished game, Library and Game List together (linked ones once),
 // for the Finished tab: cover, rating, playtime, achievements, finish date.
 handle('games:finished', () => require('./db/queries/games').listFinishedGames())
+// The Finished page's own order (drag and drop): every finished game as [{ game_id, list_id }].
+handle('games:orderFinished', (entries) => {
+  if (!Array.isArray(entries)) return false
+  const done = require('./db/queries/games').orderFinished(entries)
+  bk()
+  return done
+})
+// Hours in the last 30 days per game (Games like's "Because you played").
+handle('games:playedLately', () => require('./db/queries/games').playedLately())
 
 // Untrack a release from the Steam calendar. A row still marked Upcoming was
 // only ever on the list because it was tracked, so it goes; a game you also
@@ -3050,6 +3087,11 @@ handle('overlay:addUnknownGame', (data) => {
   })
   return true
 })
+// "Never ask" on the same message: the corner card stays quiet about it too.
+handle('overlay:neverUnknownGame', (d) => {
+  if (d?.exe_name && d.install_path) require('./services/unknownGames').neverPath(path.join(String(d.install_path), String(d.exe_name)))
+  return true
+})
 
 // Fire a sample achievement so the user can verify the overlay + in-app toast
 // work, independent of Steam (used by the Settings "Test notification" button).
@@ -3116,8 +3158,9 @@ handle('overlay:test', () => {
 // ── Backup / Restore (Import) ─────────────────────────────────────────────────
 // Paths are per-machine (a restore on a new PC must keep the folders just set up there) and
 // the API key is never exported: keep the local values.
-const LOCAL_SETTINGS = new Set(['steam_foreign_found', 'sync_folder', 'auto_backup_dir', 'saves_backup_dir', 'backup_base', 'backup_copy_dir', 'backup_copy_error', 'steam_api_key', 'steamgriddb_key',
-  'gdrive_token', 'gdrive_folder_id', 'gdrive_email', 'gdrive_last_sync', 'gdrive_last_result', 'gdrive_error', 'gdrive_client_id', 'gdrive_client_secret', 'install_id', 'backup_defaults_v1', 'drive_news_seen', 'launch_miss_dismissed', 'steam_store_cc'])
+const LOCAL_SETTINGS = new Set(['steam_foreign_found', 'sync_folder', 'auto_backup_dir', 'saves_backup_dir', 'backup_base', 'backup_copy_dir', 'backup_copy_error', 'steam_api_key', 'steamgriddb_key', 'itad_key',
+  'gdrive_token', 'gdrive_folder_id', 'gdrive_email', 'gdrive_last_sync', 'gdrive_last_result', 'gdrive_error', 'gdrive_client_id', 'gdrive_client_secret', 'install_id', 'backup_defaults_v1', 'drive_news_seen', 'launch_miss_dismissed', 'steam_store_cc',
+  'unknown_games', 'unknown_never', 'pw_evaluated_exes_v2'])
 
 // The phone sign-in and Google Drive belong to this PC too. KoZo never exports them
 // (autoBackup SECRET_SETTINGS), but a restore took them from a file that had them: a crafted
@@ -3582,6 +3625,30 @@ handle('stats:year', (year) => {
   const finished = require('./db/queries/games').listFinishedGames()
   return require('./db/queries/yearReview').yearReview(year, finished)
 })
+// The share picture is shown small to fit the window. With `out` (its own width) that part of the
+// page is drawn again at its real size instead of copied from the screen, so it comes out sharp.
+// null when it can't be done (DevTools has the page, or no answer): the screen's copy is used.
+async function captureSharp(win, rect) {
+  const { nativeImage, screen } = require('electron')
+  const out = Math.round(Number(rect.out)), outH = Math.round(Number(rect.outHeight))
+  // Half a pixel in from each edge, so nothing beside the card shows as a thin line.
+  const clip = { x: rect.x + 0.5, y: rect.y + 0.5, width: rect.width - 1, height: rect.height - 1 }
+  const dbg = win.webContents.debugger
+  if (dbg.isAttached()) return null
+  try {
+    const screenScale = screen.getDisplayMatching(win.getBounds()).scaleFactor || 1
+    dbg.attach('1.3')
+    const res = await Promise.race([
+      dbg.sendCommand('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: Math.min(6, out / clip.width / screenScale) } }),
+      new Promise(r => setTimeout(() => r(null), 5000)),
+    ])
+    const image = res?.data ? nativeImage.createFromBuffer(Buffer.from(res.data, 'base64')) : null
+    return image && !image.isEmpty() ? image.resize({ width: out, height: outH, quality: 'best' }) : null
+  } catch (e) {
+    logger.warn('share picture: copied from the screen', { error: e.message })
+    return null
+  } finally { try { dbg.detach() } catch {} }
+}
 // A picture of part of the window, for sharing a year. rect is in window pixels
 // (the page converts from its own, as it knows the UI scale). 'probe' writes
 // nothing anywhere: it's how the smoke test checks a real picture comes out.
@@ -3593,7 +3660,7 @@ handle('stats:captureCard', async (rect, action, year) => {
     x: Math.max(0, Math.round(Number(rect?.x) || 0)), y: Math.max(0, Math.round(Number(rect?.y) || 0)),
     width: Math.max(1, Math.round(Number(rect?.width) || 0)), height: Math.max(1, Math.round(Number(rect?.height) || 0)),
   }
-  const image = await win.webContents.capturePage(area)
+  const image = (rect?.out > 0 && rect.outHeight > 0 && rect.width > 1 && await captureSharp(win, rect)) || await win.webContents.capturePage(area)
   if (image.isEmpty()) throw new Error('Could not take the picture. Try again with KoZo on screen.')
   if (action === 'probe') {
     const { width, height } = image.getSize()

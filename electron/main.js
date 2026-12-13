@@ -505,6 +505,10 @@ Close any program that may be using it and start KoZo again.`)
   setTimeout(() => {
     watcher.runWhenIdle('genreBackfill', () => require('./services/steamApi').runGenreBackfill().catch(() => {}))
   }, 8000)
+  // Steam's tags for a search by genre: a request per 50 games, only for those without any.
+  setTimeout(() => {
+    watcher.runWhenIdle('gameTags', () => require('./services/gameTags').start().catch(() => {}))
+  }, 10000)
 
   // Automatic achievement catch-up on startup, so unlocks earned while KoZo was
   // closed appear on their own — no manual sync button needed, ever. Both

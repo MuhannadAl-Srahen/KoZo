@@ -20,7 +20,7 @@ import PlanMonthModal from '../components/modals/PlanMonthModal'
 import BulkEditModal from '../components/modals/BulkEditModal'
 import UndoBar from '../components/ui/UndoBar'
 import useCardZoom from '../lib/useCardZoom'
-import { LIBRARY_TABS, tabOf, countTabs, shownTabs, settleTab, startTab, matchesStatus } from '../lib/libraryTabs'
+import { LIBRARY_TABS, tabOf, countTabs, shownTabs, settleTab, startTab } from '../lib/libraryTabs'
 import { useAppearance } from '../context/AppearanceContext'
 import { CardSkeletonGrid } from '../components/ui/Skeleton'
 import s from './Library.module.css'
@@ -85,12 +85,6 @@ const TAB_META = {
   hidden:   { label: 'Hidden',   Icon: IconEyeOff, color: 'var(--text-muted)', hint: 'Hidden games are still tracked and still count in your stats' },
   removed:  { label: 'Removed',  Icon: IconArchive, color: 'var(--text-muted)', hint: 'Not in your Library. Hours, sessions and achievements are kept' },
 }
-// The status dropdown on Current (On hold, Finished and Dropped are tabs).
-const CURRENT_STATUSES = [
-  { value: 'playing', label: 'Playing' },
-  { value: 'none',    label: 'No status' },
-]
-const CURRENT_STATUS_VALUES = new Set(CURRENT_STATUSES.map(o => o.value))
 
 // Module-level cache so navigating back to the Library renders the grid instantly from
 // memory and refreshes silently, instead of flashing empty on every visit. (The Games,
@@ -127,20 +121,13 @@ export default function Library() {
     return SORT_VALUES.has(saved) ? saved : 'last_played'
   })
   // Which tab is shown: Current, On hold, Finished, Dropped, Hidden or Removed.
-  const [tab, setTabState] = useState(() => {
-    let savedStatus = ''
-    try { savedStatus = localStorage.getItem('kozo:status:library') || '' } catch {}
-    return startTab({ show: new URLSearchParams(location.search).get('show'), remembered: libraryTab, savedStatus })
-  })
-  const [statusFilter, setStatusFilter] = useState(() => {
-    try { const v = localStorage.getItem('kozo:status:library') || ''; return CURRENT_STATUS_VALUES.has(v) ? v : '' } catch { return '' }
-  })
-  // Once: the old folding rows' saved state goes, and an old On hold / Finished / Dropped filter is a tab now.
+  const [tab, setTabState] = useState(() => startTab({ show: new URLSearchParams(location.search).get('show'), remembered: libraryTab }))
+  // Once: the saved state of the old folding rows and of the status dropdown goes (the tabs say it now).
   useEffect(() => {
     try {
       localStorage.removeItem('kozo:library-shelves')
       localStorage.removeItem('kozo:show-hidden')
-      if (!CURRENT_STATUS_VALUES.has(localStorage.getItem('kozo:status:library') || '')) localStorage.setItem('kozo:status:library', '')
+      localStorage.removeItem('kozo:status:library')
     } catch {}
   }, [])
   const [planIds, setPlanIds] = useState(null)   // game ids for the Plan-for-month modal
@@ -388,6 +375,7 @@ export default function Library() {
 
   // Memoized: new objects on every render made every (memoized) card redraw anyway.
   const allGamesWithLive = useMemo(() => games.map(g => ({ ...g, _isLive: liveIds.has(g.id) })), [games, liveIds])
+  // The search looks at the name and the game file.
   // One grid, one tab at a time: every game has exactly one tab (lib/libraryTabs.js), and each
   // tab gets the same search, sort, sizes, select mode and menus.
   const q = search.trim().toLowerCase()
@@ -403,10 +391,10 @@ export default function Library() {
   const tabMatches = useMemo(() => (q ? countTabs(allGamesWithLive, matchesSearch) : tabCounts), [q, allGamesWithLive, tabCounts, matchesSearch])
   const visibleTabs = shownTabs(tabCounts, offTabs)
   const gamesWithLive = useMemo(() => sortGames(
-    allGamesWithLive.filter(g => tabOf(g) === tab && matchesSearch(g) && (tab !== 'current' || matchesStatus(g, statusFilter))),
-    sortBy), [allGamesWithLive, tab, matchesSearch, statusFilter, sortBy])
+    allGamesWithLive.filter(g => tabOf(g) === tab && matchesSearch(g)),
+    sortBy), [allGamesWithLive, tab, matchesSearch, sortBy])
   const allSelected = gamesWithLive.length > 0 && selectedIds.size === gamesWithLive.length
-  // Matches for the search that sit in other tabs.
+  // Matches that sit in other tabs.
   const elsewhere = q ? visibleTabs.filter(k => k !== tab && tabMatches[k] > 0) : []
   // A tab that emptied (the last removed game restored, the last finished one set back) closes.
   useEffect(() => {
@@ -546,23 +534,7 @@ export default function Library() {
           />
           </div>
 
-          {/* Status filter, on Current only: On hold, Finished and Dropped are tabs */}
-          {tab === 'current' && (
-          <div className={s.selectSlot} style={{ '--slot': '140px' }}>
-          <SearchableSelect
-            value={statusFilter}
-            onChange={v => {
-              const next = v || ''
-              setStatusFilter(next)
-              localStorage.setItem('kozo:status:library', next)
-            }}
-            options={CURRENT_STATUSES}
-            placeholder="All statuses"
-            searchable={false}
-            width="100%"
-          />
-          </div>
-          )}
+          <div className={s.spacer} />
 
           <button
             className={s.btnSecondary}
@@ -723,7 +695,7 @@ export default function Library() {
                     style={{ '--st': meta.color }}
                     onClick={() => changeTab(k)}>
                     {meta.Icon ? <meta.Icon size={13} stroke={1.7} /> : <span className={s.tabDot} />}
-                    {meta.label} <span className={s.tabCount}>{q ? tabMatches[k] : tabCounts[k]}</span>
+                    {meta.label} <span className={s.tabCount}>{tabMatches[k]}</span>
                   </button>
                 </React.Fragment>
               )
@@ -796,7 +768,7 @@ export default function Library() {
         )}
 
         {/* Every game is on hold, finished, dropped, hidden or removed */}
-        {!loading && games.length > 0 && gamesWithLive.length === 0 && !elsewhere.length && tab === 'current' && !q && !statusFilter && (
+        {!loading && games.length > 0 && gamesWithLive.length === 0 && !elsewhere.length && tab === 'current' && !q && (
           <EmptyState
             Icon={IconDeviceGamepad2}
             title="Nothing left to play"
@@ -805,7 +777,7 @@ export default function Library() {
           />
         )}
 
-        {!loading && games.length > 0 && gamesWithLive.length === 0 && !elsewhere.length && (q || statusFilter || tab !== 'current') && (
+        {!loading && games.length > 0 && gamesWithLive.length === 0 && !elsewhere.length && (q || tab !== 'current') && (
           <EmptyState
             Icon={IconDeviceGamepad2}
             title={search ? `No games match "${search}"` : 'Nothing matches these filters'}
@@ -815,8 +787,6 @@ export default function Library() {
               Icon: IconX,
               onClick: () => {
                 setSearch('')
-                setStatusFilter('')
-                localStorage.setItem('kozo:status:library', '')
               },
             }}
           />

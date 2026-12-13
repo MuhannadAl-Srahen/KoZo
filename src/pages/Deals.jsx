@@ -19,6 +19,9 @@ import { timeAgo } from '../lib/utils'
 import useNearEnd from '../lib/useNearEnd'
 import { keepShown } from '../lib/endless'
 import { matchesSearch } from '../lib/searchRank'
+import { genreTags, hasGenre } from '../lib/genres'
+import SearchableSelect from '../components/ui/SearchableSelect'
+import useSteamTags from '../lib/useSteamTags'
 import s from './Deals.module.css'
 import t from '../styles/pillTabs.module.css'
 
@@ -51,7 +54,8 @@ const CHUNK = 24
 let dealsCache = null   // module cache: a revisit paints at once
 
 
-// "Prices for Jordan": the country Steam's store prices this PC for (services/deals.js).
+// Check now's tooltip says whose prices these are: the country Steam's store gives this PC
+// (services/deals.js). It was a line in the bar, and the maker had no need for it.
 function regionName(cc) {
   try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc } catch { return cc }
 }
@@ -225,6 +229,13 @@ export default function Deals() {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState(null)        // null = not searched; [] = nothing on Steam
   const [hitsBusy, setHitsBusy] = useState(false)
+  // The Genre dropdown in the bar ("Horror"), for both tabs: every sale Steam has in it, a page at a time
+  // (deals:byGenre), beside the deals already here that match.
+  const genres = genreTags(useSteamTags())
+  const [genreId, setGenreId] = useState(null)
+  const genre = genres.find(g => g.id === genreId) || null
+  const [genreDeals, setGenreDeals] = useState(null)   // { id, deals, page, more }
+  const [genreBusy, setGenreBusy] = useState(false)
   const searchRef = useRef(null)
   const zoomStyle = useCardZoom('deals', 'grid', { grid: 260 }, { min: 200, max: 440 })
   // Deals | My games. In the address (?tab=mine) so a notification can open My games.
@@ -283,6 +294,11 @@ export default function Deals() {
 
   const sorted = useMemo(() => {
     let list = data?.deals || []
+    if (genre && genreDeals?.id === genre.id) {
+      const have = new Set(list.map(g => Number(g.appid)))
+      list = [...list, ...genreDeals.deals.filter(g => !have.has(Number(g.appid)))]
+    }
+    if (genre) list = list.filter(g => hasGenre(g, genre.name))
     if (filter === 'deep') list = list.filter(g => g.price.pct >= 75)
     else if (filter === 'lowest') list = list.filter(g => g.low === 'lowest')
     else if (filter === 'match') list = list.filter(g => g.match >= 35)
@@ -295,12 +311,12 @@ export default function Deals() {
     }[sort]
     if (query.trim()) list = list.filter(g => matchesSearch(g.name, query))
     return [...list].sort(by)
-  }, [data, filter, sort, query])
+  }, [data, filter, sort, query, genre?.id, genreDeals])
 
   // Cards already on screen keep their places when a new page of sales arrives; a new filter,
   // sort or search starts from the top.
   const orderRef = useRef([])
-  const viewKey = `${filter}|${sort}|${query}`
+  const viewKey = `${filter}|${sort}|${query}|${genre?.id || ''}`
   const viewRef = useRef(viewKey)
   if (viewRef.current !== viewKey) { viewRef.current = viewKey; orderRef.current = [] }
   const deals = useMemo(() => keepShown(orderRef.current, sorted), [sorted, viewKey])
@@ -311,11 +327,40 @@ export default function Deals() {
   // A sparse filter (Lowest price ever) can find nothing new on page after page: once a page
   // added nothing to what this view shows, stop asking until the view changes.
   const [moreStopped, setMoreStopped] = useState(false)
-  useEffect(() => { setShown(PAGE); setMoreStopped(false); setMoreError(null) }, [filter, sort, query])
+  useEffect(() => { setShown(PAGE); setMoreStopped(false); setMoreError(null) }, [filter, sort, query, genre?.id])
 
   const searching0 = !!query.trim()
-  const canFetch = !!data?.more && !searching0 && !moreStopped
+  const genreMore = !!genre && (genreBusy || genreDeals?.id !== genre.id || genreDeals.more)
+  const canFetch = genre ? !searching0 && genreMore : !searching0 && !!data?.more && !moreStopped
+  // The next page of a genre's sales. Up to three rounds: a page can hold few good ones.
+  const genreRef = useRef(null)
+  genreRef.current = genre?.id ?? null
+  const fetchGenre = useCallback(async (id, from = 0, kept = []) => {
+    setGenreBusy(true); setMoreError(null)
+    let page = from, deals = kept, more = true, failed = null, added = 0
+    for (let round = 0; round < 3 && more && added < 12 && !failed; round++) {
+      const res = await window.kozo?.api?.deals?.byGenre?.(id, page)
+      if (genreRef.current !== id) return   // another genre by now
+      if (!res?.ok) { failed = res?.error || 'Steam did not answer.'; break }
+      const have = new Set(deals.map(g => Number(g.appid)))
+      const fresh = res.data.deals.filter(g => !have.has(Number(g.appid)))
+      deals = [...deals, ...fresh]; added += fresh.length; more = res.data.more; page++
+    }
+    setGenreBusy(false)
+    setGenreDeals({ id, deals, page, more })
+    if (failed) setMoreError(failed)
+  }, [])
+  useEffect(() => {
+    setGenreDeals(null); setGenreBusy(false)
+    if (!genre) return
+    fetchGenre(genre.id)
+  }, [genre?.id, fetchGenre])
+
   const fetchMore = useCallback(async () => {
+    if (genre) {
+      if (!genreBusy) fetchGenre(genre.id, genreDeals?.id === genre.id ? genreDeals.page : 0, genreDeals?.id === genre.id ? genreDeals.deals : [])
+      return
+    }
     if (moreBusy) return
     setMoreBusy(true); setMoreError(null)
     const before = deals.length
@@ -327,7 +372,11 @@ export default function Deals() {
     setData(dealsCache)
     // How many of the new ones this view shows: the next render tells; compared by count.
     pendingCheck.current = before
-  }, [moreBusy, deals.length])
+  }, [moreBusy, deals.length, genre?.id, genreBusy, genreDeals, fetchGenre])
+  // A genre with a sparse filter on can show nothing from its first pages: ask for the next.
+  useEffect(() => {
+    if (genre && deals.length === 0 && canFetch && !genreBusy && !moreError && genreDeals?.id === genre.id) fetchMore()
+  }, [genre?.id, deals.length, canFetch, genreBusy, moreError, genreDeals, fetchMore])
   const pendingCheck = useRef(null)
   useEffect(() => {
     if (pendingCheck.current == null) return
@@ -340,7 +389,7 @@ export default function Deals() {
   }, [shown, deals.length, canFetch, moreError, fetchMore])
   const endRef = useRef(null)
   const dealsEnd = shown >= deals.length && !canFetch
-  useNearEnd(endRef, onReach, { enabled: !!data && deals.length > 0 && !dealsEnd, key: `${shown}:${deals.length}:${canFetch}` })
+  useNearEnd(endRef, onReach, { enabled: !!data && deals.length > 0 && !dealsEnd, key: `${shown}:${deals.length}:${canFetch}:${genreBusy}` })
 
   // Steam's own search, a moment after typing stops.
   useEffect(() => {
@@ -395,11 +444,12 @@ export default function Deals() {
   const isNewAlert = (a) => !!fresh?.reached.has(Number(a.appid))
   // New ones first, in the order Steam's answer gave the rest.
   const newFirst = (list, isNew) => [...list.filter(isNew), ...list.filter(x => !isNew(x))]
-  const yours = newFirst((data?.yours || []).filter(g => matchesSearch(g.name, query)), isNewSale)
+  const inGenre = (g) => !genre || hasGenre(g, genre.name)
+  const yours = newFirst((data?.yours || []).filter(g => matchesSearch(g.name, query) && inGenre(g)), isNewSale)
   const us = data?.cc === 'US'
-  const alerts = newFirst((data?.alerts || []).filter(a => matchesSearch(a.name, query)), isNewAlert)
+  const alerts = newFirst((data?.alerts || []).filter(a => matchesSearch(a.name, query) && inGenre(a)), isNewAlert)
   // Steam hits that aren't already a card or an alert on this page.
-  const listed = new Set([...(data?.deals || []), ...(data?.yours || []), ...(data?.alerts || [])].map(g => Number(g.appid)))
+  const listed = new Set([...(data?.deals || []), ...(genreDeals?.deals || []), ...(data?.yours || []), ...(data?.alerts || [])].map(g => Number(g.appid)))
   const steamHits = (hits || []).filter(h => !listed.has(Number(h.steam_app_id))).slice(0, 8)
   const reachedCount = alerts.filter(a => a.state === 'reached').length
   const newMine = mineViewed ? 0 : (fresh ? yours.filter(isNewSale).length + alerts.filter(isNewAlert).length : 0)
@@ -435,18 +485,16 @@ export default function Deals() {
             </button>
           )}
         </div>
-        <div className={s.spacer} />
-        <CardSizeSlider pageKey="deals" view="grid" defaults={{ grid: 260 }} opts={{ min: 200, max: 440 }} />
-        {data?.at && <span className={s.updated} title="The prices Steam's store gives this PC">Prices for {regionName(data.cc)}, checked {timeAgo(data.at)}</span>}
-        <button type="button" className={s.ghostBtn} onClick={() => load(true)} disabled={refreshing}>
-          <IconRefresh size={14} className={refreshing ? 'spin' : ''} /> {refreshing ? 'Checking…' : 'Check now'}
-        </button>
-      </div>
-
-      <div className={t.tabRow}>
-        <div className={t.tabs} role="tablist" aria-label="Discounts">
+        {genres.length > 0 && (
+          <div className={s.genrePick} data-deals-genre>
+            <SearchableSelect value={genreId} onChange={v => setGenreId(Number(v) || null)} placeholder="All genres" width="100%"
+              options={genres.map(g => ({ value: g.id, label: g.name }))} />
+          </div>
+        )}
+        <div className={`${t.tabs} ${t.inBar}`} role="tablist" aria-label="Discounts">
           {tabs.map(x => (
             <button key={x.key} type="button" role="tab" aria-selected={tab === x.key} data-deals-tab={x.key}
+              title={searching ? 'While you search, matches from both tabs show' : undefined}
               className={`${t.tab} ${tab === x.key ? t.tabOn : ''} ${searching && x.count === 0 ? t.tabNone : ''}`}
               onClick={() => setTab(x.key)}>
               <x.Icon size={14} stroke={1.7} /> {x.label}
@@ -455,7 +503,12 @@ export default function Deals() {
             </button>
           ))}
         </div>
-        {searching && <span className={s.updated}>Showing matches from both tabs</span>}
+        <div className={s.spacer} />
+        <CardSizeSlider pageKey="deals" view="grid" defaults={{ grid: 260 }} opts={{ min: 200, max: 440 }} />
+        <button type="button" className={s.ghostBtn} onClick={() => load(true)} disabled={refreshing} aria-label="Check now"
+          title={data?.at ? `Check the prices again. Now: prices for ${regionName(data.cc)}, checked ${timeAgo(data.at)}` : 'Check the prices again'}>
+          <IconRefresh size={14} className={refreshing ? 'spin' : ''} /> <span className={s.btnLabel}>{refreshing ? 'Checking…' : 'Check now'}</span>
+        </button>
       </div>
 
       <div className={s.content}>
@@ -479,13 +532,6 @@ export default function Deals() {
           <EmptyState Icon={IconDiscount2} title="Couldn't load the sales" desc={error} action={{ label: 'Try again', Icon: IconRefresh, onClick: () => load(true) }} />
         ) : (
           <>
-            {!searching && showDeals && data?.taste?.length > 0 && (
-              <div className={s.taste}>
-                <IconSparkles size={14} /> Ranked for you: you play a lot of
-                {data.taste.map(t => <span key={t} className={s.tasteChip}>{t}</span>)}
-              </div>
-            )}
-
             {showMine && alerts.length > 0 && (
               <section className={s.section} data-deals-alerts>
                 <div className={s.sectionHead}>
@@ -506,7 +552,7 @@ export default function Deals() {
               </div>
               {!data ? <DealsSkeleton count={3} /> : yours.length === 0 ? (
                 <p className={s.quiet}>
-                  {data.wantedCount
+                  {genre && data.yours?.length ? `None of your games on sale is in ${genre.name}.` : data.wantedCount
                     ? `None of the ${data.wantedCount} games you want is on sale right now. KoZo checks every few hours and puts a badge on Discounts when one is.`
                     : 'Add games you want to your Game List (Want to play) and KoZo tells you the moment one goes on sale.'}
                 </p>
@@ -519,7 +565,7 @@ export default function Deals() {
 
             {showDeals && <section className={s.section}>
               <div className={s.sectionHead}>
-                <IconDiscount2 size={15} /> Best deals for you
+                <IconDiscount2 size={15} /> {genre ? `${genre.name} games on sale` : 'Best deals for you'}
                 {data && <span className={s.count}>{deals.length}{canFetch ? '+' : ''}</span>}
               </div>
               <div className={s.filters}>
@@ -534,10 +580,11 @@ export default function Deals() {
                   ))}
                 </div>
               </div>
-              {!data ? <DealsSkeleton /> : deals.length === 0 ? (
+              {!data || (genre && deals.length === 0 && (genreBusy || canFetch) && !moreError) ? <DealsSkeleton /> : deals.length === 0 ? (
                 searching
-                  ? <p className={s.quiet} data-deals-nomatch>No game on sale here matches “{query.trim()}”.{steamHits.length ? ' Steam has it below: open it for its price.' : ''}</p>
-                  : <EmptyState Icon={IconDiscount2} title="Nothing matches" desc="Try another filter." />
+                  ? <p className={s.quiet} data-deals-nomatch>No game on sale here matches “{query.trim()}”.{moreError ? ` ${moreError}` : ''}{steamHits.length ? ' Steam has it below: open it for its price.' : ''}</p>
+                  : <EmptyState Icon={IconDiscount2} title="Nothing matches" desc={moreError || 'Try another filter.'}
+                      action={genre && moreError ? { label: 'Try again', Icon: IconRefresh, onClick: () => fetchMore() } : undefined} />
               ) : (
                 <>
                   <div className={s.grid} style={zoomStyle} data-deals-grid>
@@ -545,15 +592,15 @@ export default function Deals() {
                   </div>
                   {!dealsEnd && (
                     <div ref={endRef} className={s.loadMore} data-deals-more>
-                      {shown >= deals.length && moreBusy && <DealsSkeleton count={3} />}
-                      {shown >= deals.length && moreError && !moreBusy && (
+                      {shown >= deals.length && (moreBusy || genreBusy) && <DealsSkeleton count={3} />}
+                      {shown >= deals.length && moreError && !moreBusy && !genreBusy && (
                         <button type="button" className={s.moreRetry} onClick={() => { setMoreError(null); fetchMore() }}>
                           <IconRefresh size={14} /> {moreError} Try again
                         </button>
                       )}
                     </div>
                   )}
-                  {dealsEnd && !searching0 && (
+                  {dealsEnd && !searching0 && !genre && (
                     <p className={s.endLine} data-deals-end>That's every deal for now. KoZo checks again every few hours.</p>
                   )}
                 </>

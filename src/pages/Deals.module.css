@@ -1,12 +1,20 @@
 .page { composes: page from '../styles/page.module.css'; }
-.toolbar { composes: toolbar from '../styles/page.module.css'; flex-wrap: wrap; }
-.pageTitle { composes: pageTitle from '../styles/page.module.css'; }
+/* One row: title, search, genre, tabs, size, Check now. Narrow: the search shrinks, Check now folds to
+   its icon (it keeps its tooltip), then the title goes. */
+.toolbar { composes: toolbar from '../styles/page.module.css'; flex-wrap: nowrap; container-type: inline-size; }
+.toolbar > .ghostBtn { flex-shrink: 0; }
+.pageTitle { composes: pageTitle from '../styles/page.module.css'; flex-shrink: 0; white-space: nowrap; }
+@container (max-width: 900px) {
+  .btnLabel { display: none; }
+  .toolbar > .ghostBtn { padding: 0 10px; }
+}
+@container (max-width: 760px) { .toolbar > .pageTitle { display: none; } }
 .content { composes: content from '../styles/page.module.css'; display: flex; flex-direction: column; gap: var(--sp-20); }
 .spacer { flex: 1; }
 /* Search (the same box as the Library's and the Game List's). */
 .searchBox {
   display: flex; align-items: center; gap: 6px; padding: 0 8px;
-  flex: 1 1 160px; min-width: 120px; max-width: 260px;
+  flex: 1 1000 160px; min-width: 120px; max-width: 260px;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-input);
   transition: border-color 0.12s;
 }
@@ -16,7 +24,6 @@
 .searchInput::placeholder { color: var(--text-muted); }
 .searchClear { display: flex; align-items: center; padding: 2px; color: var(--text-muted); background: none; border: none; cursor: pointer; }
 .searchClear:hover { color: var(--text-secondary); }
-.updated { font-size: var(--fs-xs); color: var(--text-muted); }
 
 .ghostBtn, .buyBtn {
   display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: var(--r-pill);
@@ -29,12 +36,6 @@
 .buyBtn:hover { filter: brightness(1.08); }
 .addedNote { display: inline-flex; align-items: center; gap: 6px; color: var(--success); font-size: var(--fs-sm); font-weight: 700; }
 
-.taste { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-secondary); }
-.taste > svg { color: var(--a); }
-.tasteChip {
-  padding: 2px 10px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 600;
-  background: color-mix(in srgb, var(--a) 14%, transparent); color: var(--a);
-}
 
 .section { display: flex; flex-direction: column; gap: var(--sp-12); }
 .sectionHead {
@@ -48,7 +49,10 @@
   color: var(--text-muted); font-size: var(--fs-sm); line-height: var(--lh-base);
 }
 
-.filters { display: flex; flex-wrap: wrap; gap: var(--sp-10); }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-10); }
+/* In the bar beside the search, like the Game List's (the maker: "put the genre on the top bar
+   with the search"). */
+.genrePick { flex: 0 10 160px; min-width: 104px; }
 .seg { display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 2px; border-radius: var(--r-pill); background: var(--surface-1); border: 1px solid var(--border); }
 .segBtn {
   height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-pill); background: transparent;

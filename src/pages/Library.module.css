@@ -15,6 +15,10 @@
 /* The primary button never drops to a line of its own: first the buttons fold to icons
    (they keep a tooltip), then the title goes. The search and dropdowns give way as well. */
 .oneRow { flex-wrap: nowrap; }
+/* Finding on the left (title, search, dropdown), doing at the right edge: on a wide window the
+   whole row sat bunched up on the left (the maker). The search fills first, up to its limit. */
+.spacer { flex: 1 1 0; min-width: 0; margin-left: calc(-1 * var(--sp-8)); }
+.oneRow > .searchBox { flex-grow: 1000; max-width: 340px; }
 .oneRow > .btnSecondary, .oneRow > .btnPrimary, .oneRow > .viewToggle, .oneRow > .pageTitle { flex-shrink: 0; white-space: nowrap; }
 .selectSlot { flex: 0 1 var(--slot); min-width: 104px; }
 @container (max-width: 1160px) {

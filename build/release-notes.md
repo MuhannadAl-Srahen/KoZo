@@ -1,14 +1,21 @@
-KoZo 1.16.4
+KoZo 1.17.0
 
-Discounts names what's new, Upcoming's search is easier to read, and KoZo no longer stalls when it starts.
+Your year and Big Picture have a new look, games you forgot to add keep their hours, and you can filter by genre.
 
-New in 1.16.4
-• Discounts says what's new: when its badge shows a number, Discounts opens on My games, names the new sales and price alerts at the top, and puts them first in their lists.
-• Upcoming search: games on Steam's calendar that match show as cards by month, soonest first, instead of weeks of empty days, with games from Steam's store right under them and their release dates. The calendar's choices fold into one button while you search.
+New in 1.17.0
+• Your year: a new page built from your own games, with the art of the one you played most, months you can click to see what you played then, and a shelf of what you finished.
+• Share your year: five styles to pick from (Posters, Cinematic, Wall, Numbers and a tall Story), and every game's poster shows whole.
+• Big Picture: the text stays easy to read over bright art, more of your games fit on the screen, and Home has Play and Details right beside the game's name.
+• Forgotten games: play a game you haven't added yet and KoZo offers to add it. The plays it saw before you added it become sessions, so their hours count.
+• Hours on Steam: a game's page shows how long Steam says you played, beside KoZo's own count, when Steam has more.
+• Genre: pick a genre like Horror or Souls-like on the Game List, Discounts and Games like.
+• Finished: search your finished games, and drag them into your own order.
+• Because you played: the suggestions in Games like now follow what you played lately.
+• Report a problem and Suggest a feature: both are in Settings > About. You see what goes in before anything is posted, and names, folders and keys are taken out of a problem report.
+• Dropdowns with the keyboard: the arrow keys move through the list, Enter picks and Esc closes it.
 
-Fixed in 1.16.4
-• Now out banner: a game you delete leaves it too. It stayed, and its buttons acted on a game that was gone.
-• Smoother KoZo: the short stalls when KoZo starts, while a game installs or updates, and on your first visit to Upcoming are gone.
-• Backups: a restore point, even one in a file someone sent you, only puts saves back where saves go. It can't write into Windows, the Startup folder or KoZo's own data, and it leaves out files that could start a program.
-• Settings from a backup: restoring one no longer brings over another PC's phone sign-in or Google Drive connection.
-• Safer overlay: the in-game overlay can't open or load any other page, like KoZo's main window.
+Fixed in 1.17.0
+• Wide windows: the search and filters sit on the left and the buttons on the right on every page. They all bunched up on the left.
+• Upcoming and Discounts: the tabs sit in the top bar beside the search, so more games fit.
+• Finished games: uninstalling a game you finished no longer asks what to do with it.
+• Games missing from KoZo: noticing a game that isn't in your Library, and finding the right program when a play isn't counted, had stopped working in 1.16.2.

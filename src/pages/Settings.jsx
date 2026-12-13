@@ -8,10 +8,13 @@ import {
   IconSearch, IconPlus, IconMinus, IconFolder, IconTrophy,
   IconDownload, IconUpload, IconDeviceFloppy, IconArchive, IconCloud,
   IconHistory, IconList, IconChartBar, IconBell, IconBolt, IconShieldCheck, IconCopy, IconChevronDown,
-  IconStar, IconStethoscope, IconLock, IconCode, IconChevronRight, IconArrowUp, IconArrowDown, IconPhoto, IconLayoutCards, IconTextSize, IconLayoutSidebar,
+  IconStar, IconStethoscope, IconChevronRight, IconArrowUp, IconArrowDown, IconPhoto, IconLayoutCards, IconTextSize, IconLayoutSidebar,
   IconPlugConnected, IconBrandGoogleDrive, IconDeviceMobile, IconGripVertical, IconTrash, IconDroplet,
-  IconZzz, IconAppWindow, IconCoffee, IconFolderSearch, IconAdjustments,
+  IconZzz, IconAppWindow, IconCoffee, IconFolderSearch, IconAdjustments, IconBug, IconHeart, IconBulb,
 } from '@tabler/icons-react'
+import ReportProblem from '../components/ReportProblem'
+import SuggestFeature from '../components/SuggestFeature'
+import { SUPPORT_URL } from '../lib/links'
 import { useAccentColor } from '../context/AccentColorContext'
 import { useAppearance, DEFAULT_APPEARANCE, FONTS, bgTone, bgToneHex, windowsIsLight } from '../context/AppearanceContext'
 import { groupNav, moveTab, moveTabTo, addGroup, renameGroup, moveGroup, removeGroup, newGroupId, GROUP_NAME_MAX, MAX_GROUPS } from '../lib/navGroups'
@@ -84,64 +87,6 @@ function Message({ msg }) {
 // <label> that contained no labelable control — so assistive tech read an
 // unlabelled button of unknown state, and the label element did nothing at all.
 // The row is genuinely clickable now (it always looked like it was).
-// Adult (18+) games stay behind a password so only the owner can turn them on.
-// Only the SHA-256 of the password lives here. Turning the option OFF never
-// asks; while it is on the toggle shows directly so it can be switched off.
-const RESTRICTED_HASH = '76eb6786bd76e44f0652bdfbbb35c5c847b3c822d932c05811fd18ccad0e641a'
-async function sha256Hex(text) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('')
-}
-function RestrictedContent() {
-  const [showAdult, setShowAdult] = useState(false)
-  useEffect(() => {
-    window.kozo?.api?.settings?.get?.('show_adult_games').then(r => setShowAdult(r?.ok && r.data === '1'))
-  }, [])
-  async function onChange(v) {
-    setShowAdult(v)
-    await window.kozo?.api?.settings?.set?.('show_adult_games', v ? '1' : '0')
-    window.dispatchEvent(new Event('kozo:adult-changed'))
-  }
-  const [unlocked, setUnlocked] = useState(false)
-  const [pw, setPw] = useState('')
-  const [wrong, setWrong] = useState(false)
-  async function unlock() {
-    if ((await sha256Hex(pw)) === RESTRICTED_HASH) { setUnlocked(true); setPw(''); setWrong(false) }
-    else setWrong(true)
-  }
-  if (unlocked || showAdult) {
-    return (
-      <div className={s.toggleList}>
-        <ToggleRow
-          label="Show adult (18+) games"
-          desc="Include adult only titles in game search and the Steam calendar. Steam hides them unless this is on."
-          checked={showAdult}
-          onChange={onChange}
-        />
-      </div>
-    )
-  }
-  return (
-    <>
-      <p className={s.sectionDesc}>
-        <IconLock size={13} stroke={1.8} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-        Restricted content is locked. Enter the password to change it.
-      </p>
-      <div className={s.keyRow}>
-        <div className={`${s.keyInputWrap} hasRing`}>
-          <input type="password" className={s.keyInput} placeholder="Password" value={pw}
-            aria-label="Password for restricted content"
-            onChange={e => { setPw(e.target.value); setWrong(false) }}
-            onKeyDown={e => { if (e.key === 'Enter' && pw) unlock() }}
-            autoComplete="off" spellCheck={false} />
-        </div>
-        <button type="button" className={s.testBtn} onClick={unlock} disabled={!pw}>Unlock</button>
-      </div>
-      {wrong && <StatusLine type="error">Wrong password.</StatusLine>}
-    </>
-  )
-}
-
 function ToggleRow({ label, desc, checked, onChange, busy = false, disabled = false }) {
   const labelId = useId()
   const toggle = () => { if (!busy && !disabled) onChange(!checked) }
@@ -1134,6 +1079,7 @@ function SteamTab() {
 
   const discord = useDiscord()
   const sgdb = useSgdb()
+  const itad = useHistoryKey()
   const [drive, setDrive] = useState(null)
   const [driveBusy, setDriveBusy] = useState(false)
   const [driveSetup, setDriveSetup] = useState(false)
@@ -1294,6 +1240,16 @@ function SteamTab() {
         </p>
         {(sgdb.state === 'ok' || sgdb.state === 'error') && <StatusLine type={sgdb.state === 'ok' ? 'success' : 'error'}>{sgdb.msg}</StatusLine>}
 
+        {keyInput('itad', 'IsThereAnyDeal key', itad.key, itad.setKey, itad.builtIn ? 'Empty = KoZo\'s built-in key' : 'Needed for the price history chart',
+          <button type="button" className={s.testBtn} onClick={itad.save} disabled={itad.state === 'saving' || itad.key.trim() === itad.saved}>
+            {itad.state === 'saving' ? <IconLoader2 size={13} stroke={1.8} className="spin" /> : 'Save'}
+          </button>)}
+        <p className={s.sectionDescQuiet}>
+          Get one by adding an app at{' '}
+          <button type="button" className={s.linkBtn} onClick={() => window.kozo?.api?.shell?.openExternal?.('https://isthereanydeal.com/apps/my/')}>isthereanydeal.com/apps/my</button>.
+        </p>
+        {(itad.state === 'ok' || itad.state === 'error') && <StatusLine type={itad.state === 'ok' ? 'success' : 'error'}>{itad.msg}</StatusLine>}
+
         <div className={s.advField}>
           <label className={s.advLabel}>Your own Discord app ID</label>
           <div className={s.keyRow}>
@@ -1325,6 +1281,29 @@ function SteamTab() {
 
 // SteamGridDB key (covers for games that aren't on Steam): the built-in key,
 // or the user's own, saved and checked a moment after typing.
+// The IsThereAnyDeal key behind the price history chart: KoZo's own, or the user's. Saved only
+// once IsThereAnyDeal accepts it.
+function useHistoryKey() {
+  const [builtIn, setBuiltIn] = useState(false)
+  const [key, setKey] = useState('')
+  const [saved, setSaved] = useState('')
+  const [state, setState] = useState('idle')   // idle | saving | ok | error
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    window.kozo?.api?.dialog?.builtInKeys?.().then(r => { if (r?.ok) setBuiltIn(!!r.data?.priceHistory) })
+    window.kozo?.api?.settings?.get?.('itad_key').then(r => { if (r?.ok && r.data) { setKey(r.data); setSaved(r.data) } })
+  }, [])
+  async function save() {
+    setState('saving')
+    const r = await window.kozo?.api?.deals?.setHistoryKey?.(key)
+    if (r?.ok && r.data?.valid) {
+      setSaved(key.trim()); setState('ok')
+      setMsg(key.trim() ? 'Saved. Price history now shows in the Prices tab.' : 'Key removed.')
+    } else { setState('error'); setMsg(r?.data?.message || r?.error || 'Could not check the key.') }
+  }
+  return { builtIn, key, setKey: (v) => { setKey(v); setState('idle') }, saved, state, msg, save }
+}
+
 const SGDB_KEY_URL = 'https://www.steamgriddb.com/profile/preferences/api'
 function useSgdb() {
   const [builtIn, setBuiltIn] = useState(false)
@@ -2245,6 +2224,8 @@ function AboutTab() {
   const [updResult, setUpdResult] = useState(null)
   const [updPressed, setUpdPressed] = useState(false)
   const [notes, setNotes] = useState(null)   // this version's What's new, opened from here
+  const [suggesting, setSuggesting] = useState(false)
+  const [reporting, setReporting] = useState(false)
   async function openNotes() {
     const r = await window.kozo?.api?.app?.releaseNotes?.()
     setNotes(r?.ok && r.data ? r.data : { version, notes: '' })
@@ -2304,7 +2285,20 @@ function AboutTab() {
           <button type="button" className={s.testBtn} onClick={openNotes} data-whatsnew-open="">
             <IconSparkles size={13} stroke={1.8} /> What's new in {version || 'this version'}
           </button>
+          <button type="button" className={s.testBtn} onClick={() => setReporting(true)} data-report-open="">
+            <IconBug size={13} stroke={1.8} /> Report a problem
+          </button>
+          <button type="button" className={s.testBtn} onClick={() => setSuggesting(true)} data-idea-open="">
+            <IconBulb size={13} stroke={1.8} /> Suggest a feature
+          </button>
+          {SUPPORT_URL && (
+            <button type="button" className={s.testBtn} onClick={() => window.kozo?.api?.shell?.openExternal(SUPPORT_URL)} data-support="">
+              <IconHeart size={13} stroke={1.8} /> Support KoZo
+            </button>
+          )}
         </div>
+        {reporting && <ReportProblem onClose={() => setReporting(false)} />}
+        {suggesting && <SuggestFeature onClose={() => setSuggesting(false)} />}
         {notes && <WhatsNewModal version={notes.version || version} notes={notes.notes} url={notes.url} onClose={() => setNotes(null)} />}
         {updState === 'done' && updResult && (() => {
           const [type, text] = updateLine(updResult)
@@ -2369,19 +2363,6 @@ function AboutTab() {
           </button>
         </div>
       </section>
-
-      <MoreOptions what="Dev">
-        <section className={s.section}>
-          <div className={s.sectionHeader}>
-            <IconCode size={15} stroke={1.6} />
-            <span>Dev</span>
-          </div>
-          <p className={s.sectionDesc}>
-            Developer options for testing KoZo, locked with a password.
-          </p>
-          <RestrictedContent />
-        </section>
-      </MoreOptions>
     </div>
   )
 }

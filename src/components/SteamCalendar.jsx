@@ -53,8 +53,6 @@ const NO_PICKS = { picks: {}, sources: 0, failed: true }   // Steam didn't answe
 let calendarCache = null   // { games, pages, art }
 let picksCache = null      // steam:picks result (main caches it 6h too)
 let steamPicksCache = null // { cal } For you on Steam (services/steamForYou.js), null cal = no Steam account connected
-// The adult-games setting changes what the feeds return — start over.
-if (typeof window !== 'undefined') window.addEventListener('kozo:adult-changed', () => { calendarCache = null })
 
 function dayStart(ts) { const d = new Date(ts); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() }
 
@@ -375,7 +373,6 @@ const CAL_MAX_DAYS = 26 * 7
 const SEARCH_PAGE = 36        // Upcoming's search: cards at a time
 const DAY_SHOW = 4
 let steamCalCache = null      // { from, to, items, tagNames, tasteTags, wishlist }
-if (typeof window !== 'undefined') window.addEventListener('kozo:adult-changed', () => { steamCalCache = null })
 
 const readLS = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v } catch { return d } }
 const writeLS = (k, v) => { try { localStorage.setItem(k, String(v)) } catch {} }
@@ -444,13 +441,13 @@ function useSteamCal() {
   return { data, error, busy, failed, more }
 }
 
-function SteamWeeks({ cal, opts, query = '', controls, steamConnected, isTracked, renderTrack, onOpen, onMenu, onMore }) {
+function SteamWeeks({ cal, opts, query = '', hit, controls, steamConnected, isTracked, renderTrack, onOpen, onMenu, onMore }) {
   const { data, error, busy } = cal
   // The weeks: every game the controls keep, never filtered by the search box, so they stay as
   // they are while searching (hidden) and come back at once when it's cleared.
   const shown = useMemo(() => calendarShown(data?.items, opts), [data, opts])
   // Upcoming's search box: the games it matches (the controls still apply), soonest first.
-  const matched = useMemo(() => (query ? (data?.items || []).filter(it => matchesSearch(it.name, query)) : null), [data, query])
+  const matched = useMemo(() => (query ? (data?.items || []).filter(hit) : null), [data, query, hit])
   const found = useMemo(() => (matched
     ? calendarShown(matched, opts).sort((a, b) => a.day - b.day || flagged(b) - flagged(a) || (a.order || 0) - (b.order || 0))
     : null), [matched, opts])
@@ -1021,10 +1018,11 @@ export default function SteamCalendar({ byAppId = new Map(), trackedRows = [], t
       genres: parseGenres(r),
     }
   }).sort((a, b) => (a.rel.ts ?? 9e15) - (b.rel.ts ?? 9e15)), [trackedRows, art, artTried])
-  // Upcoming's search box, on each view.
-  const trackedShown = useMemo(() => (q ? trackedEntries.filter(g => matchesSearch(g.name, q)) : trackedEntries), [trackedEntries, q])
-  const laterShown = useMemo(() => (q ? buckets.later.filter(g => matchesSearch(g.name, q)) : buckets.later), [buckets, q])
-  const shownQ = useMemo(() => (q ? onlyIds(shown, new Set(shown.all.filter(g => matchesSearch(g.name, q)).map(g => Number(g.appid)))) : shown), [shown, q])
+  // Upcoming's search box, on each view: the name.
+  const hit = useCallback((g) => matchesSearch(g.name, q), [q])
+  const trackedShown = useMemo(() => (q ? trackedEntries.filter(hit) : trackedEntries), [trackedEntries, q, hit])
+  const laterShown = useMemo(() => (q ? buckets.later.filter(hit) : buckets.later), [buckets, q, hit])
+  const shownQ = useMemo(() => (q ? onlyIds(shown, new Set(shown.all.filter(hit).map(g => Number(g.appid)))) : shown), [shown, q, hit])
 
   const todayKey = localDayKey(new Date())
   // Steam view: a rolling run of release days from today, like the store's
@@ -1151,9 +1149,9 @@ export default function SteamCalendar({ byAppId = new Map(), trackedRows = [], t
   const trackedCount = trackedLoaded ? trackedShown.length : null
   const steamCount = useMemo(() => {
     if (!q) return null
-    if (cal.data) return calendarShown((cal.data.items || []).filter(it => matchesSearch(it.name, q)), calOpts).length
+    if (cal.data) return calendarShown((cal.data.items || []).filter(hit), calOpts).length
     return shownQ.all.length
-  }, [q, cal.data, calOpts, shownQ])
+  }, [q, cal.data, calOpts, shownQ, hit])
   // store: what Steam's store adds (null while it's asked), so the page says "nothing anywhere" once.
   const storeCount = q.length >= 2 && hits && !hitsBusy && !hitsFailed ? steamHits.length : null
   useEffect(() => { onCounts?.({ steam: steamCount, tba: tbaCount, tracked: trackedCount, store: storeCount }) }, [steamCount, tbaCount, trackedCount, storeCount])
@@ -1194,7 +1192,7 @@ export default function SteamCalendar({ byAppId = new Map(), trackedRows = [], t
       </div>}
 
       {steamWeeks && (
-        <SteamWeeks cal={cal} opts={calOpts} query={q} controls={controls} steamConnected={!!steamCal || steamKnown} isTracked={isTracked} renderTrack={renderTrack}
+        <SteamWeeks cal={cal} opts={calOpts} query={q} hit={hit} controls={controls} steamConnected={!!steamCal || steamKnown} isTracked={isTracked} renderTrack={renderTrack}
           onOpen={openGame} onMenu={openMenu} onMore={openMore} />
       )}
 

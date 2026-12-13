@@ -641,6 +641,8 @@ export default function GameList() {
             )}
           </div>
 
+          <div className={s.spacer} />
+
           {items.length > 0 && (
             <button className={s.btnSecondary} onClick={enterSelection} title="Select games" aria-label="Select games">
               <IconCheckbox size={14} stroke={1.6} />

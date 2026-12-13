@@ -388,6 +388,10 @@
   var fitTimer = 0
   addEventListener('resize', function () { clearTimeout(fitTimer); fitTimer = setTimeout(fitLockup, 80) })
 
+  // ── Support KoZo: shown once there is a page to send people to (the app's is src/lib/links.js) ──
+  var SUPPORT_URL = ''
+  if (SUPPORT_URL) document.querySelectorAll('[data-support]').forEach(function (a) { a.href = SUPPORT_URL; a.hidden = false })
+
   // ── Download: the real file, version and size, from GitHub ──
   // Asked on every visit, so a new release shows as soon as it's published. A tab keeps the answer
   // for 10 minutes only. A release whose installer is still uploading is skipped, and if GitHub

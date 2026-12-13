@@ -18,6 +18,9 @@
 // - CLOUD_URL: KoZo's phone service (cloud/, Cloudflare Pages), where KoZo on the PC and
 //   the phone sign in through Steam and meet (services/cloudSync.js). Setting `cloud_url`
 //   or KOZO_CLOUD_URL (tests, wrangler pages dev) wins.
+// - ITAD_KEY: KoZo's IsThereAnyDeal key, for the price history chart (priceHistory.js).
+//   Also not written here: release builds get it from the GitHub secret KOZO_ITAD_KEY
+//   (docs/price-history.md). Empty = the chart says it needs a key.
 // The Steam Web API key has no default: Steam limits each key to 100,000 calls
 // a day and its terms don't allow sharing one, and public profiles don't need it.
 
@@ -29,6 +32,7 @@ module.exports = {
   STEAMGRIDDB_KEY: '',
   GOOGLE_CLIENT_ID: '',
   GOOGLE_CLIENT_SECRET: '',
+  ITAD_KEY: '',
   CLOUD_URL: 'https://kozo-7wc.pages.dev',
   ...local,
 }

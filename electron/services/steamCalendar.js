@@ -114,12 +114,11 @@ function rankCalendar(items, { taste = null, picks = {} } = {}) {
 
 const steam = () => require('./steamApi')
 const settings = () => require('../db/queries/settings')
-function showAdult() { try { return settings().getSetting('show_adult_games') === '1' } catch { return false } }
 
 async function query({ from, to, count, ea = false }) {
   const filters = { type_filters: { include_games: true } }
   filters.release_date_filter = { release_date_type: ea ? 3 : 1, start_date: Math.floor(from / 1000), end_date: Math.floor(to / 1000) }
-  if (!showAdult()) filters.content_descriptors_excluded = [3, 4]
+  filters.content_descriptors_excluded = [3, 4]
   const input = {
     query: { start: 0, count, sort: 23, filters },
     context: { language: 'english', country_code: 'US' },
@@ -175,7 +174,7 @@ async function writeNow() {
     if (writeAgain) { writeAgain = false; save() }
   }
 }
-const spanKey = (r, ea) => `${ea ? 'ea' : 'd'}:${new Date(r.from).toISOString().slice(0, 10)}:${new Date(r.to).toISOString().slice(0, 10)}:${showAdult() ? 'adult' : 'safe'}`
+const spanKey = (r, ea) => `${ea ? 'ea' : 'd'}:${new Date(r.from).toISOString().slice(0, 10)}:${new Date(r.to).toISOString().slice(0, 10)}`
 
 const running = new Map()
 async function span(r, ea = false) {

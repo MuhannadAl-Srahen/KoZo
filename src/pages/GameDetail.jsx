@@ -39,6 +39,7 @@ const STEAM_PRIVACY_URL = 'https://steamcommunity.com/my/edit/settings'
 // Played this long with no launcher and not one unlock from the emulator: the Achievements tab
 // says the emulator may not save them, and offers to tick them by hand.
 const EMU_SILENT_SEC = 20 * 60
+const STEAM_HOURS_TIP = "Steam's own count for your account. It includes play from before KoZo and on other PCs, and isn't added to KoZo's hours."
 
 // toggleManual doesn't return the new unlock row's id, and only its presence
 // decides "unlocked" — the real id arrives with the reload its game:updated
@@ -435,6 +436,24 @@ export default function GameDetail() {
       } catch { /* silent, manual sync in the menu surfaces errors */ }
     })()
   }, [loading, game?.id])
+
+  // Hours Steam counted before KoZo, on an account the player said is theirs (steamAccounts.hoursFor).
+  const [steamHours, setSteamHours] = useState(null)
+  const loadSteamHours = useCallback(async () => {
+    const r = await window.kozo?.api?.steam?.hoursFor?.(Number(id))
+    return r?.ok ? r.data : null
+  }, [id])
+  useEffect(() => {
+    let alive = true
+    setSteamHours(null)
+    if (game?.id === Number(id) && game.steam_app_id) loadSteamHours().then(h => { if (alive) setSteamHours(h) })
+    return () => { alive = false }
+  }, [loadSteamHours, id, game?.id, game?.steam_app_id, game?.total_playtime_seconds])
+  async function answerSteamAccount(mine) {
+    const a = window.kozo.api.steam
+    await (mine ? a.useAccount(steamHours.steamId) : a.setAccountMode(steamHours.steamId, 'shared'))
+    setSteamHours(await loadSteamHours())
+  }
 
   const load = useCallback(async () => {
     if (!window.kozo?.api || !id) return
@@ -1172,6 +1191,15 @@ export default function GameDetail() {
       <button type="button" className={s.exeNoteBtn} onClick={dismissSteamCopy}>Not now</button>
     </p>
   )
+  // The only Steam account on the PC, never confirmed: it may be a rented one, so ask once.
+  const hoursNote = steamHours?.state === 'ask' && (
+    <p className={s.exeNote} data-steam-hours-ask>
+      <IconBrandSteam size={14} stroke={1.8} className={s.exeNoteIcon} />
+      <span>Steam counted {formatPlaytime(steamHours.minutes * 60)} of this game on {steamHours.persona ? <b>{steamHours.persona}</b> : "this PC's Steam account"}. Is that your own account, or a rented or shared one?</span>
+      <button type="button" className={s.exeNoteBtn} onClick={() => answerSteamAccount(true)}>It's mine</button>
+      <button type="button" className={s.exeNoteBtn} onClick={() => answerSteamAccount(false)}>Rented or shared</button>
+    </p>
+  )
   const chips = (
     <div className={s.chipRow}>
       {genres.slice(0, 5).map(g => <span key={g} className={s.genreChip} title={g}>{g}</span>)}
@@ -1329,6 +1357,7 @@ export default function GameDetail() {
 
   const statBits = [
     game.total_playtime_seconds ? <><b>{formatPlaytime(game.total_playtime_seconds)}</b> played</> : <>Not played yet</>,
+    steamHours?.state === 'mine' && <span title={STEAM_HOURS_TIP} data-steam-hours><b>{formatPlaytime(steamHours.minutes * 60)}</b> on Steam</span>,
     total > 0 && <><b>{unlocked}/{total}</b> achievements</>,
     sessions.length > 0 && <><b>{sessions.length}</b> {sessions.length === 1 ? 'session' : 'sessions'}</>,
     game.last_played_at && <>last played <b>{timeAgo(game.last_played_at)}</b></>,
@@ -1382,7 +1411,7 @@ export default function GameDetail() {
             <div className={`${s.frame} ${s.cineInfo}`}>
               <div className={s.gameName} title={game.name}>{game.name}</div>
               {chips}
-              {exeNote}{steamNote}{copyNote}{progressNote}
+              {exeNote}{steamNote}{copyNote}{progressNote}{hoursNote}
               <div className={s.statLine}>
                 {statBits.map((b, i) => <React.Fragment key={i}>{i > 0 && <span className={s.dot} />}<span>{b}</span></React.Fragment>)}
               </div>
@@ -1401,7 +1430,7 @@ export default function GameDetail() {
             <div className={s.headText}>
               <div className={s.gameName} title={game.name}>{game.name}</div>
               {chips}
-              {exeNote}{steamNote}{copyNote}{progressNote}
+              {exeNote}{steamNote}{copyNote}{progressNote}{hoursNote}
               {actions}
             </div>
           </div>
@@ -1682,8 +1711,9 @@ export default function GameDetail() {
                   <div className={s.cardHead}><IconClock size={14} /> Your stats</div>
                   <div className={s.bigStat}>
                     <span className={s.bigValue}>{game.total_playtime_seconds ? formatPlaytime(game.total_playtime_seconds) : '0m'}</span>
-                    <span className={s.bigLabel}>played in total</span>
+                    <span className={s.bigLabel}>{steamHours?.state === 'mine' ? 'counted by KoZo' : 'played in total'}</span>
                   </div>
+                  {steamHours?.state === 'mine' && <div className={s.factRow} title={STEAM_HOURS_TIP} data-steam-hours><span>On Steam</span><span>{formatPlaytime(steamHours.minutes * 60)}</span></div>}
                   {total > 0 && (
                     <div className={s.ringRow} title={`${unlocked} of ${total} achievements unlocked`}>
                       <svg className={s.ring} viewBox="0 0 56 56" aria-hidden="true">

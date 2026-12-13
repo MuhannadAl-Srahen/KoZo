@@ -1,37 +1,42 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  IconCalendarStats, IconCheck, IconClock, IconCopy, IconDeviceFloppy, IconFlag, IconFlame, IconShare2, IconStarFilled, IconTrophy,
+  IconCalendarStats, IconCalendarCheck, IconChevronRight, IconClock, IconDeviceGamepad2, IconFlag, IconFlame, IconHistory,
+  IconShare2, IconStarFilled, IconTrophy, IconX,
 } from '@tabler/icons-react'
-import Modal, { modalStyles as ms } from '../components/ui/Modal'
 import AchImg from '../components/ui/AchImg'
 import EmptyState from '../components/ui/EmptyState'
-import { Skeleton, widthAt } from '../components/ui/Skeleton'
+import { Skeleton } from '../components/ui/Skeleton'
+import { ratingColor } from '../components/ui/RatingPicker'
 import GeneratedCover from '../components/GeneratedCover'
-import { fileUrl, formatDate, formatPlaytime } from '../lib/utils'
+import FinishedGameModal from '../components/modals/FinishedGameModal'
+import ShareYear from '../components/ShareYear'
+import { posterOf, useHeroArt } from '../lib/heroArt'
+import { statsOf } from '../lib/yearCard'
+import { fmtDate, formatPlaytime, rarityColor, rarityLabel } from '../lib/utils'
 import s from './YearReview.module.css'
 
-// Activity > Your year. Everything comes from the database already on this PC
-// (db/queries/yearReview.js). KoZo may be new to someone, so a year with little in
-// it has to look right: any section with nothing to say simply isn't there.
+// Activity > Your year, in KoZo's own look (the maker: "it looks generic"): the game you played
+// most fills the top, like a game's page; its posters are the Library's cards; a month is
+// clicked like every chart in Activity and shows what you played then; the finished games are a
+// shelf with their ratings. Everything comes from the database already on this PC
+// (db/queries/yearReview.js). KoZo may be new to someone, so a section with nothing to say
+// simply isn't there.
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 1))
-const monthShort = (i) => MONTHS[i].toLocaleString('en-US', { month: 'short' })
-const monthLong = (i) => MONTHS[i].toLocaleString('en-US', { month: 'long' })
+const monthShort = (i) => fmtDate(MONTHS[i], { month: 'short' }, 'en-US')
+const monthLong = (i) => fmtDate(MONTHS[i], { month: 'long' }, 'en-US')
+const dayOf = (d) => fmtDate(new Date(d), { day: 'numeric', month: 'short' })
+const tint = (color, pct) => `color-mix(in srgb, ${color} ${pct}%, transparent)`
 
 let yearsCache = null
 const dataCache = new Map()
 
-function coverSrc(g) {
-  if (g.banner_local_path) return fileUrl(g.banner_local_path, g.banner_rev)
-  return g.banner_url || null
-}
-
-function Cover({ g, className }) {
+function Cover({ g, className = '' }) {
   const [failed, setFailed] = useState(false)
-  const src = coverSrc(g)
+  const src = posterOf(g)
   return (
-    <span className={`${s.cover} ${className || ''}`}>
+    <span className={`${s.cover} ${className}`}>
       {src && !failed
         ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
         : <GeneratedCover name={g.name} compact />}
@@ -39,121 +44,135 @@ function Cover({ g, className }) {
   )
 }
 
-// One series, so one color and no legend. Thin bars from the baseline, the top
-// month labeled directly and the others on hover, with the numbers as a table for
-// screen readers.
-function MonthChart({ months, busiest }) {
-  const max = Math.max(...months, 1)
+// The top: the year's most played game behind the hours, like the cinematic game page.
+function Hero({ d, isNow, onOpen }) {
+  const g = d.topGames[0] || null
+  const { src, wide } = useHeroArt(g)
   return (
-    <>
-      <div className={s.chart} role="img" aria-label={`Hours played per month. Most in ${busiest ? monthLong(busiest - 1) : 'no month yet'}.`}>
-        {months.map((secs, i) => {
-          const pct = secs > 0 ? Math.max(3, Math.round((secs / max) * 100)) : 0
-          return (
-            <div key={i} className={s.col} tabIndex={secs > 0 ? 0 : undefined}>
-              <div className={s.barArea}>
-                {busiest === i + 1 && <span className={s.barLabel} style={{ bottom: `calc(${pct}% + 4px)` }}>{formatPlaytime(secs)}</span>}
-                {secs > 0
-                  ? <div className={s.bar} style={{ height: `${pct}%` }} />
-                  : <div className={s.barNone} />}
-              </div>
-              <span className={s.axis}>{monthShort(i)[0]}</span>
-              <span className={s.tip} role="presentation">{monthLong(i)}: <b>{secs > 0 ? formatPlaytime(secs) : 'No play'}</b></span>
-            </div>
-          )
-        })}
+    <section className={s.hero} data-fade="" data-year-hero>
+      {src && <img key={src} src={src} alt="" className={wide ? s.heroImg : s.heroSoft} decoding="async" />}
+      <span className={s.heroShade} />
+      <div className={s.heroText}>
+        <div className={s.heroLabel}>{isNow ? `${d.year} so far` : d.year}</div>
+        <div className={s.heroValue} data-year-hours>{d.seconds > 0 ? formatPlaytime(d.seconds) : 'No play'}</div>
+        {d.seconds > 0 && <div className={s.heroSub}>played{d.games > 1 ? ` in ${d.games} games` : ''}</div>}
       </div>
-      <table className={s.srOnly}>
-        <caption>Hours played per month</caption>
-        <tbody>
-          {months.map((secs, i) => <tr key={i}><th scope="row">{monthLong(i)}</th><td>{secs > 0 ? formatPlaytime(secs) : 'No play'}</td></tr>)}
-        </tbody>
-      </table>
-    </>
+      {g && (
+        <button type="button" className={s.heroGame} data-gpnav onClick={() => onOpen(g)}>
+          <Cover g={g} className={s.heroCover} />
+          <span className={s.heroGameText}>
+            <span className={s.heroGameKicker}>Most played</span>
+            <span className={s.heroGameName}>{g.name}</span>
+            <span className={s.heroGameTime}>{formatPlaytime(g.seconds)}</span>
+          </span>
+          <IconChevronRight size={18} />
+        </button>
+      )}
+    </section>
   )
 }
 
-function Highlight({ Icon, label, value, sub, children }) {
+const STAT_LOOK = {
+  games: [IconDeviceGamepad2, 'var(--status-playing)'], sessions: [IconHistory, 'var(--info)'], days: [IconCalendarCheck, 'var(--a)'],
+  streak: [IconFlame, 'var(--orange)'], achievements: [IconTrophy, 'var(--amber)'], finished: [IconFlag, 'var(--status-finished)'],
+}
+function Stats({ d }) {
   return (
-    <div className={s.highlight}>
-      <div className={s.hlLabel}><Icon size={14} /> {label}</div>
-      {value && <div className={s.hlValue} title={typeof value === 'string' ? value : undefined}>{value}</div>}
-      {sub && <div className={s.hlSub} title={sub}>{sub}</div>}
-      {children}
+    <div className={s.stats}>
+      {statsOf(d).map((x, i) => {
+        const [Icon, color] = STAT_LOOK[x.key]
+        return (
+          <div key={x.key} className={s.stat} data-rise="" style={{ '--i': i + 1 }}>
+            <span className={s.statIcon} style={{ color, background: tint(color, 12), borderColor: tint(color, 24) }}><Icon size={16} stroke={1.7} /></span>
+            <span className={s.statText}><b>{x.value.toLocaleString()}</b><span>{x.label}</span></span>
+          </div>
+        )
+      })}
     </div>
   )
 }
 
-function statsOf(d) {
-  return [
-    d.games > 0 && { label: d.games === 1 ? 'game' : 'games', value: d.games },
-    d.sessions > 0 && { label: d.sessions === 1 ? 'session' : 'sessions', value: d.sessions },
-    d.days > 0 && { label: d.days === 1 ? 'day played' : 'days played', value: d.days },
-    d.streak > 1 && { label: 'days in a row', value: d.streak },
-    d.achievements > 0 && { label: d.achievements === 1 ? 'achievement' : 'achievements', value: d.achievements },
-  ].filter(Boolean)
+// A game with its place in the year, or in the month picked.
+function TopCard({ g, place, max, i, onOpen }) {
+  return (
+    <button type="button" className={s.top} data-gpnav data-rise="" data-year-game={g.id} style={{ '--i': i }} onClick={() => onOpen(g)} title={g.name}>
+      <Cover g={g} className={s.topCover} />
+      <span className={s.topShade} />
+      <span className={s.topPlace}>{place}</span>
+      <span className={s.topText}>
+        <span className={s.topName}>{g.name}</span>
+        <span className={s.topTime}><IconClock size={12} stroke={2} /> {formatPlaytime(g.seconds)} · {g.sessions} {g.sessions === 1 ? 'session' : 'sessions'}</span>
+      </span>
+      <span className={s.topBar}><span style={{ width: `${Math.max(4, Math.round((g.seconds / max) * 100))}%` }} /></span>
+    </button>
+  )
 }
 
-// The picture. A fixed design rather than a capture of the page, so it looks the
-// same whatever the window size. Sized to fit a small window too.
-function ShareModal({ d, isNow, onClose }) {
-  const ref = useRef(null)
-  const [state, setState] = useState(null)   // { busy } | { done } | { error }
-
-  async function take(action) {
-    setState({ busy: action })
-    const r = ref.current?.getBoundingClientRect()
-    const zoom = window.kozo?.ui?.getZoom?.() || 1
-    const res = await window.kozo?.api?.stats?.captureCard?.(
-      r && { x: r.left * zoom, y: r.top * zoom, width: r.width * zoom, height: r.height * zoom },
-      action, d.year,
-    )
-    if (!res?.ok) setState({ error: res?.error || 'Could not make the picture.' })
-    else if (res.data?.canceled) setState(null)
-    else setState({ done: action })
-  }
-
-  const top = d.topGames.slice(0, 3)
+// One series, so one color and no legend. The top month is labeled, the others on hover; under
+// each month the game played most in it. A month is a button, as in the rest of Activity.
+function Months({ d, month, onPick }) {
+  const max = Math.max(...d.months, 1)
   return (
-    <Modal
-      title="Share your year"
-      icon={<IconShare2 size={17} stroke={1.6} />}
-      onClose={onClose}
-      width={720}
-      footer={
-        <div className={s.shareFooter}>
-          {state?.done && <span className={s.shareDone}><IconCheck size={14} /> {state.done === 'copy' ? 'Copied. Paste it anywhere.' : 'Saved.'}</span>}
-          {state?.error && <span className={s.shareError}>{state.error}</span>}
-          <div className={s.spacer} />
-          <button className={ms.btnCancel} onClick={onClose}>Close</button>
-          <button className={ms.btnGhost} disabled={!!state?.busy} onClick={() => take('copy')}><IconCopy size={14} /> Copy image</button>
-          <button className={ms.btnPrimary} disabled={!!state?.busy} onClick={() => take('save')}><IconDeviceFloppy size={14} /> Save image</button>
+    <div className={s.months} data-year-months>
+      {d.months.map((secs, i) => {
+        const pct = secs > 0 ? Math.max(3, Math.round((secs / max) * 100)) : 0
+        const top = d.monthGames?.[i]?.[0]
+        const on = month === i
+        return (
+          <button key={i} type="button" className={`${s.col} ${on ? s.colOn : ''} ${month != null && !on ? s.colOff : ''}`} disabled={!secs} data-gpnav={secs ? '' : undefined}
+            aria-pressed={on} aria-label={`${monthLong(i)}: ${secs > 0 ? formatPlaytime(secs) : 'no play'}`}
+            title={secs > 0 ? `${monthLong(i)}: ${formatPlaytime(secs)}${top ? `, mostly ${top.name}` : ''}` : undefined} onClick={() => onPick(on ? null : i)}>
+            <span className={s.barArea}>
+              {secs > 0 && <span className={`${s.barLabel} ${d.busiestMonth === i + 1 ? s.barLabelTop : ''}`} style={{ bottom: `calc(${pct}% + 5px)` }}>{formatPlaytime(secs)}</span>}
+              {secs > 0 && <span className={s.bar} data-grow="y" style={{ height: `${pct}%`, '--i': i }} />}
+            </span>
+            <span className={s.axis}>{monthShort(i)}</span>
+            {top ? <Cover g={top} className={s.monthCover} /> : <span className={s.monthNone} />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+// A moment of the year over the game it happened in.
+function Moment({ g, Icon, label, value, sub, i, onOpen, children, color }) {
+  const { src, wide } = useHeroArt(g || null)
+  const Tag = g?.id ? 'button' : 'div'
+  return (
+    <Tag type={g?.id ? 'button' : undefined} className={s.moment} data-gpnav={g?.id ? '' : undefined} data-rise="" style={{ '--i': i }} onClick={g?.id ? () => onOpen(g) : undefined}>
+      {src && <img src={src} alt="" className={wide ? s.momentImg : s.momentSoft} loading="lazy" decoding="async" />}
+      <span className={s.momentShade} />
+      <span className={s.momentLabel}><Icon size={14} /> {label}</span>
+      <span className={s.momentBody}>
+        {children}
+        <span className={s.momentText}>
+          <span className={s.momentValue} style={color ? { color } : undefined} title={String(value)}>{value}</span>
+          <span className={s.momentSub} title={sub}>{sub}</span>
+        </span>
+      </span>
+    </Tag>
+  )
+}
+
+function YearSkeleton() {
+  return (
+    <div className={s.stack} aria-busy="true" aria-label="Loading">
+      <section className={s.hero}>
+        <span className={s.heroShade} />
+        <div className={s.heroText}>
+          <Skeleton w={110} h={12} /><Skeleton w={240} h={58} style={{ margin: '10px 0 8px' }} /><Skeleton w={130} h={13} />
         </div>
-      }
-    >
-      <div ref={ref} className={s.card} data-share-card>
-        <div className={s.cardTop}>
-          <span className={s.cardBrand}>KoZo</span>
-          <span className={s.cardYear}>{d.year}{isNow ? ' so far' : ''}</span>
-        </div>
-        <div className={s.cardHours}>{d.seconds > 0 ? formatPlaytime(d.seconds) : '0m'}</div>
-        <div className={s.cardHoursLabel}>played</div>
-        <div className={s.cardStats}>
-          {statsOf(d).slice(0, 4).map(x => <span key={x.label}><b>{x.value}</b> {x.label}</span>)}
-        </div>
-        {top.length > 0 && (
-          <div className={s.cardGames}>
-            {top.map(g => (
-              <div key={g.id} className={s.cardGame}>
-                <Cover g={g} className={s.cardCover} />
-                <div className={s.cardGameName}>{g.name}</div>
-                <div className={s.cardGameTime}>{formatPlaytime(g.seconds)}</div>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className={`${s.heroGame} ${s.heroGameSk}`}><Skeleton w={50} h={75} r={6} /><span className={s.heroGameText}><Skeleton w={70} h={10} /><Skeleton w={130} h={14} style={{ margin: '6px 0' }} /><Skeleton w={44} h={11} /></span></div>
+      </section>
+      <div className={s.stats}>
+        {[0, 1, 2, 3, 4, 5].map(i => <div key={i} className={s.stat}><Skeleton w={34} h={34} r={8} /><span className={s.statText}><Skeleton w={44} h={16} /><Skeleton w={68} h={10} style={{ marginTop: 6 }} /></span></div>)}
       </div>
-    </Modal>
+      <section>
+        <div className={s.sectionHead}><h2>Most played</h2></div>
+        <div className={s.tops}>{[0, 1, 2, 3, 4].map(i => <Skeleton key={i} w="100%" h="auto" r={12} style={{ aspectRatio: '2 / 3' }} />)}</div>
+      </section>
+    </div>
   )
 }
 
@@ -163,7 +182,9 @@ export default function YearReview() {
   const [years, setYears] = useState(yearsCache || [thisYear])
   const [year, setYear] = useState(thisYear)
   const [data, setData] = useState(dataCache.get(thisYear) || null)
+  const [month, setMonth] = useState(null)      // the month the posters are of, 0 to 11
   const [sharing, setSharing] = useState(false)
+  const [finished, setFinished] = useState(null)   // the finished game whose window is open
 
   useEffect(() => {
     window.kozo?.api?.stats?.years?.().then((res) => {
@@ -171,19 +192,40 @@ export default function YearReview() {
     })
   }, [])
 
-  useEffect(() => {
-    let alive = true
-    setData(dataCache.get(year) || null)
-    window.kozo?.api?.stats?.year?.(year).then((res) => {
-      if (alive && res?.ok) { dataCache.set(year, res.data); setData(res.data) }
+  const wanted = useRef(null)   // an answer for a year no longer open is kept, not shown
+  function load(y) {
+    wanted.current = y
+    window.kozo?.api?.stats?.year?.(y).then((res) => {
+      if (!res?.ok) return
+      dataCache.set(y, res.data)
+      if (wanted.current === y) setData(res.data)
     })
-    return () => { alive = false }
+  }
+  useEffect(() => {
+    setMonth(null)
+    setData(dataCache.get(year) || null)
+    load(year)
+    return () => { wanted.current = null }
   }, [year])
 
   const isNow = year === thisYear
   const d = data?.year === year ? data : null
   const hasAnything = d && (d.seconds > 0 || d.achievements > 0 || d.finished.length > 0)
-  const topMax = d?.topGames?.[0]?.seconds || 1
+  const tops = d ? (month != null ? d.monthGames?.[month] || [] : d.topGames) : []
+  const open = (g) => navigate(`/game/${g.id}`)
+  // The Finished page's own window needs the whole row, so it's read when asked for.
+  async function openFinished(g) {
+    const r = await window.kozo?.api?.games?.finished?.()
+    const row = (r?.ok ? r.data || [] : []).find(x => (g.id ? x.game_id === g.id : x.list_id === g.list_id))
+    if (row) setFinished(row)
+  }
+
+  const moments = !d ? [] : [
+    d.longestSession && { key: 'session', g: d.longestSession, Icon: IconClock, label: 'Longest session', value: formatPlaytime(d.longestSession.seconds), sub: `${d.longestSession.game_name}, ${dayOf(d.longestSession.started_at)}` },
+    d.rarest && { key: 'rarest', g: d.rarest, Icon: IconTrophy, label: 'Rarest achievement', value: d.rarest.display_name, color: rarityColor(d.rarest.percent),
+      sub: `${rarityLabel(d.rarest.percent)}, ${Number(d.rarest.percent).toFixed(1)}% of players`, icon: d.rarest.icon_url },
+    d.bestRated && { key: 'rated', g: d.bestRated, Icon: IconStarFilled, label: 'Best rated', value: `${Math.round(d.bestRated.rating)} out of 10`, color: ratingColor(Math.round(d.bestRated.rating)), sub: d.bestRated.name },
+  ].filter(Boolean)
 
   return (
     <div className={s.page}>
@@ -206,137 +248,79 @@ export default function YearReview() {
       </div>
 
       <div className={s.content}>
-        {!d ? (
-          // Loading: the year's own boxes (the hours, the numbers, Most played, the months), their
-          // values shimmering. It was three blank boxes.
-          <div className={s.skel} aria-busy="true" aria-label="Loading">
-            <section className={s.hero}>
-              <div className={s.heroMain}>
-                <Skeleton w={96} h={11} />
-                <Skeleton w={200} h={42} style={{ margin: '8px 0 6px' }} />
-                <Skeleton w={52} h={11} />
-              </div>
-              <div className={s.heroStats}>
-                {[0, 1, 2, 3].map(i => (
-                  <div key={i} className={s.heroStat}><Skeleton w={widthAt([44, 30, 38, 26], i)} h={22} /><Skeleton w={widthAt([72, 58, 86, 64], i)} h={10} style={{ marginTop: 4 }} /></div>
-                ))}
-              </div>
-            </section>
-            <div className={s.twoCols}>
-              <section className={s.panel}>
-                <div className={s.panelHead}><IconTrophy size={14} /> Most played</div>
-                <div className={s.games}>
-                  {[0, 1, 2, 3, 4].map(i => (
-                    <div key={i} className={s.game}>
-                      <span className={s.rank}>{i + 1}</span>
-                      <Skeleton w={30} h={40} />
-                      <span className={s.gameInfo}><Skeleton w={widthAt(['52%', '40%', '60%', '34%', '46%'], i)} h={12} /><span className={s.gameBar} /></span>
-                      <Skeleton w={44} h={11} />
-                    </div>
-                  ))}
-                </div>
-              </section>
-              <section className={s.panel}>
-                <div className={s.panelHead}><IconClock size={14} /> Hours per month</div>
-                <div className={s.chart}>
-                  {[30, 55, 40, 72, 48, 85, 62, 38, 66, 50, 78, 44].map((h, i) => (
-                    <div key={i} className={s.col}>
-                      <div className={s.barArea}><Skeleton w="min(100%, 22px)" h={`${h}%`} r="4px 4px 0 0" /></div>
-                      <span className={s.axis}>{monthShort(i)[0]}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
-          </div>
-        ) : !hasAnything ? (
-          <EmptyState
-            Icon={IconCalendarStats}
-            title={isNow ? `Nothing in ${year} yet` : `Nothing in ${year}`}
-            desc={isNow ? 'Play something and it starts filling up here.' : 'KoZo has no play or achievements from that year.'}
-          />
-        ) : (
-          <>
-            <section className={s.hero} data-fade="">
-              <div className={s.heroMain}>
-                <div className={s.heroLabel}>{isNow ? `${year} so far` : year}</div>
-                <div className={s.heroValue} data-year-hours>{d.seconds > 0 ? formatPlaytime(d.seconds) : 'No play'}</div>
-                {d.seconds > 0 && <div className={s.heroSub}>played</div>}
-              </div>
-              <div className={s.heroStats}>
-                {statsOf(d).map((x, i) => (
-                  <div key={x.label} className={s.heroStat} data-rise="" style={{ '--i': i + 1 }}><b>{x.value.toLocaleString()}</b><span>{x.label}</span></div>
-                ))}
-              </div>
-            </section>
+        <div className={s.inner}>
+          {!d ? <YearSkeleton /> : !hasAnything ? (
+            <EmptyState
+              Icon={IconCalendarStats}
+              title={isNow ? `Nothing in ${year} yet` : `Nothing in ${year}`}
+              desc={isNow ? 'Play something and it starts filling up here.' : 'KoZo has no play or achievements from that year.'}
+            />
+          ) : (
+            <div className={s.stack}>
+              <Hero d={d} isNow={isNow} onOpen={open} />
+              <Stats d={d} />
 
-            {(d.topGames.length > 0 || d.seconds > 0) && (
-              <div className={s.twoCols}>
+              {d.seconds > 0 && (
                 <section className={s.panel} data-rise="panel" style={{ '--i': 3 }}>
-                  <div className={s.panelHead}><IconTrophy size={14} /> Most played</div>
-                  <div className={s.games}>
-                    {d.topGames.map((g, i) => (
-                      <button key={g.id} type="button" className={s.game} data-gpnav onClick={() => navigate(`/game/${g.id}`)}>
-                        <span className={s.rank}>{i + 1}</span>
-                        <Cover g={g} className={s.gameCover} />
-                        <span className={s.gameInfo}>
-                          <span className={s.gameName} title={g.name}>{g.name}</span>
-                          <span className={s.gameBar}><span style={{ width: `${Math.max(4, Math.round((g.seconds / topMax) * 100))}%` }} /></span>
-                        </span>
-                        <span className={s.gameTime}>{formatPlaytime(g.seconds)}</span>
+                  <div className={s.sectionHead}>
+                    <h2>Month by month</h2>
+                    <span className={s.hint}>Click a month to see what you played in it</span>
+                  </div>
+                  <Months d={d} month={month} onPick={setMonth} />
+                </section>
+              )}
+
+              {d.topGames.length > 0 && (
+                <section data-year-top>
+                  <div className={s.sectionHead}>
+                    <h2>{month != null ? `Most played in ${monthLong(month)}` : 'Most played'}</h2>
+                    {month != null && <button type="button" className={s.whole} data-gpnav onClick={() => setMonth(null)}><IconX size={13} /> Whole year</button>}
+                  </div>
+                  <div className={s.tops} key={month ?? 'year'}>
+                    {tops.map((g, i) => <TopCard key={g.id} g={g} place={i + 1} i={i} max={tops[0].seconds || 1} onOpen={open} />)}
+                  </div>
+                </section>
+              )}
+
+              {moments.length > 0 && (
+                <section>
+                  <div className={s.sectionHead}><h2>Moments</h2></div>
+                  <div className={s.moments}>
+                    {moments.map(({ key, icon, ...m }, i) => (
+                      <Moment key={key} {...m} i={i} onOpen={open}>
+                        {icon && <AchImg className={s.rareIcon} src={icon} alt="" fallback={null} />}
+                      </Moment>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {d.finished.length > 0 && (
+                <section data-year-finished>
+                  <div className={s.sectionHead}>
+                    <h2>Finished</h2><span className={s.count}>{d.finished.length}</span>
+                    <span className={s.spacer} />
+                    <button type="button" className={s.whole} data-gpnav onClick={() => navigate('/finished')}>All finished games <IconChevronRight size={13} /></button>
+                  </div>
+                  <div className={s.shelf}>
+                    {d.finished.map((g, i) => (
+                      <button key={`${g.id || 'l'}${g.list_id}${i}`} type="button" className={s.done} data-gpnav data-rise={i < 10 ? '' : undefined} style={{ '--i': i }} title={g.name} onClick={() => openFinished(g)}>
+                        <Cover g={g} className={s.doneCover} />
+                        {g.rating && <span className={s.score} style={{ '--score': ratingColor(Math.round(g.rating)) }}>{Math.round(g.rating)}<small>/10</small></span>}
+                        <span className={s.doneName}>{g.name}</span>
+                        <span className={s.doneDay}>{dayOf(g.finished_at)}</span>
                       </button>
                     ))}
                   </div>
                 </section>
-                <section className={s.panel} data-rise="panel" style={{ '--i': 4 }}>
-                  <div className={s.panelHead}><IconClock size={14} /> Hours per month</div>
-                  <MonthChart months={d.months} busiest={d.busiestMonth} />
-                </section>
-              </div>
-            )}
-
-            <div className={s.highlights}>
-              {d.longestSession && (
-                <Highlight Icon={IconClock} label="Longest session" value={formatPlaytime(d.longestSession.seconds)}
-                  sub={`${d.longestSession.game_name}, ${formatDate(d.longestSession.started_at)}`} />
-              )}
-              {d.busiestMonth && (
-                <Highlight Icon={IconCalendarStats} label="Busiest month" value={monthLong(d.busiestMonth - 1)}
-                  sub={formatPlaytime(d.months[d.busiestMonth - 1])} />
-              )}
-              {d.streak > 1 && (
-                <Highlight Icon={IconFlame} label="Longest streak" value={`${d.streak} days`} sub="Played every day in a row" />
-              )}
-              {d.rarest && (
-                <Highlight Icon={IconTrophy} label="Rarest achievement">
-                  <div className={s.rare}>
-                    <AchImg className={s.rareIcon} src={d.rarest.icon_url} alt="" fallback={<span className={s.rareIcon} />} />
-                    <div className={s.rareInfo}>
-                      <div className={s.hlValueSm} title={d.rarest.display_name}>{d.rarest.display_name}</div>
-                      <div className={s.hlSub} title={d.rarest.game_name}>{d.rarest.game_name}, {Number(d.rarest.percent).toFixed(1)}% of players</div>
-                    </div>
-                  </div>
-                </Highlight>
-              )}
-              {d.bestRated && (
-                <Highlight Icon={IconStarFilled} label="Best rated" value={d.bestRated.name} sub={`${Math.round(d.bestRated.rating)} out of 10`} />
-              )}
-              {d.finished.length > 0 && (
-                <Highlight Icon={IconFlag} label={`${d.finished.length} ${d.finished.length === 1 ? 'game' : 'games'} finished`}>
-                  <div className={s.finished}>
-                    {d.finished.slice(0, 8).map((g, i) => (
-                      <span key={`${g.name}${i}`} title={g.name}><Cover g={g} className={s.finishedCover} /></span>
-                    ))}
-                    {d.finished.length > 8 && <span className={s.moreCount}>+{d.finished.length - 8}</span>}
-                  </div>
-                </Highlight>
               )}
             </div>
-          </>
-        )}
+          )}
+        </div>
       </div>
 
-      {sharing && d && <ShareModal d={d} isNow={isNow} onClose={() => setSharing(false)} />}
+      {sharing && d && <ShareYear d={d} isNow={isNow} onClose={() => setSharing(false)} />}
+      {finished && <FinishedGameModal g={finished} onClose={() => setFinished(null)} onChanged={() => load(year)} />}
     </div>
   )
 }
