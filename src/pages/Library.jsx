@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useLayoutEffect, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   IconPlus, IconList, IconLayoutColumns,
@@ -20,6 +20,7 @@ import PlanMonthModal from '../components/modals/PlanMonthModal'
 import BulkEditModal from '../components/modals/BulkEditModal'
 import UndoBar from '../components/ui/UndoBar'
 import useCardZoom from '../lib/useCardZoom'
+import useCardCover from '../lib/useCardCover'
 import { LIBRARY_TABS, tabOf, countTabs, shownTabs, settleTab, startTab } from '../lib/libraryTabs'
 import { useAppearance } from '../context/AppearanceContext'
 import { CardSkeletonGrid } from '../components/ui/Skeleton'
@@ -38,9 +39,6 @@ const SORT_OPTIONS = [
   { value: 'custom',      label: 'Custom order' },
 ]
 const SORT_VALUES = new Set(SORT_OPTIONS.map(o => o.value))
-
-// electron/services/cardCovers.js CARD_W: how wide the card-size cover copies are.
-const CARD_COVER_W = 360
 
 function sortGames(games, sortBy) {
   // Custom order: exactly the user's drag order — no favorite pinning, no
@@ -443,23 +441,9 @@ export default function Library() {
   }
   const gridClass = view === 'list' ? s.listGrid : s.bigGrid
 
-  // Card-size covers (electron/services/cardCovers.js) only while a card is drawn no wider
-  // than the copy, in device pixels (Windows scaling and KoZo's zoom included), so a bigger
-  // card keeps the full cover and never looks softer.
+  // Card-size covers while the cards are small enough for them (lib/useCardCover.js).
   const gridRef = useRef(null)
-  const [cardCover, setCardCover] = useState(true)
-  useLayoutEffect(() => {
-    const grid = gridRef.current
-    if (!grid) return
-    const measure = () => {
-      const w = grid.firstElementChild?.getBoundingClientRect().width
-      if (w) setCardCover(w * (window.devicePixelRatio || 1) <= CARD_COVER_W)
-    }
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(grid)
-    return () => ro.disconnect()
-  }, [view, zoomStyle?.['--card-min'], loading, tab, gamesWithLive.length])
+  const cardCover = useCardCover(gridRef, ':scope > *', [view, zoomStyle?.['--card-min'], loading, tab, gamesWithLive.length])
 
   // One grid card with drag-to-reorder.
   function renderCard(game) {

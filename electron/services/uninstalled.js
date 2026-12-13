@@ -102,7 +102,8 @@ function answer(id, action, { deleteGames } = {}) {
   if (!game) return { ok: true }
   const statusSync = require('./statusSync')
   if (STATUSES.has(action)) {
-    statusSync.setGameStatus(id, action)
+    // Dropped here asks nothing more: this card offered Remove beside it.
+    statusSync.setGameStatus(id, action, { announce: action !== 'dropped' })
     markAsked(id)
   } else if (action === 'remove') {
     // Removed and not installed isn't "Playing" any more: On hold says it was left unfinished,

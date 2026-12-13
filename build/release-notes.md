@@ -12,10 +12,13 @@ New in 1.17.0
 • Finished: search your finished games, and drag them into your own order.
 • Because you played: the suggestions in Games like now follow what you played lately.
 • Report a problem and Suggest a feature: both are in Settings > About. You see what goes in before anything is posted, and names, folders and keys are taken out of a problem report.
+• Dropped games: when you drop a game, KoZo offers to take it out of your Library too. Its hours and achievements are kept.
 • Dropdowns with the keyboard: the arrow keys move through the list, Enter picks and Esc closes it.
 
 Fixed in 1.17.0
 • Wide windows: the search and filters sit on the left and the buttons on the right on every page. They all bunched up on the left.
+• Memory: KoZo uses less of it, above all in the first minute after installing, in the tray, and on PCs with built-in graphics.
+• Big Picture: the banner of the game you point at stays instead of turning into a blur, and covers no longer go blank.
 • Upcoming and Discounts: the tabs sit in the top bar beside the search, so more games fit.
 • Finished games: uninstalling a game you finished no longer asks what to do with it.
 • Games missing from KoZo: noticing a game that isn't in your Library, and finding the right program when a play isn't counted, had stopped working in 1.16.2.

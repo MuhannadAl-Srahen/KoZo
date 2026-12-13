@@ -33,13 +33,17 @@
   animation: bpFade 0.4s ease;
   transition: opacity 0.35s ease;
 }
-@keyframes bpFade { from { opacity: 0; } to { opacity: 1; } }
+/* No end value on purpose: it ends at the element's own opacity. An end of 1 showed the sharp art
+   in full on every hover in the Library and then cut it off. */
+@keyframes bpFade { from { opacity: 0; } }
 .backdropSoft {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%;
   filter: blur(48px) saturate(1.25) brightness(0.44); transform: scale(1.15); animation: bpFade 0.4s ease;
 }
-/* Nothing to name behind it: the Library and Up next pages, and once you scroll into the rows. */
-.root:is([data-bp-view="library"], [data-bp-view="next"], [data-bp-scrolled]) .backdropImg { opacity: 0; }
+/* Behind posters (the Library and Up next pages, and once you scroll into the rows) the sharp art
+   stays, dimmed so the covers and their names read. Never gone: the maker saw the game's banner
+   "after a moment turn into a blur". */
+.root:is([data-bp-view="library"], [data-bp-view="next"], [data-bp-scrolled]) .backdropImg { opacity: 0.42; }
 /* Shade only where text sits: the left (name and stats) and the top bar. Customize > Darken adds
    more on top (::after below). */
 .backdropShade {

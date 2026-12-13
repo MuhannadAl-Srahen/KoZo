@@ -3,9 +3,9 @@ import { fileUrl } from './utils'
 
 // A game's pictures, shared by Big Picture and Your year.
 
-// The upright cover.
-export function posterOf(g) {
-  if (g?.banner_local_path) return fileUrl(g.banner_local_path, g.banner_rev)
+// The upright cover. `card`: the small copy, for a card (lib/useCardCover.js).
+export function posterOf(g, { card = false } = {}) {
+  if (g?.banner_local_path) return fileUrl(g.banner_local_path, g.banner_rev, { card })
   return g?.banner_url || null
 }
 

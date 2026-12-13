@@ -2238,6 +2238,13 @@ app.whenReady().then(async () => {
   // ── Big Picture ──
   {
     const before = errors.length
+    // One game with wide art, for the banner behind the posters.
+    const bpDb = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
+    const bpGame = bpDb.prepare('SELECT id FROM games WHERE is_archived = 0 AND is_hidden = 0 ORDER BY id LIMIT 1').get().id
+    const bpArt = path.join(app.getPath('userData'), 'banners', 'smoke-wide.png')
+    fs.mkdirSync(path.dirname(bpArt), { recursive: true })
+    fs.writeFileSync(bpArt, require('electron').nativeImage.createFromBitmap(Buffer.alloc(320 * 100 * 4, 180), { width: 320, height: 100 }).toPNG())
+    bpDb.prepare('UPDATE games SET hero_local_path = ? WHERE id = ?').run(bpArt, bpGame)
     await go('#/big', 2000)
     check('Big Picture: opens without the sidebar', await ev(`!!document.querySelector('[data-bigpicture-root]') && !document.querySelector('aside')`))
     check('Big Picture: full screen', win.isFullScreen())
@@ -2253,6 +2260,25 @@ app.whenReady().then(async () => {
     })()`)
     check('Big Picture: Play beside the name, nothing sideways', bpLook.play && !bpLook.wide, JSON.stringify(bpLook))
     check('Big Picture: the art steps back when you scroll into the rows', bpLook.down.moved && bpLook.down.scrolled && bpLook.up, JSON.stringify(bpLook))
+    // Pointing at a game in the Library tab: its banner comes up and stays. It faded in to full and
+    // then vanished, leaving the blurred copy (the maker: "after a moment turn into a blur").
+    const bpBanner = await ev(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms))
+      const root = document.querySelector('[data-bigpicture-root]')
+      const tab = (t) => [...root.querySelectorAll('nav button')].find(b => b.textContent.trim() === t)?.click()
+      tab('Library'); await wait(900)
+      const cards = [...root.querySelectorAll('[data-game-id]')]
+      const at = (c) => c?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      at(cards.find(c => c.dataset.gameId !== '${bpGame}')); await wait(300); at(cards.find(c => c.dataset.gameId === '${bpGame}'))
+      const seen = []
+      for (let i = 0; i < 24; i++) { await wait(50); const b = root.querySelector('[class*=backdropImg]'); if (b) seen.push(+getComputedStyle(b).opacity) }
+      const covers = [...root.querySelectorAll('[data-game-id] img')].every(i => i.decoding === 'sync')
+      tab('Home'); await wait(700)
+      return { peak: Math.max(...seen), end: seen.at(-1), covers }
+    })()`)
+    check('Big Picture: the banner of the game you point at stays', bpBanner.end > 0.2 && bpBanner.peak <= bpBanner.end + 0.02, JSON.stringify(bpBanner))
+    check('Big Picture: covers are decoded with the page, never later', bpBanner.covers)
+    bpDb.prepare('UPDATE games SET hero_local_path = NULL WHERE id = ?').run(bpGame)
     // Customize: the drawer changes the look at once, Escape closes only the drawer,
     // and "Back to the usual look" restores it.
     const custom = await ev(`(async () => {
@@ -2546,6 +2572,23 @@ app.whenReady().then(async () => {
     await ev(`window.kozo.api.suggestions.check().then(() => true)`); await sleep(500)
     check('suggest: once answered, not asked again', (await card()) === null)
 
+    // Dropped: offered to leave the Library too, once, with Undo.
+    const inLibrary = () => db.prepare('SELECT is_archived FROM games WHERE id = ?').get(added)?.is_archived ? 0 : 1
+    await ev(`window.kozo.api.games.update(${added}, { completion_status: 'dropped' }).then(() => true)`); await sleep(800)
+    c = await card()
+    check('suggest: a dropped game is offered to leave the Library', c?.kind === 'dropped' && c.text.includes('Smoke Plan Me'), JSON.stringify(c))
+    if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'suggest-dropped.png'), (await wc.capturePage()).toPNG())
+    await ev(`window.kozo.api.games.update(${added}, { completion_status: 'on_hold' }).then(() => true)`); await sleep(800)
+    check('suggest: Dropped taken back, the question goes away', (await card()) === null)
+    const listRow = db.prepare('SELECT id FROM game_list WHERE game_id = ?').get(added)?.id
+    await ev(`window.kozo.api.gameList.update(${listRow}, { status: 'dropped' }).then(() => true)`); await sleep(800)
+    c = await card()
+    check('suggest: the same from the Game List', c?.kind === 'dropped', JSON.stringify(c))
+    await clickIn('[data-suggestion-yes]'); await sleep(800)
+    check('suggest: Remove from Library keeps the game and its history', inLibrary() === 0 && db.prepare('SELECT completion_status FROM games WHERE id = ?').get(added)?.completion_status === 'dropped')
+    await ev(`document.querySelector('[data-suggestion-undo]')?.click(); true`); await sleep(800)
+    check('suggest: Undo brings it back to the Library', inLibrary() === 1 && (await card()) === null)
+
     // Don't ask again turns that kind off (Settings, General turns it back on).
     db.prepare(`UPDATE games SET completion_status = NULL WHERE id = ?`).run(added)
     db.prepare(`UPDATE game_list SET planned_month = NULL WHERE game_id = ?`).run(added)
@@ -2560,7 +2603,7 @@ app.whenReady().then(async () => {
     const allOff = await ev(`window.kozo.api.suggestions.prefs().then(r => r.data)`)
     await ev(`document.querySelector('[data-settings-suggestions] [role=switch]')?.click(); true`); await sleep(800)
     const allOn = await ev(`window.kozo.api.suggestions.prefs().then(r => r.data)`)
-    check('suggest: the one switch turns every kind off, then every kind back on', ['plan', 'next', 'carry', 'stale'].every(k => allOff?.[k] === false && allOn?.[k] === true), JSON.stringify([allOff, allOn]))
+    check('suggest: the one switch turns every kind off, then every kind back on', ['plan', 'next', 'dropped', 'carry', 'stale'].every(k => allOff?.[k] === false && allOn?.[k] === true), JSON.stringify([allOff, allOn]))
 
     // Clean up.
     db.prepare('DELETE FROM game_list WHERE id IN (?, ?)').run(carryId, doneId)

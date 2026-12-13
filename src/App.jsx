@@ -55,15 +55,16 @@ function GamepadNav() {
 
 // Big Picture takes the whole window (no sidebar); every other page sits in
 // the normal layout.
-// Pages that show hundreds of store pictures. A hash route never navigates, so the
-// browser keeps every picture it decoded there; leaving one clears that cache.
-const PICTURE_PAGES = new Set(['/upcoming', '/deals', '/like'])
+// A hash route never navigates, so the browser keeps every picture it decoded on every page;
+// leaving a page drops what the new one doesn't show. It was only for Upcoming, Discounts and
+// Games like, and only on the way to a page without pictures, so the covers of the others piled
+// up: with graphics built into the processor (plain RAM) KoZo reached 600 to 700 MB.
 function useFreePicturesOnLeave(pathname) {
   const prev = useRef(pathname)
   useEffect(() => {
     const was = prev.current
     prev.current = pathname
-    if (was === pathname || !PICTURE_PAGES.has(was) || PICTURE_PAGES.has(pathname)) return
+    if (was === pathname) return
     const t = setTimeout(() => window.kozo?.ui?.clearCache?.(), 1500)
     return () => clearTimeout(t)
   }, [pathname])

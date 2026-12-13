@@ -17,6 +17,7 @@ import CardContextMenu from '../components/ui/CardContextMenu'
 import EmptyState from '../components/ui/EmptyState'
 import GeneratedCover from '../components/GeneratedCover'
 import useCardZoom from '../lib/useCardZoom'
+import useCardCover from '../lib/useCardCover'
 import InfoModal from '../components/ui/InfoModal'
 import PickForMeModal from '../components/modals/PickForMeModal'
 import WishlistImportModal from '../components/modals/WishlistImportModal'
@@ -87,12 +88,14 @@ function SaleChip({ sale }) {
   )
 }
 
-function GridCard({ item, sale, onClick, selectionMode, selected, onToggle, onToggleFav, onContextMenu }) {
+function GridCard({ item, small, sale, onClick, selectionMode, selected, onToggle, onToggleFav, onContextMenu }) {
   const cfg = STATUS_CONFIG[item.status] || { label: item.status, color: 'var(--text-muted)' }
   const bg  = getBannerBg(item.id)
-  const src = withBust(item.banner_url, item.banner_rev) || fileUrl(item.game_banner_local_path)
   const genres = parseGenres(item)
-  const [failed, setFailed] = useState(null)   // src that failed: show the generated cover
+  const [failed, setFailed] = useState(null)   // src that failed: the next one, then the generated cover
+  // A Library game's own cover as a small copy while the card is small (lib/useCardCover.js).
+  const copy = small ? fileUrl(item.game_banner_local_path, null, { card: true }) : null
+  const src = (copy && failed !== copy ? copy : null) || withBust(item.banner_url, item.banner_rev) || fileUrl(item.game_banner_local_path)
 
   function handleClick() {
     if (selectionMode) { onToggle?.(item.id) } else { onClick(item) }
@@ -267,6 +270,8 @@ export default function GameList() {
   const [view, setView]         = useState(() => (localStorage.getItem('kozo:view:gamelist') === 'list' ? 'list' : 'big'))
   const zoomStyle = useCardZoom('gamelist', view, { big: 220 }, { min: 140, max: 380 })   // Ctrl + mouse wheel card size
   const [loading, setLoading]   = useState(true)
+  const gridRef = useRef(null)
+  const smallCovers = useCardCover(gridRef, '[data-gamelist-card]', [view, zoomStyle?.['--card-min'], loading, items.length > 0])
   const [switching, setSwitching] = useState(false)   // filter change with grid kept on screen
   const itemsRef = useRef([])
   useEffect(() => { itemsRef.current = items }, [items])
@@ -783,7 +788,7 @@ export default function GameList() {
         )}
 
         {!loading && items.length > 0 && view === 'big' && (
-          <div className={s.bigGrid} style={zoomStyle}>
+          <div className={s.bigGrid} style={zoomStyle} ref={gridRef}>
             {items.map(item => {
               // In select mode a selected card can be dragged and takes the other selected ones with it.
               const draggable = !selectionMode || selectedIds.has(item.id)
@@ -810,6 +815,7 @@ export default function GameList() {
                 >
                   <GridCard
                     item={item}
+                    small={smallCovers}
                     sale={item.steam_app_id ? sales[item.steam_app_id] : null}
                     onClick={setEditItem}
                     selectionMode={selectionMode}

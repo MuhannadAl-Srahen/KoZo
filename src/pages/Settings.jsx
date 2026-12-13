@@ -300,10 +300,10 @@ function NotificationsSection() {
 }
 
 // Smart suggestions (electron/services/suggestions.js): the small card in the corner. One switch
-// for all four kinds (the maker: four switches were too many). "Don't ask again" on a card still
+// for all the kinds (the maker: four switches were too many). "Don't ask again" on a card still
 // turns off just its kind; the switch reads on while any kind is on, and turning it on brings
 // back every kind.
-const SUGGESTION_KINDS = ['plan', 'next', 'carry', 'stale']
+const SUGGESTION_KINDS = ['plan', 'next', 'dropped', 'carry', 'stale']
 let suggestionPrefsCache = null
 function SuggestionsSection() {
   const [prefs, setPrefs] = useState(suggestionPrefsCache)
@@ -325,7 +325,7 @@ function SuggestionsSection() {
       </div>
       <div className={s.toggleList}>
         <ToggleRow label="Suggestions in the corner" busy={!prefs} checked={on} onChange={toggle}
-          desc="A small card that offers to plan a game when you start playing it, the next game when you finish one, last month's unfinished plan, and On hold for games you stopped playing. Don't ask again on a card turns off only that kind." />
+          desc="A small card that offers to plan a game when you start playing it, the next game when you finish one, removing a game you dropped from the Library, last month's unfinished plan, and On hold for games you stopped playing. Don't ask again on a card turns off only that kind." />
       </div>
     </section>
   )

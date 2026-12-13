@@ -1396,6 +1396,11 @@ handle('gameList:update', (id, data, opts = {}) => {
       const linked = gameListQ.getGameListItem(id)?.game_id
       try { require('./services/suggestions').askPlan(linked ? { gameId: linked } : { listId: id }) } catch {}
     }
+    // Dropped: offer to take its game out of the Library too.
+    if (data.status === 'dropped' && !opts.quiet) {
+      const linked = gameListQ.getGameListItem(id)?.game_id
+      if (linked) try { require('./services/suggestions').askRemove({ gameId: linked }) } catch {}
+    }
   }
   // Newly marked "upcoming" with no stored release date → fetch it right away so
   // the Upcoming tab shows the countdown immediately (not on the next backfill).

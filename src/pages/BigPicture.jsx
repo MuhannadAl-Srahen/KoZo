@@ -18,6 +18,7 @@ import { ratingColor } from '../components/ui/RatingPicker'
 import { setZoomLock, useAppearance, DEFAULT_BIG_PICTURE } from '../context/AppearanceContext'
 import BigPictureCustomize from '../components/BigPictureCustomize'
 import { posterOf, useHeroArt } from '../lib/heroArt'
+import useCardCover from '../lib/useCardCover'
 import s from './BigPicture.module.css'
 
 // Big Picture: KoZo full screen for the couch and the TV.
@@ -39,11 +40,14 @@ const TABS = [
 const START_WAIT_MS = 20000
 
 // Customize > Covers > Wide: the game's stored wide art, else its cover.
-function Poster({ g, wide = false }) {
+// decoding="sync", never "async": every game you point at draws its 4K banner, and after about 14
+// Chromium drops decoded covers to make room. Async ones were decoded later and never painted
+// again, so covers went blank until you left the page (18 of 32 hovers; none with sync).
+function Poster({ g, wide = false, small = false }) {
   const [failed, setFailed] = useState(false)
-  const src = wide && g.hero_local_path ? fileUrl(g.hero_local_path) : posterOf(g)
+  const src = wide && g.hero_local_path ? fileUrl(g.hero_local_path) : posterOf(g, { card: small })
   return src && !failed
-    ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+    ? <img src={src} alt="" loading="lazy" decoding="sync" onError={() => setFailed(true)} />
     : <GeneratedCover name={g.name} />
 }
 
@@ -56,14 +60,14 @@ function Clock() {
   return <span className={s.clock}>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
 }
 
-function Card({ g, live, wide, onOpen, onFocusGame, onMenu }) {
+function Card({ g, live, wide, small, onOpen, onFocusGame, onMenu }) {
   return (
     <div className={s.card} data-gpnav="" data-game-id={g.id}
       onMouseEnter={() => onFocusGame?.(g)}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e, g) }}>
       <button type="button" className={s.cardBtn} data-gpclick="" onClick={() => onOpen(g)} onFocus={() => onFocusGame?.(g)} title={g.name}>
         <span className={s.cardArt}>
-          <Poster g={g} wide={wide} />
+          <Poster g={g} wide={wide} small={small} />
           {live && <span className={s.cardLive}><span className={s.liveDot} /> Playing</span>}
         </span>
         <span className={s.cardName}>{g.name}</span>
@@ -393,7 +397,7 @@ export default function BigPicture() {
   useEffect(() => { rootRef.current?.querySelector(`.${s.main}`)?.scrollTo({ top: 0 }) }, [tab, openId])
 
   // Attributes, not state: they only change how the page is drawn. `moved` softens the cut under the
-  // bar, `scrolled` (the game's name is mostly gone) sends the sharp art away.
+  // bar, `scrolled` (the game's name is mostly gone) dims the sharp art.
   function onMainScroll(e) {
     const { scrollTop, clientHeight } = e.currentTarget
     rootRef.current?.toggleAttribute('data-bp-moved', scrollTop > 4)
@@ -437,7 +441,8 @@ export default function BigPicture() {
   const bp = { ...DEFAULT_BIG_PICTURE, ...(look.bigPicture || {}) }
   const [customizing, setCustomizing] = useState(false)
   const menuFor = (e, g) => setCtx({ x: e.clientX || window.innerWidth / 2, y: e.clientY || window.innerHeight / 2, g })
-  const cardProps = { onOpen: openGame, onFocusGame: setFocus, onMenu: menuFor, liveIds, wide: bp.shape === 'wide' }
+  const smallCovers = useCardCover(rootRef, `.${s.card}`, [tab, openId, games?.length, bp.size, bp.layout, bp.shape])
+  const cardProps = { onOpen: openGame, onFocusGame: setFocus, onMenu: menuFor, liveIds, wide: bp.shape === 'wide', small: smallCovers }
 
   const pickTile = (
     <div className={`${s.card} ${s.pickCard}`} data-gpnav="">
@@ -468,7 +473,7 @@ export default function BigPicture() {
       style={{ '--bp-focus': bp.focus || undefined, '--bp-darken': String(bp.darken / 100), '--bp-blur': `${bp.blur}px` }}>
       <div className={s.backdrop} aria-hidden="true">
         {/* The art twice: blurred and dark over the whole screen (the rows sit on its colors), and
-            sharp at the top, behind the game's name. It leaves when you scroll into the rows. */}
+            sharp at the top, behind the game's name, dimmed once you scroll into the rows. */}
         {art && <img key={`soft-${art}`} src={art} alt="" className={s.backdropSoft} />}
         {art && wide && <img key={art} src={art} alt="" className={s.backdropImg} />}
         <div className={s.backdropShade} />

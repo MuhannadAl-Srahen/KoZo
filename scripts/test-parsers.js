@@ -737,6 +737,13 @@ console.log('\nsuggestions')
     { id: 5, completion_status: 'playing', last_played_at: daysAgo(60), is_archived: 1 },
     { id: 6, completion_status: 'on_hold', last_played_at: daysAgo(90) },
   ]
+  const allFour = { plan: false, next: false, carry: false, stale: false }
+  check('suggest: a new kind is on, but not for someone who turned them all off',
+    sg.prefsFrom({}).dropped === true && sg.prefsFrom({ plan: false }).dropped === true && sg.prefsFrom(allFour).dropped === false
+    && sg.prefsFrom({ ...allFour, stale: true }).dropped === true && sg.prefsFrom({ plan: false }).plan === false)
+  check('suggest dropped: only a game still Dropped and still in the Library',
+    sg.canRemoveDropped({ completion_status: 'dropped' }) && !sg.canRemoveDropped({ completion_status: 'on_hold' })
+    && !sg.canRemoveDropped({ completion_status: 'dropped', is_archived: 1 }) && !sg.canRemoveDropped(null))
   check('suggest stale: Playing, not played for 3 weeks (or set Playing that long ago)', sg.stalePlaying(games, now).map(g => g.id).join() === '1,3')
   check('suggest: names read as a sentence', sg.namesText(['A']) === 'A' && sg.namesText(['A', 'B']) === 'A and B' && sg.namesText(['A', 'B', 'C', 'D', 'E']) === 'A, B, C and 2 more')
 }
@@ -893,6 +900,32 @@ console.log('\nsave backups')
   const ph = { '<winLocalAppDataLow>': 'C:\\Users\\Me\\AppData\\LocalLow', '<base>': null, '<storeUserId>': '*' }
   check('placeholders fill in', man.fillPattern('<winLocalAppDataLow>/Team Cherry/x', ph) === path.join('C:\\Users\\Me\\AppData\\LocalLow', 'Team Cherry', 'x'))
   check('a placeholder with no value drops the path', man.fillPattern('<base>/saves', ph) === null)
+}
+
+// The save list, read a game at a time (the whole file at once took 350 MB on the first start).
+async function manifestReaderTests() {
+  console.log('\nsave list reader')
+  const fs = require('fs'), os = require('os')
+  const { reduceFile, reduceInWorker } = require(path.join(__dirname, '..', 'electron', 'services', 'manifestWorker.js'))
+  const { compactManifest } = require(path.join(__dirname, '..', 'electron', 'services', 'saveManifest.js'))
+  const file = path.join(os.tmpdir(), `kozo-manifest-${process.pid}.yaml`)
+  const text = [
+    '---', '"! Odd: Name #1":', '  files:', '    "<base>/save":', '      tags:', '        - save', '  steam:', '    id: 11',
+    'No Files:', '  steam:', '    id: 12',
+    'Plain Game:', '  files:', '    "<winAppData>/Plain/*.sav":', '      tags:', '        - save', '      when:', '        - os: windows',
+    '    "<home>/.config/plain":', '      tags:', '        - save', '  installDir:', '    Plain: {}',
+    'Last Game:', '  files:', '    "<base>/cfg.ini":', '      tags:', '        - config', '        - save', '',
+  ].join('\n')
+  try {
+    fs.writeFileSync(file, text)
+    const whole = JSON.stringify(compactManifest(require('js-yaml').load(text)))
+    const own = await reduceFile(file), worker = await reduceInWorker(file)
+    check('save list: a game at a time gives what the whole file gives', own.games.length === 3 && JSON.stringify(own.games) === whole, JSON.stringify(own.games))
+    check('save list: the same from the worker', JSON.stringify(worker.games) === whole && worker.skipped === 0)
+    fs.writeFileSync(file, text.replace('Plain Game:', 'Broken Game:\n  files: [\nPlain Game:').replace(/\n/g, '\r\n'))
+    const bad = await reduceFile(file)
+    check('save list: one broken game is left out, not the list', bad.skipped === 1 && JSON.stringify(bad.games) === whole, JSON.stringify(bad))
+  } finally { try { fs.unlinkSync(file) } catch {} }
 }
 
 // ── Discord Rich Presence (against a fake Discord pipe) ──────────────────────
@@ -2137,6 +2170,7 @@ function gpuTrimTests() {
   check('gpuTrim: never during a game', shouldTrim({ ...base, sessionActive: true }) === false)
   check('gpuTrim: at most once every 2 hours', shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS + 60000 }) === false && shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS }) === true)
   check('gpuTrim: leaves a small process alone', shouldTrim({ ...base, mb: 80 }) === false)
+  check('gpuTrim: frees what a first evening leaves (141 MB stayed in the tray)', shouldTrim({ ...base, mb: 128 }) === true)
   check('gpuTrim: never when drawing without the graphics card', shouldTrim({ ...base, compositing: 'disabled_software' }) === false && shouldTrim({ ...base, compositing: undefined }) === false)
 }
 
@@ -2907,6 +2941,7 @@ function siteCounterTests() {
 
 ;(async () => {
   saveLocationTests()
+  await manifestReaderTests()
   unknownGameTests()
   await processPathTests()
   steamHoursTests()

@@ -12,6 +12,7 @@ import FinishedGameModal from '../components/modals/FinishedGameModal'
 import ContextMenu from '../components/ui/ContextMenu'
 import InfoModal from '../components/ui/InfoModal'
 import useCardZoom from '../lib/useCardZoom'
+import useCardCover from '../lib/useCardCover'
 import CardSizeSlider from '../components/ui/CardSizeSlider'
 import { Skeleton, CardSkeletonGrid } from '../components/ui/Skeleton'
 import { ratingColor } from '../components/ui/RatingPicker'
@@ -35,8 +36,8 @@ const SORTS = [
   { key: 'name',   label: 'A to Z' },
 ]
 
-function coverOf(g) {
-  if (g.banner_local_path) return fileUrl(g.banner_local_path, g.banner_rev)
+function coverOf(g, card) {
+  if (g.banner_local_path) return fileUrl(g.banner_local_path, g.banner_rev, { card })
   return g.list_banner || g.banner_url || null
 }
 
@@ -44,9 +45,9 @@ function coverOf(g) {
 // badge (click it to rate), a medal for 100% achievements, then three fixed
 // cells (playtime, achievements, finish date) and the achievement bar along
 // the bottom edge. Every cell is always there, so every card is the same size.
-function FinishedCard({ g, over, carried, drag, onRate, onOpen, onContextMenu }) {
+function FinishedCard({ g, small, over, carried, drag, onRate, onOpen, onContextMenu }) {
   const [failed, setFailed] = useState(false)
-  const src = coverOf(g)
+  const src = coverOf(g, small)
   const score = g.rating ? Math.round(g.rating) : null
   const achPct = g.ach_total > 0 ? Math.min(100, Math.round((g.ach_unlocked / g.ach_total) * 100)) : 0
   const perfect = g.ach_total > 0 && g.ach_unlocked >= g.ach_total
@@ -129,6 +130,8 @@ export default function Finished() {
   // The search only hides cards: `groups` stays whole, so a drag while searching keeps the rest
   // of the order.
   const searching = !!query.trim()
+  const contentRef = useRef(null)
+  const smallCovers = useCardCover(contentRef, '[data-finished-card]', [zoomStyle?.['--card-min'], games?.length, searching])
   const shownGroups = useMemo(() => (!searching ? groups
     : groups.map(g => ({ ...g, games: g.games.filter(x => matchesSearch(x.name, query)) })).filter(g => g.games.length)), [groups, query, searching])
 
@@ -228,7 +231,7 @@ export default function Finished() {
         </div>
       </div>
 
-      <div className={s.content}>
+      <div className={s.content} ref={contentRef}>
         {/* Loading: a year heading and cover cards, where the real ones go (it was a blank page). */}
         {games === null && (
           <section className={s.section}>
@@ -257,6 +260,7 @@ export default function Finished() {
                 <FinishedCard
                   key={finishedKey(g)}
                   g={g}
+                  small={smallCovers}
                   over={overKey === finishedKey(g) && carriedKey !== finishedKey(g)}
                   carried={carriedKey === finishedKey(g)}
                   drag={dragProps(finishedKey(g))}
