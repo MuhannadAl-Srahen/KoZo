@@ -210,7 +210,7 @@ async function addLibraryGame(data, { quick = false } = {}) {
     // unlock import the appid path gets.
     const { autoImportSchemaByName, fetchAndStoreAchievements: fetchAndStore } = require('./services/achievementSync')
     setImmediate(async () => {
-      // Not on Steam → cover + hero from SteamGridDB when the user has a key.
+      // Not on Steam → cover + hero from SteamGridDB (with a key) or GOG (without).
       try {
         const sgdb = require('./services/steamGridDb')
         if (sgdb_id && sgdb_cover) {
@@ -2228,7 +2228,7 @@ handle('scanner:addGames', async (games) => {
   const existingAppIds = new Set(existingRows.filter(g => g.steam_app_id).map(g => String(g.steam_app_id)))
   const timeout = (ms) => new Promise(r => setTimeout(r, ms))
 
-  // Not on Steam: SteamGridDB knows the real name and the cover. Asked before adding, so the
+  // Not on Steam: SteamGridDB or GOG knows the real name and the cover. Asked before adding, so the
   // card and its Game List row have that name from the start, and a row kept from before is
   // found again instead of a second one appearing. A name the person typed stays.
   const list = (games || []).filter(g => !g.no_game_file || (g.exe_picked && g.exe_name))
@@ -2507,17 +2507,18 @@ async function refreshAllBannersJob() {
 }
 handle('steam:refreshAllBanners', async () => {
   const r = await refreshAllBannersJob()
-  // Games that aren't on Steam get their covers from SteamGridDB (if keyed).
+  // Games that aren't on Steam get their covers from SteamGridDB or GOG.
   try { if (await require('./services/steamGridDb').autoArtAll()) broadcast('game:updated', null) } catch {}
   return r
 })
 
 // ── SteamGridDB (covers for non-Steam games) ─────────────────────────────────
 handle('sgdb:test', (key) => require('./services/steamGridDb').testKey(key))
-// Which keys KoZo brings itself (Settings shows "built in" for those).
+// Which keys KoZo brings itself (Settings shows "built in" for those). `dev`: a copy run from the
+// source, the only place the whole keys section is shown.
 handle('keys:builtIn', () => {
   const d = require('./defaults')
-  return { steamgriddb: !!d.STEAMGRIDDB_KEY, priceHistory: !!d.ITAD_KEY, discord: !!d.DISCORD_CLIENT_ID, discordId: d.DISCORD_CLIENT_ID || null }
+  return { steamgriddb: !!d.STEAMGRIDDB_KEY, priceHistory: !!d.ITAD_KEY, discord: !!d.DISCORD_CLIENT_ID, discordId: d.DISCORD_CLIENT_ID || null, dev: !require('electron').app.isPackaged && process.env.KOZO_RENDERER !== 'dist' }
 })
 handle('sgdb:search', (name) => require('./services/steamGridDb').searchGame(name))
 // Rate a finished game 1 to 10. The rating lives on the Game List row; a
@@ -2638,7 +2639,7 @@ setTimeout(() => {
 
 // Every launch, once idle: games that still have no cover (or a Steam game with
 // no hero) get another try. Steam first (demos fall back to their full game),
-// then SteamGridDB when a key is set. A game that still finds nothing is left
+// then SteamGridDB or GOG. A game that still finds nothing is left
 // alone for 3 days (setting art_missing_tried) so this never hammers anything.
 // One time: games the scanner named after their folder ("Command-and-Conquer-Generals-Zero-Hour")
 // get a real name, and a cover picked by the better match: the old one took the search's first
@@ -2656,7 +2657,7 @@ async function tidyFolderNames() {
     if (!tidy) continue
     if (pw.isSessionActive()) return
     let match = null
-    try { match = await sgdb.matchGame(tidy) } catch (e) { if (e.message !== 'no_key') return }
+    try { match = await sgdb.matchGame(tidy) } catch { return }
     const name = sgdb.officialName(match) || tidy
     db.transaction(() => {
       db.prepare('UPDATE games SET name = ? WHERE id = ?').run(name, g.id)

@@ -63,7 +63,6 @@ KoZo is **local-first**. All your data lives in a local SQLite database on your 
 ### Prerequisites
 - **Windows 10/11**
 - **Node.js 18+**
-- A **Steam Web API key** (free) and your **Steam ID** if you want Steam features — KoZo walks you through this on first run.
 
 ### Setup
 ```bash
@@ -90,14 +89,9 @@ If you just want to install KoZo without cloning the full project, grab the late
 
 ## 🔑 Connecting Steam
 
-Steam features (achievement sync + cover art) need two things:
+Press **Sign in** beside Steam in **Settings > Connections**. There are no keys to get or paste: KoZo reads achievements from the Steam app on your PC, and covers, prices and game details need nothing from you.
 
-1. **A Steam Web API key** — grab one for free at <https://steamcommunity.com/dev/apikey>.
-2. **Your Steam profile** — in **Settings → Steam**, paste your **profile URL**, custom name, or 17-digit SteamID64. KoZo resolves it to your ID for you (no third-party websites).
-
-> For achievement sync to work, your Steam **profile and game details must be set to Public**.
-
-The first-run walkthrough (or **Settings → About → Show the walkthrough**) guides you through both.
+> If your Steam profile's **Game details** are private, achievements still work. Only Steam's exact unlock times are missing.
 
 ---
 

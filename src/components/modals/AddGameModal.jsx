@@ -91,13 +91,9 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
   const [same, setSame]               = useState(null)
   const [addAnyway, setAddAnyway]     = useState(false)
   const [showPicker, setShowPicker]   = useState(false)
-  // Games that aren't on Steam, found on SteamGridDB (needs the user's key).
+  // Games that aren't on Steam, from SteamGridDB (with a key) or GOG (without).
   const [sgdbResults, setSgdbResults] = useState([])
   const [sgdbPick, setSgdbPick]       = useState(null)   // { sgdb_id, name, cover, thumb }
-  const [hasSgdbKey, setHasSgdbKey]   = useState(true)
-  useEffect(() => {
-    window.kozo?.api?.settings?.get?.('steamgriddb_key').then(r => setHasSgdbKey(!!(r?.ok && r.data)))
-  }, [])
 
   // Steam search is a network call — a slow earlier response must not
   // overwrite a newer one, so only the latest request's result is applied.
@@ -165,7 +161,7 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
     if (!prefillInstallPath) setInstallPath('')
   }
 
-  // A game that isn't on Steam, picked from SteamGridDB: it's added like a
+  // A game that isn't on Steam, picked from SteamGridDB or GOG: it's added like a
   // manual game, and its cover comes along.
   function pickSgdb(hit) {
     pickManual()
@@ -336,7 +332,7 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
       </div>
       <div className={s.resultInfo}>
         <div className={s.resultName}>{hit.name}</div>
-        <div className={s.resultMeta}>{hit.year ? `${hit.year} · ` : ''}Not on Steam, cover from SteamGridDB</div>
+        <div className={s.resultMeta}>{hit.year ? `${hit.year} · ` : ''}{hit.source === 'gog' ? 'Not from Steam, cover from GOG' : 'Not on Steam, cover from SteamGridDB'}</div>
       </div>
     </div>
   )
@@ -405,11 +401,6 @@ export default function AddGameModal({ onClose, onAdded, prefillExe, prefillInst
 
           {results.length === 0 && sgdbResults.length === 0 && (
             <div className={s.searchHint}>No Steam results found. Add manually below.</div>
-          )}
-          {!hasSgdbKey && (
-            <div className={s.searchHint}>
-              Not on Steam? Add a free SteamGridDB key in Settings, Connections, Advanced, to find covers for any game.
-            </div>
           )}
 
           <div className={s.manualOption} onClick={pickManual}>

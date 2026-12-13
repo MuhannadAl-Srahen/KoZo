@@ -3,13 +3,14 @@ import { IconPhotoSearch, IconSearch, IconLoader2, IconCheck } from '@tabler/ico
 import Modal, { modalStyles as ms } from '../ui/Modal'
 import s from './CoverPickerModal.module.css'
 
-// Pick a cover from SteamGridDB (the key is in Settings, Connections, Advanced).
+// Pick a cover: from GOG's game database with no key, one per game, or from SteamGridDB with the
+// player's own key (Settings, Connections, Advanced), many per game.
 // Search by name, choose the matching game, click a cover to apply it; the
-// game's wide SteamGridDB banner is applied too when one exists.
+// game's wide banner is applied too when one exists.
 export default function CoverPickerModal({ game, onClose, onApplied }) {
   const [term, setTerm]       = useState(game.name || '')
   const [matches, setMatches] = useState(null)   // null = not searched yet
-  const [active, setActive]   = useState(null)   // SteamGridDB game id
+  const [active, setActive]   = useState(null)   // the game's id there
   const [grids, setGrids]     = useState(null)
   const [busy, setBusy]       = useState(false)
   const [applying, setApplying] = useState(null)
@@ -20,9 +21,7 @@ export default function CoverPickerModal({ game, onClose, onApplied }) {
     const res = await window.kozo?.api?.sgdb?.search?.(q)
     setBusy(false)
     if (!res?.ok) {
-      setError(/no_key/.test(res?.error || '')
-        ? 'Add your free SteamGridDB key in Settings, Connections, Advanced.'
-        : /invalid_key/.test(res?.error || '') ? 'SteamGridDB rejected the saved key. A key has 32 characters: paste the whole key in Settings.' : (res?.error || 'Search failed.'))
+      setError('Could not search for covers right now.')
       setMatches([])
       return
     }
@@ -72,7 +71,7 @@ export default function CoverPickerModal({ game, onClose, onApplied }) {
           ))}
         </div>
       )}
-      {matches && !matches.length && !error && <div className={s.muted}>No games found on SteamGridDB for that name.</div>}
+      {matches && !matches.length && !error && <div className={s.muted}>No games found for that name.</div>}
 
       {active && grids === null && <div className={s.muted}><IconLoader2 size={14} className="spin" /> Loading covers…</div>}
       {grids && !grids.length && <div className={s.muted}>No portrait covers for this game yet.</div>}

@@ -1774,6 +1774,34 @@ console.log('\nnames and covers')
   check('cover: a sequel is not the same game', sgdb.bestMatch('Alien Shooter', [{ id: 2, name: 'Alien Shooter 2 Conscription' }, { id: 1, name: 'Alien Shooter' }])?.id === 1)
   check('cover: nothing close, nothing picked', sgdb.bestMatch('Atomic Exile', [{ id: 1, name: 'Atomic Heart' }, { id: 2, name: 'Exile' }]) === null)
 
+  // With no key the covers come from GOG's database (what it really answered, shortened).
+  const gog = require(path.join(__dirname, '..', 'electron', 'services', 'gogCovers.js'))
+  const G = (id, name, year, releases, extra = {}) => gog.toItem({
+    id: String(id), type: 'game', title: { '*': name, 'en-US': name }, first_release_date: year ? `${year}-05-01T00:00:00+0000` : null,
+    releases: [{ platform_id: 'test' }, ...Array.from({ length: releases }, () => ({ platform_id: 'epic' }))],
+    vertical_cover: { url_format: `https://images.gog.com/${id}{formatter}.{ext}?namespace=gamesdb` }, background: { url_format: `https://images.gog.com/b${id}{formatter}.{ext}?namespace=gamesdb` }, ...extra })
+  const val = G(51, 'Valorant', 2020, 11)
+  check('gog cover: a game with its cover, small copy and wide art', val.id === 'gog:51' && val.year === 2020 && val.releases === 11
+    && val.cover === 'https://images.gog.com/51.jpg?namespace=gamesdb' && val.thumb === 'https://images.gog.com/51_glx_vertical_cover.jpg?namespace=gamesdb' && val.hero === 'https://images.gog.com/b51.jpg?namespace=gamesdb', JSON.stringify(val))
+  check('gog cover: no picture from anywhere else, no DLC, no nameless one',
+    G(1, 'X', 2020, 1, { vertical_cover: { url_format: 'https://evil.example/{formatter}.{ext}' } }).cover === null
+    && G(1, 'X', 2020, 1, { type: 'dlc' }) === null && gog.toItem({ id: '1', title: {} }) === null)
+  check('gog cover: "and" is left out of the search', gog.searchTerm('Command and Conquer Generals Zero Hour') === 'Command Conquer Generals Zero Hour' && gog.searchTerm('The') === 'The')
+  const nfs = [G(1, 'Need for Speed: Most Wanted', 2012, 57), G(2, 'Need for Speed: Most Wanted', 2005, 16), G(3, 'Need for Speed: Most Wanted 5-1-0', 2005, 5)]
+  check('gog cover: two known games with one name are never guessed', sgdb.bestMatch('Need for Speed Most Wanted', nfs)?.unsure === true
+    && sgdb.bestMatch('God of War', [G(1, 'God of War', 2009, 8), G(2, 'God of War', 2018, 12), G(3, 'God of War', 2005, 13)])?.unsure === true)
+  const simpsons = sgdb.bestMatch('The Simpsons Hit and Run', [G(1, 'The Simpsons: Hit & Run', 2027, 1), G(2, 'The Simpsons: Hit & Run', 2003, 13)])
+  check('gog cover: the known game wins over a leftover with its name', simpsons?.id === 'gog:2' && !simpsons.unsure, JSON.stringify(simpsons))
+  const prey = sgdb.bestMatch('Prey', [G(2, 'Prey', 2006, 2), G(1, 'Prey', 2017, 29)])
+  check('gog cover: 2 is II, and the first game is not the second', sgdb.bestMatch('Alan Wake 2', [G(1, 'Alan Wake', 2010, 60), G(2, 'Alan Wake II', 2023, 5)])?.id === 'gog:2'
+    && sgdb.bestMatch('Alan Wake 2', [G(1, 'Alan Wake', 2010, 60)]) === null && sgdb.bestMatch('Feeding Frenzy', [G(1, 'Feeding Frenzy 2', 2006, 3)]) === null)
+  check('gog cover: sure when the other one is barely known', prey?.id === 'gog:1' && !prey.unsure)
+  check('gog cover: while typing, only names with every word, the best known first',
+    gog.forTyped('valo', [G(9, 'Robox', 2010, 2), val]).map(i => i.name).join() === 'Valorant'
+    && gog.forTyped('league of leg', [G(1, 'Ruined King: A League of Legends Story', 2021, 30), G(2, 'League of Legends', 2009, 8)])[0].id === 'gog:2'
+    && gog.forTyped('osu!', [G(1, 'Ossuary', 2013, 9), G(2, 'Osu!', 2007, 4)]).map(i => i.name).join() === 'Osu!'
+    && gog.forTyped('alien shooter', [G(1, 'Alien Shooter TD', 2016, 4), G(2, 'Alien Shooter', 2003, 52)])[0].id === 'gog:2')
+
   const { isBlankRow } = require(path.join(__dirname, '..', 'electron', 'db', 'queries', 'gameList.js'))
   const blank = { status: 'want_to_play' }
   check('row: nothing to show and nothing said is blank', isBlankRow(blank) === true)

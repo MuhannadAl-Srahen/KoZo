@@ -1127,6 +1127,9 @@ app.whenReady().then(async () => {
     await go('#/settings?tab=accounts', 1500)
     const row = await ev(`(() => { const b = document.querySelector('[data-steam-accounts-btn]'); return { btn: !!b, text: document.querySelector('.app-main').innerText } })()`)
     check('Steam accounts: Settings asks which account is yours', row.btn && /2 Steam accounts on this PC/.test(row.text), row.text.slice(0, 200))
+    const builtIn = await ev(`window.kozo.api.dialog.builtInKeys()`)
+    check('Connections: Settings knows what KoZo brings itself', builtIn?.ok && builtIn.data.discord === true && builtIn.data.dev === false, JSON.stringify(builtIn))
+    check('Connections: a player sees no keys section', await ev(`!document.querySelector('[data-own-keys]') && !/your own keys|API key|development copy/i.test(document.querySelector('.app-main').textContent)`))
     await ev(`document.querySelector('[data-steam-accounts-btn]').click(); true`); await sleep(900)
     const win = await ev(`document.querySelector('[data-steam-accounts]')?.innerText || ''`)
     check('Steam accounts: the window lists every account on the PC', /Smoke Shop/.test(win) && /Smoke Me/.test(win) && /Which account is yours/.test(win), win.slice(0, 300))
@@ -3013,7 +3016,7 @@ app.whenReady().then(async () => {
       history = { state: 'nokey' }
       await ev(`document.querySelector('[data-deal-steam-hit="900099"]').click(); true`); await sleep(800)
       p = await panel()
-      check('Price history: without a key it says so and the prices still show', p?.state === 'nokey' && /key/.test(p.text) && await ev(`/Where to buy/i.test(document.querySelector('[role=dialog]').innerText)`), JSON.stringify(p))
+      check('Price history: with no key it points to SteamDB, asks for no key, and the prices still show', p?.state === 'nokey' && /SteamDB/.test(p.text) && !/\bkey\b/i.test(p.text) && await ev(`/Where to buy/i.test(document.querySelector('[role=dialog]').innerText)`), JSON.stringify(p))
     }
     deals.priceHistory = realHistory; deals.gamePrices = realPrices
     await escape()

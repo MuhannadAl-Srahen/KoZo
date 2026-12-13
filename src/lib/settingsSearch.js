@@ -49,7 +49,7 @@ export const SETTINGS_INDEX = [
   { id: 'scan', tab: 'tracking', title: 'Scan PC for games', keys: 'folders find detect add games search scan installed' },
   { id: 'ach-files', tab: 'tracking', title: 'Achievement data on this PC', more: true, keys: 'emulator goldberg achievements found missing games' },
 
-  { id: 'steam', tab: 'accounts', title: 'Steam', keys: 'account sign in login api key steam id connect' },
+  { id: 'steam', tab: 'accounts', title: 'Steam', keys: 'account sign in login steam id connect' },
   { id: 'steam-accounts', tab: 'accounts', title: 'Steam accounts', find: 'Steam', keys: 'shared rented mine account family' },
   { id: 'discord', tab: 'accounts', title: 'Discord', keys: 'rich presence status playing' },
   { id: 'covers', tab: 'accounts', title: 'Covers for non-Steam games', keys: 'steamgriddb art images cover key pictures' },

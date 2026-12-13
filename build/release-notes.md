@@ -13,6 +13,8 @@ New in 1.17.0
 • Because you played: the suggestions in Games like now follow what you played lately.
 • Report a problem and Suggest a feature: both are in Settings > About. You see what goes in before anything is posted, and names, folders and keys are taken out of a problem report.
 • Dropped games: when you drop a game, KoZo offers to take it out of your Library too. Its hours and achievements are kept.
+• Price history: a game's Prices tab has a chart of what it cost on Steam over time, with every sale and the lowest price.
+• Covers for any game: games that aren't on Steam, like Valorant or League of Legends, get their cover and wide art by themselves. There is nothing to set up.
 • Dropdowns with the keyboard: the arrow keys move through the list, Enter picks and Esc closes it.
 
 Fixed in 1.17.0

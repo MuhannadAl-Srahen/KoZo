@@ -20,7 +20,7 @@
 //   or KOZO_CLOUD_URL (tests, wrangler pages dev) wins.
 // - ITAD_KEY: KoZo's IsThereAnyDeal key, for the price history chart (priceHistory.js).
 //   Also not written here: release builds get it from the GitHub secret KOZO_ITAD_KEY
-//   (docs/price-history.md). Empty = the chart says it needs a key.
+//   (docs/price-history.md). Empty = the Prices tab points to SteamDB instead.
 // The Steam Web API key has no default: Steam limits each key to 100,000 calls
 // a day and its terms don't allow sharing one, and public profiles don't need it.
 

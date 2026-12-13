@@ -26,7 +26,7 @@ function debounce(fn, ms) {
 
 // A picked game, from a Steam hit, a SteamGridDB hit or a typed name.
 const fromSteam = (g) => ({ key: `s${g.steam_app_id}`, name: g.name, steam_app_id: g.steam_app_id, thumb: g.header_image, capsule: g.capsule, meta: 'Steam' })
-const fromSgdb  = (h) => ({ key: `g${h.sgdb_id}`, name: h.name, cover: h.cover || null, thumb: h.thumb, portrait: true, meta: 'Not on Steam' })
+const fromSgdb  = (h) => ({ key: `g${h.sgdb_id}`, name: h.name, cover: h.cover || null, thumb: h.thumb, portrait: true, meta: h.source === 'gog' ? 'Not from Steam' : 'Not on Steam' })
 const fromName  = (n) => ({ key: `m${n.toLowerCase()}`, name: n, meta: 'Added by name' })
 
 async function searchBoth(q) {

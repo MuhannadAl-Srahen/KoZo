@@ -1,13 +1,15 @@
 'use strict'
 
 // Covers for games that aren't on Steam (League of Legends, Xbox/Epic
-// exclusives…) from SteamGridDB, the community art site Playnite and Steam ROM
-// Manager use. Needs the user's free API key (Settings → Steam → Covers,
-// stored as `steamgriddb_key`). Without a key everything here is a no-op and
-// cards fall back to KoZo's generated cover.
+// exclusives…). With no key they come from GOG's game database (gogCovers.js), so
+// nobody has to set anything up. A player with their own free SteamGridDB key
+// (Settings > Connections > Advanced, `steamgriddb_key`) gets that community site
+// first, with many covers per game to pick from, and GOG when it finds nothing.
+// With neither, cards fall back to KoZo's generated cover.
 
 const path = require('path')
 const logger = require('../logger')
+const gog = require('./gogCovers')
 
 const API = 'https://www.steamgriddb.com/api/v2'
 
@@ -56,7 +58,11 @@ async function searchGame(name) {
   // spaces: search for the words instead.
   if (!/\s/.test(term)) term = term.replace(/[-_.]+/g, ' ').trim()
   if (!term) return []
+  if (!getKey()) return gog.search(term)
+  // A refused key or SteamGridDB being down never stops a cover: GOG is asked instead.
   const data = await call(`/search/autocomplete/${encodeURIComponent(term)}`)
+    .catch(e => { logger.debug('steamGridDb: search failed, asking GOG', { message: e.message }); return [] })
+  if (!data.length) return gog.search(term)
   return data.map(g => ({
     id: g.id,
     name: g.name,
@@ -74,8 +80,13 @@ function nameWords(s) {
   return String(s || '').replace(/[™®©]/g, ' ').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/&/g, ' and ').replace(/['’`]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim().split(' ').filter(w => w && !NAME_NOISE.has(w))
 }
+// "Alan Wake 2" is "Alan Wake II", and neither is "Alan Wake": numbers are compared as numbers, and
+// a hit with another number (or none) is another game in the series. A year is only a year.
+const ROMAN = { ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' }
+const scoreWords = (s) => nameWords(s).map(w => ROMAN[w] || w)
+const seriesNumbers = (s) => [...new Set(scoreWords(s).filter(w => /^\d{1,2}$/.test(w)))].sort().join()
 function matchScore(name, hit) {
-  const a = new Set(nameWords(name)), b = new Set(nameWords(hit))
+  const a = new Set(scoreWords(name)), b = new Set(scoreWords(hit))
   if (!a.size || !b.size) return 0
   let same = 0
   for (const w of a) if (b.has(w)) same++
@@ -91,13 +102,21 @@ function officialName(match) {
   return match && match.score >= 0.7 ? match.name.replace(/\s*[–—]\s*/g, ' - ') : null
 }
 const GOOD_MATCH = 0.6
+// On a tie the game known in the most stores wins (GOG's hits say so, `releases`). `unsure`: another
+// game from another year has the same name and is well known too (God of War 2005 and 2018, Need for
+// Speed: Most Wanted 2005 and 2012), so its cover would be a guess.
 function bestMatch(name, hits) {
   let best = null
+  const number = seriesNumbers(name)
   for (const h of hits || []) {
+    if (seriesNumbers(h.name) !== number) continue
     const score = matchScore(name, h.name)
-    if (score > (best?.score ?? 0)) best = { ...h, score }
+    if (score > (best?.score ?? 0) || (best && score === best.score && (h.releases || 0) > (best.releases || 0))) best = { ...h, score }
   }
-  return best && best.score >= GOOD_MATCH ? best : null
+  if (!best || best.score < GOOD_MATCH) return null
+  const twin = (hits || []).some(h => h.id !== best.id && h.year && best.year && h.year !== best.year
+    && h.releases >= 5 && h.releases >= best.releases / 4 && matchScore(name, h.name) === best.score)
+  return twin ? { ...best, unsure: true } : best
 }
 // The game a name means, or null: a wrong cover is worse than the generated one. The search
 // can miss a game by its full name and find it by the last words ("Generals Zero Hour").
@@ -115,11 +134,14 @@ async function matchGame(name) {
   return null
 }
 
-// Search results with a cover each, for Add Game's "Not on Steam" section.
-// [] without a key, so callers can always ask.
+// Search results with a cover each, for Add Game and Add to Game List, beside Steam's.
 async function searchWithCovers(name, limit = 6) {
-  if (!getKey()) return []
-  const hits = (await searchGame(name).catch(() => [])).slice(0, limit)
+  const found = await searchGame(name).catch(() => [])
+  if (gog.isId(found[0]?.id)) {
+    return gog.forTyped(name, found).slice(0, limit)
+      .map(h => ({ sgdb_id: h.id, name: h.name, year: h.year, cover: h.cover, thumb: h.thumb, source: 'gog' }))
+  }
+  const hits = found.slice(0, limit)
   return Promise.all(hits.map(async (h) => {
     const [g] = await grids(h.id).catch(() => [])
     return { sgdb_id: h.id, name: h.name, year: h.year, cover: g?.url || null, thumb: g?.thumb || null }
@@ -128,11 +150,13 @@ async function searchWithCovers(name, limit = 6) {
 
 // Portrait covers (600x900 / 342x482), static images only, best scored first.
 async function grids(sgdbGameId) {
+  if (gog.isId(sgdbGameId)) return gog.coversOf(await gog.byId(sgdbGameId))
   const data = await call(`/grids/game/${sgdbGameId}`, getKey(), { dimensions: '600x900,342x482,660x930', types: 'static', nsfw: 'false' })
   return data.map(g => ({ id: g.id, url: g.url, thumb: g.thumb || g.url, width: g.width, height: g.height, score: g.score || 0 }))
 }
 
 async function heroes(sgdbGameId) {
+  if (gog.isId(sgdbGameId)) return gog.heroesOf(await gog.byId(sgdbGameId))
   const data = await call(`/heroes/game/${sgdbGameId}`, getKey(), { types: 'static', nsfw: 'false' })
   return data.map(h => ({ id: h.id, url: h.url, thumb: h.thumb || h.url }))
 }
@@ -172,11 +196,13 @@ async function applyArt(gameId, coverUrl, heroUrl) {
 // SteamGridDB also knows most Steam games by appid, which covers the ones Steam
 // itself serves no art for. 404 → [].
 async function gridsForSteam(appId) {
-  const data = await call(`/grids/steam/${appId}`, getKey(), { dimensions: '600x900,342x482,660x930', types: 'static', nsfw: 'false' })
+  const data = getKey() ? await call(`/grids/steam/${appId}`, getKey(), { dimensions: '600x900,342x482,660x930', types: 'static', nsfw: 'false' }).catch(() => []) : []
+  if (!data.length) return gog.coversOf(await gog.bySteam(appId))
   return data.map(g => ({ id: g.id, url: g.url, thumb: g.thumb || g.url }))
 }
 async function heroesForSteam(appId) {
-  const data = await call(`/heroes/steam/${appId}`, getKey(), { types: 'static', nsfw: 'false' })
+  const data = getKey() ? await call(`/heroes/steam/${appId}`, getKey(), { types: 'static', nsfw: 'false' }).catch(() => []) : []
+  if (!data.length) return gog.heroesOf(await gog.bySteam(appId))
   return data.map(h => ({ id: h.id, url: h.url, thumb: h.thumb || h.url }))
 }
 
@@ -189,7 +215,7 @@ function hasFile(p) {
 // force: replace a cover that's there, with the game `match` if it's already known.
 // onCover: the cover is in; the big picture behind it, which can be 8 MB, comes after.
 async function autoArt(game, { force = false, match: known = null, onCover = null } = {}) {
-  if (!getKey() || !game?.id) return false
+  if (!game?.id) return false
   if (!force && hasFile(game.banner_local_path)) return false
   try {
     let cover = null, findHero = null, label = ''
@@ -200,7 +226,7 @@ async function autoArt(game, { force = false, match: known = null, onCover = nul
     if (!cover) {
       const name = String(game.name || '').replace(/[\s:]*\b(demo|playtest|prologue)\b\s*$/i, '').trim()
       const match = known || await matchGame(name)
-      if (!match) return false
+      if (!match || match.unsure) return false
       ;[cover] = await grids(match.id)
       if (!cover) return false
       findHero = () => heroes(match.id)
@@ -215,7 +241,7 @@ async function autoArt(game, { force = false, match: known = null, onCover = nul
     logger.info(`steamGridDb: cover applied for "${game.name}" (matched ${label})`)
     return true
   } catch (e) {
-    if (e.message !== 'no_key') logger.warn(`steamGridDb: auto art failed for "${game.name}"`, { message: e.message })
+    logger.warn(`steamGridDb: auto art failed for "${game.name}"`, { message: e.message })
     return false
   }
 }
@@ -223,7 +249,6 @@ async function autoArt(game, { force = false, match: known = null, onCover = nul
 // Every library game still without a cover file (key saved, Refresh images,
 // startup art pass).
 async function autoArtAll() {
-  if (!getKey()) return 0
   const db = require('../db/database').getDb()
   const rows = db.prepare('SELECT * FROM games').all().filter(g => !hasFile(g.banner_local_path))
   let applied = 0
@@ -234,4 +259,4 @@ async function autoArtAll() {
   return applied
 }
 
-module.exports = { getKey, testKey, searchGame, searchWithCovers, grids, heroes, applyArt, autoArt, autoArtAll, matchGame, bestMatch, matchScore, nameKey, officialName }
+module.exports = { getKey, testKey, searchGame, searchWithCovers, grids, heroes, applyArt, autoArt, autoArtAll, matchGame, bestMatch, matchScore, nameWords, nameKey, officialName }

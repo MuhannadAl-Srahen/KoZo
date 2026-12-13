@@ -145,7 +145,7 @@ export function formatMonthKey(key, month = 'short') {
 }
 
 export function getBannerBg(id) {
-  return BANNER_COLORS[(id || 0) % BANNER_COLORS.length]
+  return BANNER_COLORS[(Number(id) || 0) % BANNER_COLORS.length]
 }
 
 // Genre column is stored as a JSON array string (see electron/db/database.js).

@@ -826,6 +826,7 @@ function useDiscord() {
   const [on, setOn] = useState(false)
   const [id, setId] = useState('')
   const [status, setStatus] = useState('off')
+  const [own, setOwn] = useState(false)   // an app of their own, saved earlier
   const loaded = useRef(false)
   async function refreshStatus() {
     const r = await window.kozo?.api?.discord?.apply?.()
@@ -837,7 +838,7 @@ function useDiscord() {
       window.kozo?.api?.dialog?.builtInKeys?.().then(k => {
         const builtIn = k?.ok ? k.data?.discordId : null
         const mine = res?.data?.discord_client_id || ''
-        if (res?.ok) { setOn(res.data?.discord_presence === '1'); setId(builtIn && mine === builtIn ? '' : mine) }
+        if (res?.ok) { setOn(res.data?.discord_presence === '1'); setId(builtIn && mine === builtIn ? '' : mine); setOwn(!!mine && mine !== builtIn) }
         loaded.current = true
       })
     })
@@ -866,7 +867,6 @@ let steamTabCache = null
 
 function SteamTab() {
   const [apiKey, setApiKey]         = useState(steamTabCache?.apiKey ?? '')
-  const [showKey, setShowKey]       = useState(false)
   const [testState, setTestState]   = useState('idle')
   const [testMsg, setTestMsg]       = useState('')
   const [steamUserId, setSteamUserId] = useState(steamTabCache?.steamUserId ?? '')
@@ -1080,6 +1080,17 @@ function SteamTab() {
   const discord = useDiscord()
   const sgdb = useSgdb()
   const itad = useHistoryKey()
+  // Nobody has to bring a key (the maker: "I want the user just install it and it all good to go"),
+  // so the keys section isn't there for players. A copy run from the source shows all of it, and
+  // someone who saved a key of their own before still sees that one, to change it or take it out.
+  const [devCopy, setDevCopy] = useState(false)
+  useEffect(() => { window.kozo?.api?.dialog?.builtInKeys?.().then(r => { if (r?.ok) setDevCopy(!!r.data?.dev) }) }, [])
+  const ownKeys = useRef({}).current
+  if (savedKeyRef.current) ownKeys.steam = true
+  if (sgdb.saved) ownKeys.sgdb = true
+  if (itad.saved) ownKeys.itad = true
+  if (discord.own) ownKeys.discord = true
+  const keyShown = (k) => devCopy || !!ownKeys[k]
   const [drive, setDrive] = useState(null)
   const [driveBusy, setDriveBusy] = useState(false)
   const [driveSetup, setDriveSetup] = useState(false)
@@ -1150,8 +1161,8 @@ function SteamTab() {
             </button>
           </ConnRow>
           <ConnRow icon={<IconPhoto size={20} />} name="Covers for non-Steam games"
-            tone={sgdb.working ? 'ok' : 'warn'}
-            status={sgdb.savedBad ? 'SteamGridDB rejected your key. Paste the whole key (Advanced, below)' : sgdb.saved ? 'From SteamGridDB with your key' : sgdb.builtIn ? 'From SteamGridDB, built in' : 'Needs a SteamGridDB key (Advanced, below)'}>
+            tone={sgdb.savedBad ? 'warn' : 'ok'}
+            status={sgdb.savedBad ? 'SteamGridDB rejected your key, so covers come from GOG. Paste the whole key (Advanced, below)' : sgdb.saved ? 'From SteamGridDB with your key' : sgdb.builtIn ? 'From SteamGridDB, built in' : 'Built in, from GOG'}>
             <button type="button" className={s.testBtn} disabled={bannerRefreshing} onClick={doRefreshBanners} title="Download every cover again at 2x quality">
               {bannerRefreshing ? <><IconLoader2 size={13} className="spin" /> Refreshing…</> : <><IconRefresh size={13} /> Refresh covers</>}
             </button>
@@ -1211,15 +1222,17 @@ function SteamTab() {
       {driveSetup && <DriveSetupModal onClose={() => setDriveSetup(false)} onDone={() => window.kozo?.api?.drive?.status?.().then(r => { if (r?.ok) setDrive(r.data) })} />}
       {accountsOpen && <SteamAccountsModal onClose={() => setAccountsOpen(false)} onChanged={() => { setProfileState('idle'); setProfile(null); loadAcct() }} />}
 
-      {/* Every key and ID, in one place, folded away */}
-      <details className={`${s.section} ${s.foldSection}`}>
+      {/* Every key and ID, in one place, folded away: only in a copy run from the source, or for keys
+          someone saved before. */}
+      {(devCopy || Object.keys(ownKeys).length > 0) && <details data-own-keys className={`${s.section} ${s.foldSection}`}>
         <summary className={s.sectionHeader}>
           <IconKey size={15} stroke={1.6} />
-          <span>Advanced: your own keys (optional)</span>
+          <span>{devCopy ? 'Advanced: keys (only in this development copy)' : 'Advanced: your own keys'}</span>
           <IconChevronDown size={14} className={s.foldChev} />
         </summary>
-        <p className={s.sectionDesc}>Nothing here is needed. Use them only if you want your own.</p>
+        <p className={s.sectionDesc}>{devCopy ? 'Players never see this section: KoZo comes with everything it needs.' : 'KoZo works without these. Empty a box to take your key out.'}</p>
 
+        {keyShown('steam') && <>
         {keyInput('steam', 'Steam Web API key', apiKey, v => { setApiKey(v); setTestState('idle') }, 'For private profiles and owned-games data',
           <button type="button" className={s.testBtn} onClick={testKey} disabled={!apiKey.trim() || testState === 'testing'}>
             {testState === 'testing' ? <IconLoader2 size={13} stroke={1.8} className="spin" /> : 'Test'}
@@ -1230,8 +1243,10 @@ function SteamTab() {
         </p>
         {testState !== 'idle' && testState !== 'testing' && <StatusLine type={testState === 'valid' ? 'success' : 'error'}>{testMsg}</StatusLine>}
         {saved && testState === 'idle' && <StatusLine type="success">{apiKey.trim() ? 'Key saved.' : 'Key removed.'}</StatusLine>}
+        </>}
 
-        {keyInput('sgdb', 'SteamGridDB key', sgdb.key, v => sgdb.setKey(v), sgdb.builtIn ? 'Empty = KoZo\'s built-in key' : 'Needed for covers of non-Steam games',
+        {keyShown('sgdb') && <>
+        {keyInput('sgdb', 'SteamGridDB key', sgdb.key, v => sgdb.setKey(v), sgdb.builtIn ? 'Empty = KoZo\'s built-in key' : 'Optional: more covers to pick from',
           <button type="button" className={s.testBtn} onClick={sgdb.save} disabled={sgdb.state === 'saving' || !sgdb.key.trim()}>
             {sgdb.state === 'saving' ? <IconLoader2 size={13} stroke={1.8} className="spin" /> : 'Check'}
           </button>)}
@@ -1239,8 +1254,10 @@ function SteamTab() {
           <button type="button" className={s.linkBtn} onClick={() => window.kozo?.api?.shell?.openExternal?.(SGDB_KEY_URL)}>Get a free key</button>.
         </p>
         {(sgdb.state === 'ok' || sgdb.state === 'error') && <StatusLine type={sgdb.state === 'ok' ? 'success' : 'error'}>{sgdb.msg}</StatusLine>}
+        </>}
 
-        {keyInput('itad', 'IsThereAnyDeal key', itad.key, itad.setKey, itad.builtIn ? 'Empty = KoZo\'s built-in key' : 'Needed for the price history chart',
+        {keyShown('itad') && <>
+        {keyInput('itad', 'IsThereAnyDeal key', itad.key, itad.setKey, itad.builtIn ? 'Empty = KoZo\'s built-in key' : 'Optional: draws the price history inside KoZo',
           <button type="button" className={s.testBtn} onClick={itad.save} disabled={itad.state === 'saving' || itad.key.trim() === itad.saved}>
             {itad.state === 'saving' ? <IconLoader2 size={13} stroke={1.8} className="spin" /> : 'Save'}
           </button>)}
@@ -1249,8 +1266,9 @@ function SteamTab() {
           <button type="button" className={s.linkBtn} onClick={() => window.kozo?.api?.shell?.openExternal?.('https://isthereanydeal.com/apps/my/')}>isthereanydeal.com/apps/my</button>.
         </p>
         {(itad.state === 'ok' || itad.state === 'error') && <StatusLine type={itad.state === 'ok' ? 'success' : 'error'}>{itad.msg}</StatusLine>}
+        </>}
 
-        <div className={s.advField}>
+        {keyShown('discord') && <div className={s.advField}>
           <label className={s.advLabel}>Your own Discord app ID</label>
           <div className={s.keyRow}>
             <div className={`${s.keyInputWrap} hasRing`}>
@@ -1263,9 +1281,9 @@ function SteamTab() {
             To show another name or picture, make an app in the{' '}
             <button type="button" className={s.linkBtn} onClick={() => window.kozo?.api?.shell?.openExternal?.('https://discord.com/developers/applications')}>Discord Developer Portal</button>.
           </p>
-        </div>
+        </div>}
 
-        <div className={s.advField}>
+        {devCopy && <div className={s.advField}>
           <label className={s.advLabel}>Your own Google client (for Google Drive)</label>
           <div className={s.keyRow}>
             <button type="button" className={s.testBtn} onClick={() => setDriveSetup(true)}>
@@ -1273,8 +1291,8 @@ function SteamTab() {
             </button>
           </div>
           <p className={s.sectionDescQuiet}>Only for whoever builds KoZo: once a client is set, everyone just signs in with Google.</p>
-        </div>
-      </details>
+        </div>}
+      </details>}
     </div>
   )
 }
@@ -1341,7 +1359,7 @@ function useSgdb() {
       setMsg(key.trim() ? 'Saved. Covers for your non-Steam games are being fetched.' : 'Key removed.')
     } else { setState('error'); setMsg(d?.message || res?.error || 'Could not check the key.') }
   }
-  return { builtIn, key, setKey, saved, savedBad, state, msg, save, working: !savedBad && (builtIn || !!saved) }
+  return { builtIn, key, setKey, saved, savedBad, state, msg, save }
 }
 
 function ConnRow({ icon, name, status, tone = 'muted', children }) {

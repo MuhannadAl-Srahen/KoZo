@@ -904,7 +904,7 @@ export default function GameDetail() {
         setInfo({
           variant: 'warning',
           title: 'Unlocks found, but no achievement list to match them against',
-          message: 'The emulator is saving unlocks, but KoZo couldn\'t fetch this game\'s achievement list from Steam yet. Check the AppID (Edit game), or add a Steam API key in Settings, Connections, Advanced, then run this check again.',
+          message: 'The emulator is saving unlocks, but KoZo couldn\'t fetch this game\'s achievement list from Steam yet. Check the AppID (Edit game), then run this check again.',
           lines,
         })
         break

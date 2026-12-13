@@ -146,7 +146,7 @@ export default function PriceChart({ appId }) {
       )}
       {data && !ok && (
         <p className={s.none}>
-          {data.state === 'nokey' && 'This copy of KoZo has no key for price history yet. Add one in Settings > Connections > Advanced.'}
+          {data.state === 'nokey' && 'Every price this game has had on Steam is on SteamDB.'}
           {data.state === 'none' && 'No price history is known for this game.'}
           {data.state === 'failed' && (data.badKey ? 'IsThereAnyDeal refused the key in Settings > Connections > Advanced.' : 'Could not get the price history right now.')}
         </p>
