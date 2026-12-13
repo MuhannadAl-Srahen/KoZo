@@ -111,11 +111,11 @@ function saveDisk() {
 // thousands; the page shows the first page of each and asks for the next as you scroll
 // (moreDeals). Through steamApi.storeGet, so a "slow down" from Steam pauses every store call.
 const SPECIAL_SORTS = { rev: { sort_by: 'Reviews_DESC' }, top: { filter: 'topsellers' } }
-async function specialsPage(kind, page) {
+async function specialsPage(kind, page, tag = null) {
   try {
     const r = await steam().storeGet('https://store.steampowered.com/search/results/', {
       timeout: 15000, headers: UA,
-      params: { specials: 1, category1: 998, infinite: 1, start: page * 100, count: 100, cc: country(), supportedlang: 'english', ...SPECIAL_SORTS[kind] },
+      params: { specials: 1, category1: 998, infinite: 1, start: page * 100, count: 100, cc: country(), supportedlang: 'english', ...(tag ? { tags: tag } : {}), ...SPECIAL_SORTS[kind] },
     })
     const ids = [...new Set([...String(r.data?.results_html || '').matchAll(/data-ds-appid="(\d+)"/g)].map(m => Number(m[1])))]
     return { ids, total: Number(r.data?.total_count) || 0, ok: true }
@@ -305,7 +305,7 @@ async function computeTaste() {
   return vec.size ? vec : null
 }
 
-// Tags almost every game has, and adult ones: never a reason on their own.
+// Tags that are never a reason on their own.
 const GENERIC = new Set(['Singleplayer', 'Multiplayer', 'Action', 'Adventure', 'Indie', 'Casual', '2D', '3D', 'Great Soundtrack', 'Atmospheric', 'Story Rich', 'Colorful', 'Cute', 'Funny', 'Simulation', 'Strategy', 'RPG', 'Early Access', 'Free to Play', 'Co-op', 'Online Co-Op', 'PvP', 'PvE', 'Controller', 'Family Friendly', 'Beautiful', 'Classic', 'Female Protagonist', 'Third Person', 'First-Person', 'Nudity', 'Sexual Content', 'Mature', 'NSFW', 'Hentai'])
 
 // Pure: 0..1 closeness of a game's tags to the taste vector.
@@ -394,7 +394,7 @@ function ownedIds() {
   return new Set(require('../db/database').getDb().prepare('SELECT steam_app_id AS id FROM games WHERE steam_app_id IS NOT NULL').all().map(r => Number(r.id)))
 }
 
-function buildAlerts(rows, facts, owned) {
+function buildAlerts(rows, facts, owned, names = new Map()) {
   const cc = country()
   return rows.filter(r => !owned.has(Number(r.appid))).map(r => {
     const id = Number(r.appid), f = facts.get(id), info = lowCache.get(id)?.info || null
@@ -403,7 +403,7 @@ function buildAlerts(rows, facts, owned) {
     const money = (c) => (c != null && f?.price?.finalText ? moneyText(c, f.price.finalText) : null)
     return {
       listId: r.id, appid: id, name: f?.name || r.name, hit: !!r.hit,
-      state,
+      state, tags: (f?.tags || []).slice(0, SEARCH_TAGS).map(t => names.get(t.id)).filter(Boolean),   // for the Genre dropdown
       header: f?.header || null, capsule: f?.capsule || null, portrait: f?.portrait || r.banner_url || null,
       price: f?.price || null, target: r.target,
       targetText: money(r.target),
@@ -514,7 +514,7 @@ async function refreshAlerts() {
   await storeCountry()
   const rows = targetRows()
   const facts = await priced(rows.map(r => Number(r.appid)))
-  const alerts = buildAlerts(rows, facts, ownedIds())
+  const alerts = buildAlerts(rows, facts, ownedIds(), await steam().getTagNames().catch(() => new Map()))
   applyAlerts(alerts)
   if (cache?.data) {
     cache.data = { ...cache.data, alerts }
@@ -663,6 +663,14 @@ async function gamePrices(appid) {
   }
 }
 
+// The chart under them (services/priceHistory.js), asked for on its own so the prices never wait.
+async function priceHistory(appid) {
+  await storeCountry()
+  const id = Number(appid)
+  const live = (await priced([id])).get(id)?.price || null
+  return require('./priceHistory').history(id, { cc: country(), live })
+}
+
 function shape(f, extra) {
   return {
     appid: f.appid, name: f.name, header: f.header, capsule: f.capsule, portrait: f.portrait,
@@ -671,6 +679,9 @@ function shape(f, extra) {
     ...extra,
   }
 }
+
+// A card keeps its ten strongest tags, for the Genre dropdown (src/lib/genres.js).
+const SEARCH_TAGS = 10
 
 // One card's data. ctx = { facts, lows, vec, names }.
 function buildDeal(ctx, id, mine) {
@@ -687,7 +698,7 @@ function buildDeal(ctx, id, mine) {
     score: dealScore({ pct: f.price.pct, reviews: f.reviews, match, low }),
     low, lowest: info?.lowest ?? null, lowestDate: info?.lowestDate ?? null,
     elsewhere: isUsd(f.price?.finalText) ? cheaperStore(info?.stores, f.price?.final) : null,
-    tags: tagNames.slice(0, 4), why,
+    tags: tagNames.slice(0, SEARCH_TAGS), why,
   })
 }
 
@@ -751,7 +762,7 @@ async function compute() {
     yours: yoursIds.map(id => build(id, true)).sort((a, b) => b.score - a.score),
     deals: dealIds.map(id => build(id, false)).sort((a, b) => b.score - a.score),
     wantedCount: wantIds.length,
-    alerts: buildAlerts(alertRows, facts, owned),
+    alerts: buildAlerts(alertRows, facts, owned, names),
     more: hasMore(depth),
   })
   const data = assemble()
@@ -922,6 +933,39 @@ function removeFromList(appid) {
   return listState(id)
 }
 
+// Every sale in one genre (a search for "Horror" on Discounts), a page of Steam's best reviewed
+// and best selling at a time. The same review rule as the page. What you own, and what is on
+// your Game List, is left to its own section. No CheapShark call: a lowest price shows when
+// it's already known.
+const genreCache = new Map()   // "cc:tag:page" -> { at, data }
+async function dealsByGenre(tagId, page = 0) {
+  loadDisk()
+  const tag = Number(tagId), at = Math.max(0, Number(page) || 0)
+  if (!tag) throw new Error('No genre')
+  await storeCountry()
+  const owned = ownedIds()
+  const want = new Set(wantedIds(owned))
+  const key = `${country()}:${tag}:${at}`
+  let hit = genreCache.get(key)
+  if (!hit || Date.now() - hit.at > 3600000) {
+    const pages = await Promise.all(['rev', 'top'].map(k => specialsPage(k, at, tag)))
+    if (pages.every(p => !p.ok)) throw new Error('Steam did not answer. Try again in a moment.')
+    const ids = [...new Set(pages.flatMap(p => p.ids))]
+    const [facts, vec, names] = await Promise.all([priced(ids), tasteVector().catch(() => null), steam().getTagNames().catch(() => new Map())])
+    const lows = new Map(ids.map(id => [id, lowCache.get(id)?.info]).filter(([, v]) => v))
+    const deals = ids.filter(id => {
+      const f = facts.get(id)
+      return f?.price?.pct > 0 && f.type === 0 && wellReviewed(f.reviews) && f.tags.slice(0, SEARCH_TAGS).some(t => t.id === tag)
+    }).map(id => buildDeal({ facts, lows, vec, names }, id, false))
+    hit = { at: Date.now(), data: { deals, page: at, more: pages.some(p => p.ids.length > 0 && !cursorDone(at + 1, p.total)) } }
+    if (pages.every(p => p.ok)) {
+      genreCache.set(key, hit)
+      if (genreCache.size > 40) genreCache.delete(genreCache.keys().next().value)
+    }
+  }
+  return { ...hit.data, deals: hit.data.deals.filter(g => !owned.has(Number(g.appid)) && !want.has(Number(g.appid))) }
+}
+
 // The next page of Steam's sales, when Discounts is scrolled to its end. Up to three rounds
 // (a page can hold nothing new: Steam's best-reviewed order goes band by band), stopping once
 // a dozen or more were added. Returns the same shape as getDeals.
@@ -991,7 +1035,7 @@ function start() {
   timer = setInterval(tick, 6 * 60 * 60 * 1000)
 }
 
-module.exports = { getDeals, moreDeals, saleMap, stored, gamePrices, setTarget, refreshAlerts, lowInfo, markSeen, unseen, start, dealScore, wellReviewed, tasteMatch, tasteVector, forgetTaste, lowState, moneyText, targetState, alertChanges, cursorDone, freshIds,
+module.exports = { getDeals, moreDeals, dealsByGenre, saleMap, stored, gamePrices, priceHistory, setTarget, refreshAlerts, lowInfo, markSeen, unseen, start, dealScore, wellReviewed, tasteMatch, tasteVector, forgetTaste, lowState, moneyText, targetState, alertChanges, cursorDone, freshIds,
   listChanged, listState, removeFromList, currentView, ccFromCookies, storeCountry,
   alertAtLowest, isUsd, cheaperStore, lowestTarget, alertFixes, saleNews, unseenDetails, steamFloor,
   // For the checks in scripts/: what a price check says, without a store request.

@@ -10,9 +10,13 @@ import ContextMenu from '../components/ui/ContextMenu'
 import UndoBar from '../components/ui/UndoBar'
 import InfoModal from '../components/ui/InfoModal'
 import { storeMenuItems, alertAtLowest } from '../components/storeMenu'
-import { CardSkeletonGrid } from '../components/ui/Skeleton'
+import { CardSkeletonGrid, Skeleton } from '../components/ui/Skeleton'
 import useCardZoom from '../lib/useCardZoom'
 import { rankResults } from '../lib/searchRank'
+import { genreTags } from '../lib/genres'
+import SearchableSelect from '../components/ui/SearchableSelect'
+import useSteamTags from '../lib/useSteamTags'
+import { playedSeeds } from '../lib/playedSeeds'
 import useNearEnd from '../lib/useNearEnd'
 import { keepShown } from '../lib/endless'
 import s from './GamesLike.module.css'
@@ -20,7 +24,8 @@ import s from './GamesLike.module.css'
 // Games like: pick any game (search, or one of yours) and see the games most
 // like it. Ranking is steamApi.similarGames: Steam's own "More like this"
 // list plus a search on the game's strongest tags, scored by shared tags,
-// Steam's order and reviews. Also used by Game Detail (GamesLikeGrid).
+// Steam's order and reviews. Also used by Game Detail (GamesLikeGrid). The Genre
+// dropdown opens every game in one instead (`?genre=<tag id>`, steamApi.gamesByGenre).
 
 const SHOW = [
   { key: 'released', label: 'Released' },
@@ -32,6 +37,10 @@ const SORTS = [
   { key: 'reviews', label: 'Best reviewed' },
   { key: 'newest',  label: 'Newest' },
 ]
+
+// A genre has no game to compare with, so no match to sort by or show.
+const GENRE_SHOW = SHOW.filter(o => o.key !== 'all')
+const GENRE_SORTS = [{ key: 'match', label: 'Best' }, { key: 'reviews', label: 'Best reviewed' }, { key: 'newest', label: 'Newest' }]
 
 // Module cache: a revisit (or the same seed on Game Detail) paints at once.
 const resultCache = new Map()
@@ -117,14 +126,54 @@ export function useSimilar(appId) {
   return { data: state, error, loading: !!appId && !state && !error, loadMore, moreBusy, moreError, retry }
 }
 
+// Every game in a genre, in the shape useSimilar gives: a page of Steam's lists at a time.
+const genreLists = new Map()   // "tag:soon" -> { genre, games, page, more }
+function useGenre(tagId, soon) {
+  const key = tagId ? `${tagId}:${soon ? 1 : 0}` : null
+  const [, redraw] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const keyRef = useRef(null)
+  keyRef.current = key
+  const busyRef = useRef(null)
+  const data = (key && genreLists.get(key)) || null
+
+  // Up to three rounds: a page can hold few games the tag really describes.
+  const loadMore = useCallback(async () => {
+    if (!key || busyRef.current === key) return
+    const at = genreLists.get(key)
+    if (at && !at.more) return
+    busyRef.current = key; setBusy(true); setError(null)
+    let list = at || { games: [], page: 0, more: true }
+    let failed = null, added = 0
+    for (let round = 0; round < 3 && list.more && added < 12; round++) {
+      const res = await window.kozo?.api?.steam?.byGenre?.(tagId, { soon, page: list.page })
+      if (!res?.ok) { failed = res?.error || 'Steam did not answer. Try again in a moment.'; break }
+      const have = new Set(list.games.map(g => g.appid))
+      const fresh = res.data.games.filter(g => !have.has(g.appid))
+      added += fresh.length
+      list = { genre: res.data.genre, games: [...list.games, ...fresh], page: list.page + 1, more: res.data.more }
+    }
+    if (list.genre) genreLists.set(key, list)
+    if (busyRef.current === key) busyRef.current = null
+    if (keyRef.current !== key) return
+    setBusy(false); setError(failed); redraw(n => n + 1)
+  }, [key, tagId, soon])
+
+  useEffect(() => { setError(null); setBusy(false); if (key && !genreLists.has(key)) loadMore() }, [key, loadMore])
+  return { data, error: data ? null : error, loading: !!key && !data && !error, loadMore, moreBusy: busy, moreError: data ? error : null, retry: loadMore }
+}
+
 // The results grid with its filters, shared by this page and Game Detail.
-export function GamesLikeGrid({ appId, pageKey = 'like', compact = false }) {
-  const { data, error, loading, loadMore, moreBusy, moreError, retry } = useSimilar(appId)
+export function GamesLikeGrid({ appId = null, genreId = null, pageKey = 'like', compact = false }) {
+  const [show, setShow] = useState('released')
+  const similar = useSimilar(genreId ? null : appId)
+  const byGenre = useGenre(genreId, show === 'soon')
+  const { data, error, loading, loadMore, moreBusy, moreError, retry } = genreId ? byGenre : similar
   // Shown a chunk at a time, more as the end of the list comes near.
   const CHUNK = compact ? 12 : 24
   const [shown, setShown] = useState(CHUNK)
   const [owned, setOwned] = useState(ownedCache)
-  const [show, setShow] = useState('released')
   const [sort, setSort] = useState('match')
   const [hideOwned, setHideOwned] = useState(false)
   const [open, setOpen] = useState(null)
@@ -152,7 +201,7 @@ export function GamesLikeGrid({ appId, pageKey = 'like', compact = false }) {
   // The cards on screen keep their places when the second batch arrives (lib/endless.js);
   // a new filter or sort starts over from the top.
   const orderRef = useRef([])
-  const filterKey = `${appId}|${show}|${sort}|${hideOwned}`
+  const filterKey = `${genreId ? `genre:${genreId}` : appId}|${show}|${sort}|${hideOwned}`
   const keyRef = useRef(filterKey)
   if (keyRef.current !== filterKey) { keyRef.current = filterKey; orderRef.current = [] }
   useEffect(() => { setShown(CHUNK) }, [filterKey, CHUNK])
@@ -210,13 +259,13 @@ export function GamesLikeGrid({ appId, pageKey = 'like', compact = false }) {
     <div className={s.results}>
       <div className={s.filters}>
         <div className={s.seg} role="tablist" aria-label="Show">
-          {SHOW.map(o => (
+          {(genreId ? GENRE_SHOW : SHOW).map(o => (
             <button key={o.key} type="button" role="tab" aria-selected={show === o.key}
               className={`${s.segBtn} ${show === o.key ? s.segOn : ''}`} onClick={() => setShow(o.key)}>{o.label}</button>
           ))}
         </div>
         <div className={s.seg} role="tablist" aria-label="Sort">
-          {SORTS.map(o => (
+          {(genreId ? GENRE_SORTS : SORTS).map(o => (
             <button key={o.key} type="button" role="tab" aria-selected={sort === o.key}
               className={`${s.segBtn} ${sort === o.key ? s.segOn : ''}`} onClick={() => setSort(o.key)}>{o.label}</button>
           ))}
@@ -232,7 +281,7 @@ export function GamesLikeGrid({ appId, pageKey = 'like', compact = false }) {
         <CardSkeletonGrid gridClassName={s.grid} count={compact ? 6 : 12} portrait={false} />
       ) : games.length === 0 ? (
         <EmptyState Icon={IconSparkles} title="Nothing here"
-          desc={show === 'soon' ? 'No upcoming games like this one right now.' : 'Try another filter.'} />
+          desc={show === 'soon' ? (genreId ? 'No upcoming games in this genre right now.' : 'No upcoming games like this one right now.') : 'Try another filter.'} />
       ) : (
         <div className={s.grid} style={zoomStyle} data-like-grid>
           {visible.map((g, i) => {
@@ -243,7 +292,7 @@ export function GamesLikeGrid({ appId, pageKey = 'like', compact = false }) {
                 data-like-card={g.appid} style={{ '--i': Math.min(i % CHUNK, 8) }}>
                 <div className={s.art}>
                   {g.header || g.capsule ? <img src={g.header || g.capsule} alt="" loading="lazy" decoding="async" /> : null}
-                  <span className={`${s.match} ${s['match_' + tone(g.pct)]}`}>{g.pct}%</span>
+                  {g.pct != null && <span className={`${s.match} ${s['match_' + tone(g.pct)]}`}>{g.pct}%</span>}
                   {b && <span className={s.owned}><b.Icon size={12} /> {b.text}</span>}
                 </div>
                 <div className={s.body}>
@@ -278,7 +327,8 @@ export function GamesLikeGrid({ appId, pageKey = 'like', compact = false }) {
       )}
       {!!data && games.length > 0 && atEnd && (
         <p className={s.endLine} data-like-end>
-          {show === 'soon' ? 'That\'s every upcoming game' : 'That\'s every game'} like {data.seed?.name || 'this one'} KoZo found.
+          {genreId ? `That's every ${show === 'soon' ? 'upcoming ' : ''}${data.genre?.name || ''} game KoZo found.`
+            : `${show === 'soon' ? "That's every upcoming game" : "That's every game"} like ${data.seed?.name || 'this one'} KoZo found.`}
         </p>
       )}
 
@@ -288,7 +338,7 @@ export function GamesLikeGrid({ appId, pageKey = 'like', compact = false }) {
           name={open.name}
           release={open.soon ? open.release?.text : null}
           art={{ header: open.header, header2x: open.header2x, capsule: open.capsule }}
-          match={{ pct: open.pct, tone: tone(open.pct), reason: open.shared.length ? `Shares ${open.shared.slice(0, 4).join(', ')} with ${data?.seed?.name || 'this game'}` : null }}
+          match={open.pct == null ? null : { pct: open.pct, tone: tone(open.pct), reason: open.shared.length ? `Shares ${open.shared.slice(0, 4).join(', ')} with ${data?.seed?.name || 'this game'}` : null }}
           onClose={() => setOpen(null)}
           actions={badge(open) ? (
             <span className={s.addedNote}><IconCheck size={14} /> {badge(open).text}</span>
@@ -304,7 +354,7 @@ export function GamesLikeGrid({ appId, pageKey = 'like', compact = false }) {
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          header={{ cover: menu.g.portrait || menu.g.capsule || menu.g.header || null, name: menu.g.name, sub: menu.g.soon ? (menu.g.release?.text || 'Coming soon') : `${menu.g.pct}% like ${data?.seed?.name || 'this game'}` }}
+          header={{ cover: menu.g.portrait || menu.g.capsule || menu.g.header || null, name: menu.g.name, sub: menu.g.soon ? (menu.g.release?.text || 'Coming soon') : menu.g.pct == null ? (data?.genre?.name || '') : `${menu.g.pct}% like ${data?.seed?.name || 'this game'}` }}
           items={storeMenuItems(menu.g, {
             onOpen: (g) => setOpen(g),
             onList: !!(owned?.listed.has(menu.g.appid) || added.has(menu.g.appid)),
@@ -333,7 +383,9 @@ function HitArt({ game }) {
 export default function GamesLike() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
-  const appId = Number(params.get('app')) || null
+  const genreId = Number(params.get('genre')) || null
+  const appId = genreId ? null : Number(params.get('app')) || null
+  const tags = useSteamTags()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState([])
   const [searching, setSearching] = useState(false)
@@ -341,7 +393,20 @@ export default function GamesLike() {
   const { data } = useSimilar(appId)
   const timer = useRef(null)
 
-  useEffect(() => { loadOwned().then(setOwned) }, [])
+  // What you play changes while KoZo is open, so it is read again on every visit and after a
+  // session; it used to be read once per run.
+  const [lately, setLately] = useState(null)
+  useEffect(() => {
+    let alive = true
+    const read = () => {
+      forgetOwned()
+      loadOwned().then(o => { if (alive) setOwned(o) })
+      Promise.resolve(window.kozo?.api?.games?.playedLately?.()).then(r => { if (alive) setLately(r?.ok ? r.data || [] : []) })
+    }
+    read()
+    const off = window.kozo?.events?.onGameUpdated?.(read)
+    return () => { alive = false; off?.() }
+  }, [])
 
   // Steam search as you type (the same ranking as Add Game).
   useEffect(() => {
@@ -362,22 +427,18 @@ export default function GamesLike() {
     setQuery(''); setHits([])
     setParams({ app: String(id) })
   }
+  function pickGenre(id) {
+    setQuery(''); setHits([])
+    setParams(id ? { genre: String(id) } : {})
+  }
+  const genres = genreTags(tags)
+  const genreName = genreId ? tags.find(x => x.id === genreId)?.name || null : null
 
-  // Quick picks: your most played games, then your best rated ones.
+  // Quick picks: what you play now, then what you finished or loved (lib/playedSeeds.js).
   const seeds = useMemo(() => {
-    if (!owned) return []
-    const out = [], seen = new Set()
-    const played = [...owned.games].filter(g => g.steam_app_id && !g.is_archived)
-      .sort((a, b) => (b.total_playtime_seconds || 0) - (a.total_playtime_seconds || 0))
-    const rated = [...owned.rows].filter(r => r.steam_app_id && Number(r.rating) >= 7)
-      .sort((a, b) => Number(b.rating) - Number(a.rating))
-    for (const g of [...played.slice(0, 6), ...rated.slice(0, 6), ...played.slice(6)]) {
-      const id = Number(g.steam_app_id)
-      if (seen.has(id) || out.length >= 10) continue
-      seen.add(id); out.push({ id, name: g.name })
-    }
-    return out
-  }, [owned])
+    if (!owned || !lately) return []
+    return playedSeeds({ games: owned.games, rows: owned.rows, lately })
+  }, [owned, lately])
 
   const seed = data?.seed
   return (
@@ -401,6 +462,12 @@ export default function GamesLike() {
             </div>
           )}
         </div>
+        {genres.length > 0 && (
+          <div className={s.genrePick} data-like-genre title="Every game in a genre, the best first">
+            <SearchableSelect value={genreId} onChange={v => pickGenre(Number(v) || null)} placeholder="Browse a genre" width="100%"
+              options={genres.map(g => ({ value: g.id, label: g.name }))} />
+          </div>
+        )}
       </div>
 
       <div className={s.content}>
@@ -408,13 +475,23 @@ export default function GamesLike() {
           <div className={s.seeds}>
             <span className={s.seedsLabel}>Because you played</span>
             {seeds.map(x => (
-              <button key={x.id} type="button" data-gpnav className={`${s.seedChip} ${appId === x.id ? s.seedOn : ''}`} onClick={() => pick(x.id)}>{x.name}</button>
+              <button key={x.id} type="button" data-gpnav data-like-seed={x.id} title={x.why} className={`${s.seedChip} ${appId === x.id ? s.seedOn : ''}`} onClick={() => pick(x.id)}>{x.name}</button>
             ))}
           </div>
         )}
 
-        {!appId ? (
-          <EmptyState Icon={IconSparkles} title="Find games like the ones you love"
+        {genreId ? (
+          <>
+            <div className={s.seedCard} key={`genre${genreId}`} data-like-genre-head>
+              <div className={s.seedText}>
+                <div className={s.seedKicker}>Genre</div>
+                <div className={s.seedName}>{genreName ? `${genreName} games` : <Skeleton w={180} h={24} />}</div>
+                <div className={s.genreNote}>The games Steam's players tag this way most, the best liked and best known first.</div>
+              </div>
+            </div>
+            <GamesLikeGrid key={genreId} genreId={genreId} />
+          </>
+        ) : !appId ? (          <EmptyState Icon={IconSparkles} title="Find games like the ones you love"
             desc="Search any game, or pick one of yours above. KoZo ranks the games that play most like it, with the reasons." />
         ) : (
           <>

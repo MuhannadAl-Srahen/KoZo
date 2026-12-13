@@ -134,19 +134,10 @@
   transition: var(--t-control);
 }
 
-/* Hover = accent tint + primary text; the SELECTED option keeps accent text
-   (unified with CardContextMenu's .item / .itemActive). The :hover half of the
-   active rule stops .option:hover repainting the selected row as a plain hover. */
-.option:hover {
-  background: var(--ad);
-  color: var(--text-primary);
-}
-
-.optionActive,
-.optionActive:hover {
-  color: var(--a);
-  background: var(--ad);
-}
+/* One highlight, moved by the arrow keys and the mouse alike (never a :hover of its own, or two
+   rows look picked). The chosen value keeps accent text, highlighted or not. */
+.optionOn { background: var(--ad); color: var(--text-primary); box-shadow: inset 2px 0 0 var(--a); }
+.optionActive, .optionActive.optionOn { color: var(--a); font-weight: 600; }
 
 .noResults {
   padding: var(--sp-10) var(--sp-12);

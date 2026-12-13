@@ -2,8 +2,10 @@
    toolbar padding that matched no other page. The rest of what this file held (an older
    card, tabs and a countdown pill) wasn't used by anything and is gone. */
 .page { composes: page from '../styles/page.module.css'; }
-.toolbar { composes: toolbar from '../styles/page.module.css'; flex-wrap: wrap; }
-.pageTitle { composes: pageTitle from '../styles/page.module.css'; }
+/* One row: title, search, tabs, size. Narrow: the search shrinks, then the title goes. */
+.toolbar { composes: toolbar from '../styles/page.module.css'; flex-wrap: nowrap; container-type: inline-size; }
+.pageTitle { composes: pageTitle from '../styles/page.module.css'; flex-shrink: 0; white-space: nowrap; }
+@container (max-width: 700px) { .toolbar > .pageTitle { display: none; } }
 .content { composes: content from '../styles/page.module.css'; }
 .inner { composes: contentInner from '../styles/page.module.css'; display: flex; flex-direction: column; gap: var(--sp-16); }
 .spacer { flex: 1; }
@@ -11,7 +13,7 @@
 /* Search: the same box as Discounts', the Library's and the Game List's. */
 .searchBox {
   display: flex; align-items: center; gap: 6px; padding: 0 8px;
-  flex: 1 1 160px; min-width: 120px; max-width: 280px;
+  flex: 1 1000 160px; min-width: 120px; max-width: 280px;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-input);
   transition: border-color 0.12s;
 }
@@ -34,4 +36,3 @@
   font: inherit; font-size: var(--fs-xs); font-weight: 700; cursor: pointer;
 }
 .elsewhereBtn:hover { filter: brightness(1.1); }
-.hint { font-size: var(--fs-xs); color: var(--text-muted); }

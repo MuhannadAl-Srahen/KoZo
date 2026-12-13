@@ -14,6 +14,7 @@ const fs   = require('fs')
 const path = require('path')
 const os   = require('os')
 const logger = require('../logger')
+const { compactManifest, reduceInWorker } = require('./manifestWorker')
 
 const URL = 'https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml'
 const REFRESH_MS = 7 * 86400000
@@ -31,28 +32,6 @@ function normName(s) {
 }
 function normLoose(s) {
   return normName(String(s || '').toLowerCase().replace(/[™®©]/g, '').replace(EDITION_RE, ' '))
-}
-
-// The parsed YAML → only what Windows save backups need. Pure.
-function compactManifest(parsed) {
-  const games = []
-  for (const [name, g] of Object.entries(parsed || {})) {
-    if (!g || typeof g !== 'object' || !g.files) continue
-    const files = []
-    for (const [pattern, info] of Object.entries(g.files)) {
-      const tags = info?.tags || []
-      if (!tags.includes('save')) continue
-      const when = info?.when
-      // Windows (or no OS given); skip Linux/Mac-only paths.
-      if (Array.isArray(when) && when.length && !when.some(w => !w.os || w.os === 'windows')) continue
-      if (/<xdg|<home>\/\.|<home>\/Library/.test(pattern)) continue
-      files.push(pattern)
-    }
-    if (!files.length) continue
-    const steam = [g.steam?.id, ...(g.id?.steamExtra || [])].filter(Boolean).map(Number)
-    games.push({ n: name, s: steam, i: Object.keys(g.installDir || {}), f: files })
-  }
-  return games
 }
 
 function buildIndex(games) {
@@ -80,36 +59,26 @@ function status() {
   return { games: idx?.count || 0, updatedAt: settings.getSetting('save_manifest_at') || null }
 }
 
-// Download + reduce. Parsing runs in a worker thread so the 17 MB YAML never
-// freezes the window; falls back to the main thread if a worker can't start.
+// Download + reduce, to a file and then a game at a time (manifestWorker.js): the whole list in
+// memory, as text and as objects, doubled KoZo's memory on its first start.
 async function refresh({ force = false } = {}) {
   const settings = require('../db/queries/settings')
   const last = Date.parse(settings.getSetting('save_manifest_at') || '') || 0
   if (!force && Date.now() - last < REFRESH_MS && load()) return status()
   const axios = require('axios')
-  const res = await axios.get(URL, { responseType: 'text', timeout: 180000, transformResponse: x => x })
-  const yamlPath = require.resolve('js-yaml')
-  let games
+  const file = userDataPath('save-manifest.yaml.part')
+  let games, skipped
   try {
-    games = await new Promise((resolve, reject) => {
-      const { Worker } = require('worker_threads')
-      const w = new Worker(`
-        const { parentPort, workerData } = require('worker_threads')
-        const yaml = require(workerData.yamlPath)
-        const compact = new Function('return ' + workerData.compact)()
-        parentPort.postMessage(compact(yaml.load(workerData.text)))
-      `, { eval: true, workerData: { text: res.data, yamlPath, compact: compactManifest.toString() } })
-      w.once('message', resolve)
-      w.once('error', reject)
-    })
-  } catch (e) {
-    logger.warn('saveManifest: worker parse failed, parsing here', { message: e.message })
-    games = compactManifest(require('js-yaml').load(res.data))
-  }
+    const res = await axios.get(URL, { responseType: 'stream', timeout: 180000 })
+    await require('stream/promises').pipeline(res.data, fs.createWriteStream(file))
+    ;({ games, skipped } = await reduceInWorker(file))
+  } finally { await fs.promises.rm(file, { force: true }).catch(() => {}) }
+  // A list that came out nearly empty is a changed format or a broken download: keep the old one.
+  if (games.length < 1000) throw new Error(`only ${games.length} games could be read`)
   fs.writeFileSync(userDataPath('save-manifest.json'), JSON.stringify({ games }))
   index = buildIndex(games)
   settings.setSetting('save_manifest_at', new Date().toISOString())
-  logger.info(`saveManifest: ${games.length} games with known save locations`)
+  logger.info(`saveManifest: ${games.length} games with known save locations${skipped ? `, ${skipped} unreadable` : ''}`)
   return status()
 }
 

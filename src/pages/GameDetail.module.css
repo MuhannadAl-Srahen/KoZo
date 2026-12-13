@@ -21,6 +21,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* The tabs' glow reaches 8 px past the side, which put a scrollbar along the bottom. */
+  overflow-x: hidden;
   transform: translateZ(0);
 }
 

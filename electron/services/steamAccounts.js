@@ -187,6 +187,41 @@ function misfiledRows(rows, windows) {
 
 // ── This PC ──────────────────────────────────────────────────────────────────
 
+// Minutes Steam counted for one game, from userdata\<account>\config\localconfig.vdf:
+// "<appid>" { "LastPlayed" "…" "Playtime" "<minutes>" … nested blocks }. The id also appears as a
+// key in other lists, so only a `Playtime` straight inside its own block counts. Null = not there.
+function playtimeMinutes(text, appid) {
+  const t = String(text || '')
+  const head = new RegExp(`"${Number(appid)}"\\s*\\{`, 'g')
+  let best = null
+  for (let m; (m = head.exec(t));) {
+    const token = /"((?:[^"\\]|\\.)*)"|([{}])/g
+    token.lastIndex = head.lastIndex
+    let depth = 1, key = null
+    for (let k; depth > 0 && (k = token.exec(t));) {
+      if (k[2] === '{') { depth++; key = null } else if (k[2] === '}') { depth--; key = null }
+      else if (key == null) key = k[1]
+      else {
+        if (depth === 1 && key.toLowerCase() === 'playtime' && /^\d+$/.test(k[1])) best = Math.max(best ?? 0, Number(k[1]))
+        key = null
+      }
+    }
+  }
+  return best
+}
+
+// Whose hours may be shown. Only an account the player said is theirs: marked Mine, or connected
+// and confirmed. The only account on the PC, never confirmed, could be a rented one (Crimson
+// Desert: 467.8 h on the rented account, 5.8 h in KoZo), so that one is asked about first.
+// accounts: [{ steamId, minutes, persona }].
+function hoursFrom(accounts, { modes = {}, connectedId = '', confirmed = false } = {}) {
+  const has = (accounts || []).filter(a => a.minutes > 0)
+  const mine = has.filter(a => modes[a.steamId] === 'mine' || (modes[a.steamId] !== 'shared' && confirmed && a.steamId === connectedId))
+  if (mine.length) return { state: 'mine', minutes: mine.reduce((n, a) => n + a.minutes, 0), accounts: mine.map(a => a.persona).filter(Boolean) }
+  if ((accounts || []).length === 1 && has.length && !modes[has[0].steamId]) return { state: 'ask', minutes: has[0].minutes, steamId: has[0].steamId, persona: has[0].persona }
+  return null
+}
+
 const settingsQ = () => require('../db/queries/settings')
 const steamPath = () => { try { return require('./steamStatsWatcher').getSteamPath() } catch { return null } }
 
@@ -358,6 +393,52 @@ function setMode(steamId, mode) {
   logger.info(`steamAccounts: ${id} counts as ${mode}`)
   afterChange()
   return { steamId: id, mode }
+}
+
+// ── Hours Steam counted ──────────────────────────────────────────────────────
+
+const _config = new Map()     // file -> { mtimeMs, text }, one per account on this PC
+async function localConfig(accountId) {
+  const steam = steamPath()
+  if (!steam) return ''
+  const file = path.join(steam, 'userdata', accountId, 'config', 'localconfig.vdf')
+  try {
+    const { mtimeMs } = await fs.promises.stat(file)
+    const had = _config.get(file)
+    if (had?.mtimeMs === mtimeMs) return had.text
+    const text = await fs.promises.readFile(file, 'utf8')
+    _config.set(file, { mtimeMs, text })
+    return text
+  } catch { return '' }
+}
+
+let _owned = null             // { steamId, at, games: Map<appid, minutes> }: the connected account, from Steam's website
+async function ownedMinutes(steamId, appid) {
+  const key = settingsQ().getSetting('steam_api_key')
+  if (!key || !steamId || process.env.KOZO_SMOKE) return 0
+  if (_owned?.steamId !== steamId || Date.now() - _owned.at > 6 * 3600 * 1000) {
+    const games = await require('./steamApi').getOwnedGames(key, steamId)
+    _owned = { steamId, at: Date.now(), games: new Map(games.map(g => [Number(g.appid), Number(g.playtime_forever) || 0])) }
+  }
+  return _owned.games.get(Number(appid)) || 0
+}
+
+// What Steam says about a game's hours, for its page: only when it's at least half an hour more
+// than KoZo counted (hours from before KoZo, or another PC). Shown beside KoZo's, never added.
+async function hoursFor(gameId) {
+  const game = require('../db/queries/games').getGame(Number(gameId))
+  if (!game?.steam_app_id) return null
+  const modes = getModes(), connected = connectedId(), confirmed = isConfirmed()
+  const rows = []
+  for (const a of accountsForApp(game.steam_app_id)) {
+    let minutes = playtimeMinutes(await localConfig(a.accountId), game.steam_app_id) || 0
+    // The same counter, possibly newer on Steam's side (played on another PC): the larger one.
+    if (a.steamId === connected && confirmed && modes[a.steamId] !== 'shared') minutes = Math.max(minutes, await ownedMinutes(a.steamId, game.steam_app_id))
+    rows.push({ steamId: a.steamId, persona: a.persona, minutes })
+  }
+  const got = hoursFrom(rows, { modes, connectedId: connected, confirmed })
+  if (!got || got.minutes * 60 < (game.total_playtime_seconds || 0) + 1800) return null
+  return got
 }
 
 // ── Unlocks that came from other people ──────────────────────────────────────
@@ -622,10 +703,10 @@ async function reviewStored() {
 module.exports = {
   // pure
   accountIdOf, steamIdOf, parseLoginUsers, effectiveMode, sessionWindows, windowAt, countedUnlocks, foreignRows, misfiledRows,
-  libraryCacheUnlocks, mergeEntries, othersUnlocks,
+  libraryCacheUnlocks, mergeEntries, othersUnlocks, playtimeMinutes, hoursFrom,
   PRE_MS, POST_MS,
   // this PC
   knownAccounts, accountsForApp, modeOf, connectedId, isConfirmed, listAccounts, forget,
   useAccount, setMode, findForeign, removeForeign, restoreUnlocks, reviewStored, readForeign,
-  accountEntries, othersOnAccount, progressFor,
+  accountEntries, othersOnAccount, progressFor, hoursFor,
 }

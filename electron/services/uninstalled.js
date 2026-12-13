@@ -8,6 +8,10 @@
 // Asked once per game and folder (setting `uninstall_asked`: { id: install_path }). A game
 // that comes back (reinstalled, drive plugged in) is forgotten, so a later uninstall asks
 // again. A game whose whole drive is missing is not asked: that's an unplugged drive.
+// A finished game is never asked about (the maker, uninstalling Hollow Knight after finishing
+// it: "why would I remove it complete with all of my achievements and sessions time"): it
+// stays as it is, and counts as answered, so putting it back to Playing before it's
+// installed again doesn't bring the card up either.
 
 const logger = require('../logger')
 
@@ -26,6 +30,7 @@ function saveAsked(map) {
 
 // Pure: which games to ask about. `rows` are not-installed, not-archived games with a folder;
 // `asked` the setting; `gone(path)` true when the folder's whole drive is missing.
+const isFinished = (r) => (r.completion_status || r.list_status) === 'finished'
 function pickPending(rows, asked, driveGone) {
   const out = []
   const seen = new Set()
@@ -33,6 +38,7 @@ function pickPending(rows, asked, driveGone) {
     if (seen.has(r.id)) continue
     seen.add(r.id)
     if (asked[r.id] && asked[r.id] === r.install_path) continue
+    if (isFinished(r)) continue
     if (driveGone(r.install_path)) continue
     out.push(r)
   }
@@ -67,7 +73,13 @@ function pending() {
   } catch (e) { logger.warn('uninstalled: list failed', { message: e.message }); return [] }
   const asked = askedMap()
   const trimmed = forgetReturned(asked, new Set(rows.map(r => r.id)))
-  if (Object.keys(trimmed).length !== Object.keys(asked).length) saveAsked(trimmed)
+  let changed = Object.keys(trimmed).length !== Object.keys(asked).length
+  for (const r of rows) {
+    if (!isFinished(r) || trimmed[r.id] === r.install_path || driveGone(r.install_path)) continue
+    trimmed[r.id] = r.install_path
+    changed = true
+  }
+  if (changed) saveAsked(trimmed)
   return pickPending(rows, trimmed, driveGone)
 }
 
@@ -90,7 +102,8 @@ function answer(id, action, { deleteGames } = {}) {
   if (!game) return { ok: true }
   const statusSync = require('./statusSync')
   if (STATUSES.has(action)) {
-    statusSync.setGameStatus(id, action)
+    // Dropped here asks nothing more: this card offered Remove beside it.
+    statusSync.setGameStatus(id, action, { announce: action !== 'dropped' })
     markAsked(id)
   } else if (action === 'remove') {
     // Removed and not installed isn't "Playing" any more: On hold says it was left unfinished,

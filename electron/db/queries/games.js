@@ -91,7 +91,7 @@ function listFinishedGames() {
            (SELECT COUNT(*) FROM sessions s WHERE s.game_id = g.id) AS session_count,
            (SELECT MIN(s.started_at) FROM sessions s WHERE s.game_id = g.id) AS first_session_at,
            g.first_played_at, g.hero_local_path,
-           gl.id AS list_id, gl.rating, gl.banner_url AS list_banner
+           gl.id AS list_id, gl.rating, gl.banner_url AS list_banner, gl.finished_order
     FROM games g LEFT JOIN game_list gl ON gl.game_id = g.id
     WHERE g.completion_status = 'finished'
     GROUP BY g.id
@@ -100,11 +100,49 @@ function listFinishedGames() {
     SELECT NULL AS game_id, gl.name, NULL AS banner_local_path, gl.banner_url, NULL AS banner_rev, 0 AS total_playtime_seconds,
            gl.added_at AS finished_at, gl.steam_app_id, gl.genres, 0 AS is_hidden, 0 AS ach_total, 0 AS ach_unlocked,
            0 AS session_count, NULL AS first_session_at, NULL AS first_played_at, NULL AS hero_local_path,
-           gl.id AS list_id, gl.rating, gl.banner_url AS list_banner
+           gl.id AS list_id, gl.rating, gl.banner_url AS list_banner, gl.finished_order
     FROM game_list gl
     WHERE gl.status = 'finished' AND (gl.game_id IS NULL OR gl.game_id NOT IN (SELECT id FROM games WHERE completion_status = 'finished'))
   `).all()
-  return [...lib, ...listOnly]
+  const at = Date.parse(require('./settings').getSetting('finished_order_at') || '') || 0
+  return [...lib, ...listOnly].map(g => (placeKept(g, at) ? g : { ...g, finished_order: null }))
 }
 
-module.exports = { listGames, listGamesWithStats, getGame, addGame, updateGame, deleteGame, getLibraryStats, listFinishedGames }
+// Pure: is a game's place in "My order" still its place? A game finished (again) after the last
+// drag is a new one, and new ones go first.
+function placeKept(g, orderedAt) {
+  return g.finished_order != null && !((Date.parse(g.finished_at || '') || 0) > orderedAt)
+}
+
+// The Finished page's own order, as dragged: every finished game, first to last. It lives on the
+// Game List row, which every Library game has (one is made if it's missing).
+function orderFinished(entries) {
+  const db = getDb()
+  const { ensureListRowForGame } = require('./gameList')
+  const rowOf = db.prepare('SELECT id FROM game_list WHERE game_id = ? ORDER BY id')
+  db.transaction(() => {
+    db.prepare('UPDATE game_list SET finished_order = NULL WHERE finished_order IS NOT NULL').run()
+    const set = db.prepare('UPDATE game_list SET finished_order = ? WHERE id = ?')
+    ;(entries || []).forEach((e, i) => {
+      let ids = e.game_id ? rowOf.all(Number(e.game_id)).map(r => r.id) : [Number(e.list_id)]
+      if (!ids.length) {
+        const game = getGame(Number(e.game_id))
+        if (game) { ensureListRowForGame(game); ids = rowOf.all(game.id).map(r => r.id) }
+      }
+      for (const id of ids) set.run(i, id)
+    })
+    require('./settings').setSetting('finished_order_at', new Date().toISOString())
+  })()
+  return true
+}
+
+// Hours in the last 30 days, per game: Games like's "Because you played" chips.
+function playedLately(days = 30) {
+  const since = new Date(Date.now() - days * 86400000).toISOString()
+  return getDb().prepare(`
+    SELECT game_id, SUM(COALESCE(duration_seconds, 0)) AS seconds, MAX(started_at) AS last_at
+    FROM sessions WHERE started_at >= ? GROUP BY game_id
+  `).all(since)
+}
+
+module.exports = { listGames, listGamesWithStats, getGame, addGame, updateGame, deleteGame, getLibraryStats, listFinishedGames, placeKept, orderFinished, playedLately }

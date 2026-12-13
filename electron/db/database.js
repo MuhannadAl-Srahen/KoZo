@@ -96,6 +96,11 @@ function runMigrations() {
     // Steam store genres, stored as a JSON array string ('["Roguelike","Action"]').
     try { db.exec('ALTER TABLE games ADD COLUMN genres TEXT') } catch (_) {}
     try { db.exec('ALTER TABLE game_list ADD COLUMN genres TEXT') } catch (_) {}
+    // Steam's tags, strongest first, as a JSON list of names (services/gameTags.js), for the
+    // Game List's Genre dropdown.
+    try { db.exec('ALTER TABLE game_list ADD COLUMN tags TEXT') } catch (_) {}
+    // Your own order on the Finished page (drag and drop).
+    try { db.exec('ALTER TABLE game_list ADD COLUMN finished_order INTEGER') } catch (_) {}
     // User-defined card order (drag & drop). REAL so an item can be dropped
     // between two neighbours without rewriting every row (fractional midpoints).
     try { db.exec('ALTER TABLE games ADD COLUMN display_order REAL') } catch (_) {}

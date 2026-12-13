@@ -259,6 +259,12 @@ const NON_GAME_PATH_HINTS = [
   '\\steam\\bin\\', '\\steam.exe',  // the launcher itself
 ]
 
+// Windows, drivers, editors: never a game, whatever the file loads.
+function isNonGamePath(exePath) {
+  const p = String(exePath || '').toLowerCase().replace(/\//g, '\\')
+  return NON_GAME_PATH_HINTS.some(s => p.includes(s))
+}
+
 function looksLikeGamePath(exePath) {
   if (!exePath || typeof exePath !== 'string') return false
   const p = exePath.toLowerCase().replace(/\//g, '\\')
@@ -288,7 +294,11 @@ async function getProcessPathsBatch(exeNames) {
   // could otherwise run a command.
   const names = exeNames.map(n => n.replace(/\.exe$/i, '')).filter(n => n && !n.includes('|'))
   if (!names.length) return results
-  const ps = `Get-Process -Name ($env:KOZO_NAMES -split '\|') -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object Name,Path | ConvertTo-Json -Compress`
+  // Split with .Split, not -split '\\|': written with one backslash in this template, the text
+  // reached PowerShell as '|', an empty pattern, and every lookup failed from 1.16.2 to 1.16.4,
+  // so no forgotten game was ever noticed. A name that has closed since isn't a failure (exit 0);
+  // a command that can't run is (exit 2).
+  const ps = "try { Get-Process -Name $env:KOZO_NAMES.Split('|') -ErrorAction SilentlyContinue | Where-Object { $_.Path } | Select-Object Name,Path | ConvertTo-Json -Compress; exit 0 } catch { exit 2 }"
   try {
     const { stdout } = await execFileP('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps],
       { timeout: 5000, windowsHide: true, maxBuffer: 512 * 1024, env: { ...process.env, KOZO_NAMES: names.join('|') } })
@@ -317,12 +327,21 @@ async function getProcessPathsBatch(exeNames) {
 // (and re-spawns PowerShell for) every non-game exe already running on the
 // machine, all over again. Loaded once in start(), saved debounced whenever
 // new entries are added.
-const EVALUATED_EXES_SETTING = 'pw_evaluated_exes'
+// v2: the first list (`pw_evaluated_exes`) also held games that were offered once or sat outside
+// a known games folder, so everything is looked at once more.
+const EVALUATED_EXES_SETTING = 'pw_evaluated_exes_v2'
+// Looked at, but only for this run: a name many games share, and a file inside a Library game's
+// folder. Dropped when the program closes, so its next start is looked at again.
+const evaluatedThisRun = new Set()
+// Windows gave no path for these (a game run as administrator, a service). The desktop probe can
+// say it once one of them is the app in front.
+const noPathExes = new Set()
 let saveEvaluatedTimer = null
 function loadEvaluatedExes() {
   try {
     const raw = settingsQ.getSetting(EVALUATED_EXES_SETTING)
     if (raw) for (const name of JSON.parse(raw)) evaluatedExes.add(name)
+    else require('../db/database').getDb().prepare("DELETE FROM settings WHERE key = 'pw_evaluated_exes'").run()
   } catch {}
 }
 function scheduleSaveEvaluatedExes() {
@@ -794,6 +813,18 @@ async function tick() {
   // ── Detect unknown game-like processes (not in library) ────────────────────
   const gameExeLower = new Set(games.map(g => (g.exe_name || '').toLowerCase()))
   const candidates   = []
+  const unknown      = require('./unknownGames')
+
+  // A forgotten game that is in the Library by now gets its earlier plays, and the ones still
+  // missing get this scan's time.
+  unknown.claim(games)
+  const { handled, began } = unknown.observe({
+    now, running: new Set([...runningExes].filter(n => !gameExeLower.has(n))),
+    idleSec: effectiveIdleSeconds(), idleAfter: getIdlePauseSec(),
+  })
+  for (const g of began) announceUnknown(unknown, g)
+  const front = require('./foregroundProbe').current(now)
+  if (front?.path && noPathExes.delete(front.name)) evaluatedThisRun.delete(front.name)
 
   for (const proc of procList) {
     const name = (proc.name || '').toLowerCase()
@@ -802,7 +833,7 @@ async function tick() {
     // Crash reporters and engine helper processes are never the game itself
     if (/crash(handler|reporter|report|dump)/i.test(name)) continue
     if (gameExeLower.has(name))   continue
-    if (evaluatedExes.has(name))  continue
+    if (evaluatedExes.has(name) || evaluatedThisRun.has(name) || handled.has(name)) continue
 
     const buf = unknownExeBuffer.get(name) || { count: 0, firstSeen: now }
     buf.count++
@@ -829,21 +860,29 @@ async function tick() {
     // unknown-game detection (persisted across restarts). Leave everything
     // buffered and try again on the next idle scan instead.
     if (pathsByName !== null) {
+      const { sameGameFolder } = require('./pcScanner')
+      const breathe = require('../lib/yieldEvery').yieldEvery()
       for (const proc of candidates) {
         const name = (proc.name || '').toLowerCase()
-        evaluatedExes.add(name)
+        const since = unknownExeBuffer.get(name)?.firstSeen || now
         unknownExeBuffer.delete(name)
 
-        const exePath = pathsByName.get(name) || null
-        if (looksLikeGamePath(exePath)) {
-          logger.info(`Unknown game detected: ${proc.name} @ ${exePath}`)
-          emitter.emit('unknownProcess', {
-            exe_name: proc.name || name,
-            install_path: exePath ? exePath.replace(/\\[^\\]+$/, '') : null,
-          })
+        const exePath = pathsByName.get(name) || (front?.name === name && front.path) || null
+        // Another program of a game KoZo has (its launcher, a tool): not a forgotten game.
+        const ofLibrary = exePath && games.some(g => g.install_path && sameGameFolder(g.install_path, exePath.replace(/\\[^\\]+$/, '')))
+        const signs = exePath && !ofLibrary && !isNonGamePath(exePath) && !unknown.isNever(exePath)
+          ? await unknown.inspect(exePath, looksLikeGamePath(exePath)) : null
+        if (signs) {
+          evaluatedThisRun.add(name)
+          logger.info(`Unknown game detected: ${proc.name} @ ${exePath} (${signs})`)
+          announceUnknown(unknown, unknown.found(proc.name || name, exePath, since, now))
         } else {
+          if (!exePath) noPathExes.add(name)
+          if (!exePath || ofLibrary || unknown.isGenericExe(name)) evaluatedThisRun.add(name)
+          else evaluatedExes.add(name)
           logger.debug(`Rejected as non-game: ${proc.name} @ ${exePath || '(no path)'}`)
         }
+        await breathe()
       }
       scheduleSaveEvaluatedExes()
     }
@@ -853,6 +892,13 @@ async function tick() {
   for (const [name] of unknownExeBuffer) {
     if (!runningExes.has(name)) unknownExeBuffer.delete(name)
   }
+  for (const name of evaluatedThisRun) if (!runningExes.has(name)) { evaluatedThisRun.delete(name); noPathExes.delete(name) }
+}
+
+// The overlay message, on a game's first few plays. The card in KoZo's window keeps asking.
+function announceUnknown(unknown, entry) {
+  const data = unknown.takeToast(entry)
+  if (data) emitter.emit('unknownProcess', data)
 }
 
 function endSession(gameId, session, forcedEndAt) {
@@ -1287,6 +1333,7 @@ function stop() {
   detectingGames.clear()
   midSessionSyncAt.clear()
   ticksSinceFullScan = 0
+  try { require('./unknownGames').save() } catch {}
   logger.info('processWatcher stopped (open sessions left for resume)')
 }
 
@@ -1438,4 +1485,5 @@ module.exports = {
   isSessionActive, onIdle, onIdleTick, runWhenIdle, clearSyncParking,
   onChange, onUnknownProcess,
   listRunningProcesses, getRunningProcesses, getProcessPathsBatch, HARD_DENY,
+  looksLikeGamePath, isNonGamePath,
 }

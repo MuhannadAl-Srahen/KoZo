@@ -20,7 +20,9 @@ const logger = require('../logger')
 
 const WAIT_MS = 30 * 1000                  // after the last window went away
 const MIN_GAP_MS = 2 * 60 * 60 * 1000      // between two restarts
-const MIN_MB = 150                         // below this, leave it alone
+// Below this, leave it alone (a fresh one holds about 30). It was 150, and a first evening's use
+// ends just under that: 141 MB stayed for as long as KoZo sat in the tray.
+const MIN_MB = 90
 
 let timer = null
 let lastAt = 0

@@ -32,19 +32,6 @@ async function getJSON(url, params = {}, extraHeaders = {}) {
   return res.data
 }
 
-// Settings → "Show adult (18+) games". Steam's store search silently drops
-// adult-only titles for anonymous requests; ignore_preferences + the age-gate
-// cookie brings them back. Only search and the calendar feeds use this.
-const MATURE_COOKIE = 'wants_mature_content=1; birthtime=631152001; lastagecheckage=1-0-1990; mature_content=1'
-function showAdult() {
-  try { return require('../db/queries/settings').getSetting('show_adult_games') === '1' } catch { return false }
-}
-function adultSearchOpts() {
-  return showAdult()
-    ? { params: { ignore_preferences: 1 }, headers: { Cookie: MATURE_COOKIE } }
-    : { params: {}, headers: {} }
-}
-
 async function downloadFile(url, destPath) {
   const axios = getAxios()
   const res = await axios.get(url, {
@@ -116,9 +103,7 @@ async function testApiKey(key) {
 async function searchGames(query, { strict = false } = {}) {
   if (!query || query.trim().length < 2) return []
   try {
-    const adult = adultSearchOpts()
     const ask = () => getJSON('https://store.steampowered.com/search/results/', {
-      ...adult.params,
       term: query.trim(),
       json: 1,
       count: 20,
@@ -127,7 +112,7 @@ async function searchGames(query, { strict = false } = {}) {
       // would list "Blood and Wine", "...Soundtrack", "Temerian Armor Set"). The
       // user adds playable games, not their add-ons, so filter those out at source.
       category1: 998,
-    }, adult.headers)
+    })
     // Steam sometimes answers 200 with no items for a search that has 25 a moment
     // later (seen several times in a row), so an empty answer gets more tries.
     let items = (await ask())?.items ?? []
@@ -634,7 +619,7 @@ async function moreLikeComingSoon(appId) {
   if (hit && Date.now() - hit.at < 24 * 3600000) return hit.ids
   const res = await storeGet(`https://store.steampowered.com/recommended/morelike/app/${appId}/`, {
     timeout: 15000,
-    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', ...adultSearchOpts().headers },
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
   })
   // Only Steam's "coming soon" list: cut by hand it also took in the free games and demos below it.
   const ids = parseMoreLike(String(res.data || '')).comingsoon || []
@@ -793,18 +778,17 @@ function parseMoreLike(html) {
 
 async function moreLikeSections(appId) {
   const res = await storeGet(`https://store.steampowered.com/recommended/morelike/app/${appId}/`, {
-    timeout: 15000, headers: { ...STORE_UA, ...adultSearchOpts().headers },
+    timeout: 15000, headers: STORE_UA,
   })
   const out = parseMoreLike(String(res.data || ''))
   if (!out.released) logger.warn('similar: More like this page had no released list', { appId })
   return out
 }
 
-async function tagSearch(tagIds, start = 0) {
-  const adult = adultSearchOpts()
+async function tagSearch(tagIds, start = 0, sort = { sort_by: 'Reviews_DESC' }, count = 50) {
   const res = await storeGet('https://store.steampowered.com/search/results/', {
-    timeout: 15000, headers: { ...STORE_UA, ...adult.headers },
-    params: { ...adult.params, tags: tagIds.join(','), category1: 998, sort_by: 'Reviews_DESC', infinite: 1, start, count: 50, supportedlang: 'english' },
+    timeout: 15000, headers: STORE_UA,
+    params: { tags: tagIds.join(','), category1: 998, ...sort, infinite: 1, start, count, supportedlang: 'english' },
   })
   return [...new Set([...String(res.data?.results_html || '').matchAll(/data-ds-appid="(\d+)"/g)].map(m => Number(m[1])))]
 }
@@ -822,6 +806,47 @@ function strongTags(seedTags, names = new Map()) {
   const strong = all.filter(id => { const n = names.get(id); return n && !SEARCH_SKIP.has(n) }).slice(0, 4)
   for (const id of all) { if (strong.length >= 3) break; if (!strong.includes(id)) strong.push(id) }
   return strong
+}
+
+// A whole genre, for Games like ("Horror"): Steam's best reviewed and best selling games with
+// that tag (or its most wanted coming ones), 100 of each at a time. Pure `genreGames` keeps the
+// games the tag really describes (one of their ten strongest: A Castle Full of Cats answers a
+// search for Horror) with enough reviews, best first: how good the reviews are, and how many
+// people played it, or the page opened on games nobody knows instead of Resident Evil.
+const GENRE_TAGS = 10
+// The share of good reviews a game can be trusted to have: 20 at 100% don't beat 50,000 at 95%.
+function reviewFloor({ pct, count }) {
+  const p = pct / 100, n = count, z = 1.96
+  return (p + z * z / (2 * n) - z * Math.sqrt((p * (1 - p) + z * z / (4 * n)) / n)) / (1 + z * z / n)
+}
+function genreGames(list, tagId, { soon = false } = {}) {
+  const isSoon = (f) => !!f.release?.soon || (!f.reviews?.count && !f.releasedAt)
+  const good = (f) => (f.reviews?.count ? 0.6 * reviewFloor(f.reviews) + 0.4 * Math.min(1, Math.log10(f.reviews.count) / 5.5) : 0)
+  const kept = list.filter(f => f && f.type === 0 && f.name
+    && (f.tags || []).slice(0, GENRE_TAGS).some(t => t.id === tagId)
+    && (soon ? isSoon(f) : !isSoon(f) && (f.reviews?.count || 0) >= 50))
+  return soon ? kept : kept.sort((a, b) => good(b) - good(a))
+}
+const genreCache = new Map()   // "tag:soon:page" -> { at, data }
+async function gamesByGenre(tagId, { soon = false, page = 0 } = {}) {
+  const id = Number(tagId), at = Math.max(0, Number(page) || 0)
+  if (!id) throw new Error('No genre')
+  const key = `${id}:${soon ? 1 : 0}:${at}`
+  const hit = genreCache.get(key)
+  if (hit && Date.now() - hit.at < 6 * 3600000) return hit.data
+  const names = await getTagNames()
+  if (!names.has(id)) throw new Error("Steam doesn't have this genre")
+  const sorts = soon ? [{ filter: 'popularcomingsoon' }] : [{ sort_by: 'Reviews_DESC' }, { filter: 'topsellers' }]
+  const pages = await Promise.all(sorts.map(x => tagSearch([id], at * 100, x, 100).catch(() => null)))
+  if (pages.every(p => !p)) throw new Error('Steam did not answer. Try again in a moment.')
+  const ids = [...new Set(pages.flatMap(p => p || []))]
+  const facts = await getGameFacts(ids)
+  const tagName = (t) => names.get(t) || null
+  const games = genreGames(ids.map(x => facts.get(x)), id, { soon })
+    .map(f => ({ ...shapeSimilar({ appid: f.appid, pct: null, shared: f.tags.slice(0, 4).map(t => t.id) }, f, tagName), genre: true }))
+  const data = { genre: { id, name: names.get(id) }, games, page: at, more: ids.length > 0 && at < 11 }
+  if (pages.every(Boolean)) capSet(genreCache, key, { at: Date.now(), data }, 60)
+  return data
 }
 
 // Pure. The store searches: three at first, three more when the list is scrolled to its end.
@@ -1679,11 +1704,10 @@ function parseComingSoonHtml(html) {
 const comingSoonRuns = new Map()   // key → the request in flight, so a page is only asked for once
 function fetchComingSoon(key, filter, p, cc = 'US') {
   if (comingSoonRuns.has(key)) return comingSoonRuns.get(key)
-  const adult = adultSearchOpts()
   const run = getAxios().get('https://store.steampowered.com/search/results/', {
-    params: { ...adult.params, filter, infinite: 1, start: p * COMING_SOON_PAGE, count: COMING_SOON_PAGE, cc: cc.toLowerCase(), l: 'english', category1: 998 },
+    params: { filter, infinite: 1, start: p * COMING_SOON_PAGE, count: COMING_SOON_PAGE, cc: cc.toLowerCase(), l: 'english', category1: 998 },
     timeout: 15000,
-    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', ...adult.headers },
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
   }).then((res) => {
     const entry = { at: Date.now(), items: parseComingSoonHtml(res.data?.results_html), total: Number(res.data?.total_count) || 0 }
     // A failed parse (Steam changed the page) must not wipe a good cached page.
@@ -1702,7 +1726,7 @@ async function getComingSoon(feed = 'soon', page = 0) {
   // Prices on Upcoming's cards are the country Steam sells to here, like Discounts (they were the
   // US's: cc 'us'), so the answers are kept per country.
   const cc = (await storeCc()) || 'US'
-  const key = `${filter}:${p}:${showAdult() ? 'adult' : 'safe'}:${cc}`
+  const key = `${filter}:${p}:${cc}`
   const answer = (e) => ({ items: e.items, total: e.total, page: p, pageSize: COMING_SOON_PAGE })
   const hit = comingSoonCache.get(key)
   if (hit && Date.now() - hit.at < UPCOMING_MAX_AGE_MS) {
@@ -1718,7 +1742,7 @@ module.exports = {
   shrinkCover, getTasteProfile, clearTasteProfile, getPicks, scorePicks, pickSources, moreLikeComingSoon, getReviews,
   getBannersDir, downloadFile,
   getAppAssets, downloadHero, similarGames, similarMore, scoreSimilar, baseName, getGameFacts, getTagNames, assetUrl,
-  parseMoreLike, strongTags, similarQueries, storeGet, SEARCH_SKIP, queryStore, ASSET_BASE,
+  parseMoreLike, strongTags, similarQueries, gamesByGenre, genreGames, storeGet, SEARCH_SKIP, queryStore, ASSET_BASE,
   getComingSoon, parseComingSoonHtml,
   testApiKey, searchGames, findAppByName, parentArtAppId, refreshGameData, refreshBanners, downloadBanner,
   getStoreArt, getStoreDetails, resolveBannerUrl, resolveSteamId, runGenreBackfill, storeRemoteFallback,

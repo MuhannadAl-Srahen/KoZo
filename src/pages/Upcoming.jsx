@@ -157,16 +157,12 @@ export default function Upcoming() {
             </button>
           )}
         </div>
-        <div className={s.spacer} />
-        {(view !== 'steam' || searching) && <CardSizeSlider pageKey="calendar" view={view} defaults={{ steam: 290, tba: 230, tracked: 240 }} />}
-      </div>
-
-      <div className={t.tabRow}>
-        <div className={t.tabs} role="tablist" aria-label="Calendar layout">
+        <div className={`${t.tabs} ${t.inBar}`} role="tablist" aria-label="Calendar layout">
           {VIEW_TABS.map(v => {
             const n = count(v.key)
             return (
-              <button key={v.key} type="button" role="tab" aria-selected={view === v.key} title={v.title} data-upcoming-tab={v.key}
+              <button key={v.key} type="button" role="tab" aria-selected={view === v.key} data-upcoming-tab={v.key}
+                title={searching && n != null ? `${n} ${n === 1 ? 'game matches' : 'games match'} “${query.trim()}”` : v.title}
                 className={`${t.tab} ${view === v.key ? t.tabOn : ''} ${searching && n === 0 ? t.tabNone : ''}`}
                 onClick={() => setViewMode(v.key)}>
                 <v.Icon size={14} stroke={1.7} /> {v.label}
@@ -175,7 +171,8 @@ export default function Upcoming() {
             )
           })}
         </div>
-        {searching && <span className={s.hint}>Counts are the games matching “{query.trim()}”</span>}
+        <div className={s.spacer} />
+        {(view !== 'steam' || searching) && <CardSizeSlider pageKey="calendar" view={view} defaults={{ steam: 290, tba: 230, tracked: 240 }} />}
       </div>
 
       <div className={s.content}>

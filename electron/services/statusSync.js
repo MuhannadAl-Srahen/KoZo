@@ -91,6 +91,11 @@ function setGameStatus(gameId, status, { announce = true } = {}) {
     try { require('./suggestions').askPlan({ gameId }) } catch {}
   }
 
+  // Dropped by hand: offer to take it out of the Library too.
+  if (value === 'dropped' && announce) {
+    try { require('./suggestions').askRemove({ gameId }) } catch {}
+  }
+
   // Finishing a game is worth XP — surface a level-up right away if it caused one.
   if (value === 'finished') {
     try { require('./xpTracker').check({ reason: 'finished', gameName: game.name }) } catch {}

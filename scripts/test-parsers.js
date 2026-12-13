@@ -546,8 +546,8 @@ console.log('\nlibraryTabs')
 {
   const src = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'lib', 'libraryTabs.js'), 'utf8')
     .replace(/export (function|const)/g, '$1')
-  const { LIBRARY_TABS, tabOf, countTabs, shownTabs, settleTab, startTab, matchesStatus } =
-    new Function(src + '; return { LIBRARY_TABS, tabOf, countTabs, shownTabs, settleTab, startTab, matchesStatus }')()
+  const { LIBRARY_TABS, tabOf, countTabs, shownTabs, settleTab, startTab } =
+    new Function(src + '; return { LIBRARY_TABS, tabOf, countTabs, shownTabs, settleTab, startTab }')()
   check('tabs: removed wins over hidden and the status', tabOf({ is_archived: 1, is_hidden: 1, completion_status: 'finished' }) === 'removed')
   check('tabs: hidden wins over the status', tabOf({ is_hidden: 1, completion_status: 'finished' }) === 'hidden')
   check('tabs: finished and dropped have their own', tabOf({ completion_status: 'finished' }) === 'finished' && tabOf({ completion_status: 'dropped' }) === 'dropped')
@@ -566,10 +566,7 @@ console.log('\nlibraryTabs')
   check('tabs: Hidden and Removed can be turned off in Settings', shownTabs(counts, ['hidden', 'removed']).join() === 'current,finished' && shownTabs(counts, ['removed']).join() === 'current,finished,hidden')
   check('tabs: a tab turned off goes back to Current', settleTab('removed', counts, ['removed']) === 'current' && settleTab('hidden', counts, ['removed']) === 'hidden')
   check('tabs: a link wins, then the tab used before, then an old status filter',
-    startTab({ show: 'hidden', remembered: 'finished' }) === 'hidden' && startTab({ remembered: 'finished', savedStatus: 'dropped' }) === 'finished' &&
-    startTab({ savedStatus: 'dropped' }) === 'dropped' && startTab({ savedStatus: 'on_hold' }) === 'on_hold' && startTab({ savedStatus: 'playing' }) === 'current' && startTab() === 'current')
-  check('tabs: the status filter on Current', matchesStatus({ completion_status: 'on_hold' }, '') && matchesStatus({}, 'none') &&
-    !matchesStatus({ completion_status: 'playing' }, 'none') && matchesStatus({ completion_status: 'on_hold' }, 'on_hold') && !matchesStatus({}, 'playing'))
+    startTab({ show: 'hidden', remembered: 'finished' }) === 'hidden' && startTab({ remembered: 'finished' }) === 'finished' && startTab() === 'current')
   check('tabs: six of them, in order', LIBRARY_TABS.join() === 'current,on_hold,finished,dropped,hidden,removed')
 }
 
@@ -740,6 +737,13 @@ console.log('\nsuggestions')
     { id: 5, completion_status: 'playing', last_played_at: daysAgo(60), is_archived: 1 },
     { id: 6, completion_status: 'on_hold', last_played_at: daysAgo(90) },
   ]
+  const allFour = { plan: false, next: false, carry: false, stale: false }
+  check('suggest: a new kind is on, but not for someone who turned them all off',
+    sg.prefsFrom({}).dropped === true && sg.prefsFrom({ plan: false }).dropped === true && sg.prefsFrom(allFour).dropped === false
+    && sg.prefsFrom({ ...allFour, stale: true }).dropped === true && sg.prefsFrom({ plan: false }).plan === false)
+  check('suggest dropped: only a game still Dropped and still in the Library',
+    sg.canRemoveDropped({ completion_status: 'dropped' }) && !sg.canRemoveDropped({ completion_status: 'on_hold' })
+    && !sg.canRemoveDropped({ completion_status: 'dropped', is_archived: 1 }) && !sg.canRemoveDropped(null))
   check('suggest stale: Playing, not played for 3 weeks (or set Playing that long ago)', sg.stalePlaying(games, now).map(g => g.id).join() === '1,3')
   check('suggest: names read as a sentence', sg.namesText(['A']) === 'A' && sg.namesText(['A', 'B']) === 'A and B' && sg.namesText(['A', 'B', 'C', 'D', 'E']) === 'A, B, C and 2 more')
 }
@@ -896,6 +900,32 @@ console.log('\nsave backups')
   const ph = { '<winLocalAppDataLow>': 'C:\\Users\\Me\\AppData\\LocalLow', '<base>': null, '<storeUserId>': '*' }
   check('placeholders fill in', man.fillPattern('<winLocalAppDataLow>/Team Cherry/x', ph) === path.join('C:\\Users\\Me\\AppData\\LocalLow', 'Team Cherry', 'x'))
   check('a placeholder with no value drops the path', man.fillPattern('<base>/saves', ph) === null)
+}
+
+// The save list, read a game at a time (the whole file at once took 350 MB on the first start).
+async function manifestReaderTests() {
+  console.log('\nsave list reader')
+  const fs = require('fs'), os = require('os')
+  const { reduceFile, reduceInWorker } = require(path.join(__dirname, '..', 'electron', 'services', 'manifestWorker.js'))
+  const { compactManifest } = require(path.join(__dirname, '..', 'electron', 'services', 'saveManifest.js'))
+  const file = path.join(os.tmpdir(), `kozo-manifest-${process.pid}.yaml`)
+  const text = [
+    '---', '"! Odd: Name #1":', '  files:', '    "<base>/save":', '      tags:', '        - save', '  steam:', '    id: 11',
+    'No Files:', '  steam:', '    id: 12',
+    'Plain Game:', '  files:', '    "<winAppData>/Plain/*.sav":', '      tags:', '        - save', '      when:', '        - os: windows',
+    '    "<home>/.config/plain":', '      tags:', '        - save', '  installDir:', '    Plain: {}',
+    'Last Game:', '  files:', '    "<base>/cfg.ini":', '      tags:', '        - config', '        - save', '',
+  ].join('\n')
+  try {
+    fs.writeFileSync(file, text)
+    const whole = JSON.stringify(compactManifest(require('js-yaml').load(text)))
+    const own = await reduceFile(file), worker = await reduceInWorker(file)
+    check('save list: a game at a time gives what the whole file gives', own.games.length === 3 && JSON.stringify(own.games) === whole, JSON.stringify(own.games))
+    check('save list: the same from the worker', JSON.stringify(worker.games) === whole && worker.skipped === 0)
+    fs.writeFileSync(file, text.replace('Plain Game:', 'Broken Game:\n  files: [\nPlain Game:').replace(/\n/g, '\r\n'))
+    const bad = await reduceFile(file)
+    check('save list: one broken game is left out, not the list', bad.skipped === 1 && JSON.stringify(bad.games) === whole, JSON.stringify(bad))
+  } finally { try { fs.unlinkSync(file) } catch {} }
 }
 
 // ── Discord Rich Presence (against a fake Discord pipe) ──────────────────────
@@ -1744,6 +1774,34 @@ console.log('\nnames and covers')
   check('cover: a sequel is not the same game', sgdb.bestMatch('Alien Shooter', [{ id: 2, name: 'Alien Shooter 2 Conscription' }, { id: 1, name: 'Alien Shooter' }])?.id === 1)
   check('cover: nothing close, nothing picked', sgdb.bestMatch('Atomic Exile', [{ id: 1, name: 'Atomic Heart' }, { id: 2, name: 'Exile' }]) === null)
 
+  // With no key the covers come from GOG's database (what it really answered, shortened).
+  const gog = require(path.join(__dirname, '..', 'electron', 'services', 'gogCovers.js'))
+  const G = (id, name, year, releases, extra = {}) => gog.toItem({
+    id: String(id), type: 'game', title: { '*': name, 'en-US': name }, first_release_date: year ? `${year}-05-01T00:00:00+0000` : null,
+    releases: [{ platform_id: 'test' }, ...Array.from({ length: releases }, () => ({ platform_id: 'epic' }))],
+    vertical_cover: { url_format: `https://images.gog.com/${id}{formatter}.{ext}?namespace=gamesdb` }, background: { url_format: `https://images.gog.com/b${id}{formatter}.{ext}?namespace=gamesdb` }, ...extra })
+  const val = G(51, 'Valorant', 2020, 11)
+  check('gog cover: a game with its cover, small copy and wide art', val.id === 'gog:51' && val.year === 2020 && val.releases === 11
+    && val.cover === 'https://images.gog.com/51.jpg?namespace=gamesdb' && val.thumb === 'https://images.gog.com/51_glx_vertical_cover.jpg?namespace=gamesdb' && val.hero === 'https://images.gog.com/b51.jpg?namespace=gamesdb', JSON.stringify(val))
+  check('gog cover: no picture from anywhere else, no DLC, no nameless one',
+    G(1, 'X', 2020, 1, { vertical_cover: { url_format: 'https://evil.example/{formatter}.{ext}' } }).cover === null
+    && G(1, 'X', 2020, 1, { type: 'dlc' }) === null && gog.toItem({ id: '1', title: {} }) === null)
+  check('gog cover: "and" is left out of the search', gog.searchTerm('Command and Conquer Generals Zero Hour') === 'Command Conquer Generals Zero Hour' && gog.searchTerm('The') === 'The')
+  const nfs = [G(1, 'Need for Speed: Most Wanted', 2012, 57), G(2, 'Need for Speed: Most Wanted', 2005, 16), G(3, 'Need for Speed: Most Wanted 5-1-0', 2005, 5)]
+  check('gog cover: two known games with one name are never guessed', sgdb.bestMatch('Need for Speed Most Wanted', nfs)?.unsure === true
+    && sgdb.bestMatch('God of War', [G(1, 'God of War', 2009, 8), G(2, 'God of War', 2018, 12), G(3, 'God of War', 2005, 13)])?.unsure === true)
+  const simpsons = sgdb.bestMatch('The Simpsons Hit and Run', [G(1, 'The Simpsons: Hit & Run', 2027, 1), G(2, 'The Simpsons: Hit & Run', 2003, 13)])
+  check('gog cover: the known game wins over a leftover with its name', simpsons?.id === 'gog:2' && !simpsons.unsure, JSON.stringify(simpsons))
+  const prey = sgdb.bestMatch('Prey', [G(2, 'Prey', 2006, 2), G(1, 'Prey', 2017, 29)])
+  check('gog cover: 2 is II, and the first game is not the second', sgdb.bestMatch('Alan Wake 2', [G(1, 'Alan Wake', 2010, 60), G(2, 'Alan Wake II', 2023, 5)])?.id === 'gog:2'
+    && sgdb.bestMatch('Alan Wake 2', [G(1, 'Alan Wake', 2010, 60)]) === null && sgdb.bestMatch('Feeding Frenzy', [G(1, 'Feeding Frenzy 2', 2006, 3)]) === null)
+  check('gog cover: sure when the other one is barely known', prey?.id === 'gog:1' && !prey.unsure)
+  check('gog cover: while typing, only names with every word, the best known first',
+    gog.forTyped('valo', [G(9, 'Robox', 2010, 2), val]).map(i => i.name).join() === 'Valorant'
+    && gog.forTyped('league of leg', [G(1, 'Ruined King: A League of Legends Story', 2021, 30), G(2, 'League of Legends', 2009, 8)])[0].id === 'gog:2'
+    && gog.forTyped('osu!', [G(1, 'Ossuary', 2013, 9), G(2, 'Osu!', 2007, 4)]).map(i => i.name).join() === 'Osu!'
+    && gog.forTyped('alien shooter', [G(1, 'Alien Shooter TD', 2016, 4), G(2, 'Alien Shooter', 2003, 52)])[0].id === 'gog:2')
+
   const { isBlankRow } = require(path.join(__dirname, '..', 'electron', 'db', 'queries', 'gameList.js'))
   const blank = { status: 'want_to_play' }
   check('row: nothing to show and nothing said is blank', isBlankRow(blank) === true)
@@ -2140,6 +2198,7 @@ function gpuTrimTests() {
   check('gpuTrim: never during a game', shouldTrim({ ...base, sessionActive: true }) === false)
   check('gpuTrim: at most once every 2 hours', shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS + 60000 }) === false && shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS }) === true)
   check('gpuTrim: leaves a small process alone', shouldTrim({ ...base, mb: 80 }) === false)
+  check('gpuTrim: frees what a first evening leaves (141 MB stayed in the tray)', shouldTrim({ ...base, mb: 128 }) === true)
   check('gpuTrim: never when drawing without the graphics card', shouldTrim({ ...base, compositing: 'disabled_software' }) === false && shouldTrim({ ...base, compositing: undefined }) === false)
 }
 
@@ -2423,6 +2482,63 @@ async function phonePendingTests() {
 }
 
 // Moving several Game List games at once (src/lib/moveTogether.js).
+// The Genre dropdowns, the Games like chips, the Finished page's own order, and the uninstalled card.
+async function listRoundTests() {
+  const load = (f) => import(require('url').pathToFileURL(path.join(__dirname, '..', 'src', 'lib', f)).href)
+  const asText = async (f) => import('data:text/javascript;base64,' + Buffer.from(require('fs').readFileSync(path.join(__dirname, '..', 'src', 'lib', f), 'utf8')).toString('base64')).catch(() => load(f))
+  const main = require('../electron/lib/genreMatch')
+  const NAMES = require('../electron/lib/genreNames.json')
+  const src = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'lib', 'genres.js'), 'utf8').replace(/^import NAMES.*$/m, `const NAMES = ${JSON.stringify(NAMES)}`)
+  const page = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))
+  const GAMES = [
+    { tags: '["Survival Horror","Zombies"]' }, { tags: ['Souls-like', 'Action RPG'], genres: '["Action","Free To Play"]' }, { genres: '["RPG"]', tags: null },
+    { tags: JSON.stringify([...Array(10).fill('Cats'), 'Horror']) }, { tags: '{', genres: null }, {}, { tags: ['Online Co-Op', 'World War II', 'Open World'] }]
+  const differ = []
+  for (const [i, g] of GAMES.entries()) for (const n of [...NAMES, 'Free To Play', '', null]) if (page.hasGenre(g, n) !== main.hasGenre(g, n)) differ.push([i, n])
+  check('genre: the pages and the Game List use the same rule', differ.length === 0, JSON.stringify(differ))
+  const has = (n) => GAMES.map((g, i) => (main.hasGenre(g, n) ? i : '')).join('')
+  check('genre: Horror takes Survival Horror, only from the ten strongest tags', has('Horror') === '0' && has('RPG') === '12' && has('Co-op') === '6' && has('War') === '' && has('') === '', [has('Horror'), has('RPG'), has('Co-op')].join('|'))
+  check('genre: only genres your games have are offered, A to Z', main.genresIn(GAMES).join() === 'Action,Action RPG,Co-op,Free To Play,Horror,Open World,RPG,Souls-like,Survival Horror,Zombies' && main.genresIn([]).length === 0, main.genresIn(GAMES).join())
+  check('genre: the list as Steam tags, a name Steam lacks is left out', page.genreTags([{ id: 9, name: 'souls-like' }, { id: 8, name: 'Cats' }, { id: 7, name: 'Horror' }]).map(x => x.id).join() === '7,9' && page.genreTags(null).length === 0)
+  const api = require('../electron/services/steamApi')
+  const f = (appid, tagIds, count, pct, extra = {}) => ({ appid, name: `G${appid}`, type: 0, tags: tagIds.map(id => ({ id })), reviews: count ? { count, pct } : null, releasedAt: 1, ...extra })
+  const many = Array.from({ length: 10 }, (_, i) => 100 + i)
+  const kept = api.genreGames([f(1, [5], 20, 100), f(2, [5], 50000, 95), f(3, [5], 80, 100), f(4, [...many, 5], 90000, 99), f(5, [5], 0, 0, { releasedAt: null, release: { soon: true } }), undefined, f(6, [5], 9000, 90, { type: 4 })], 5)
+  check('genre games: really that genre, enough reviews, best first', kept.map(g => g.appid).join() === '3,2' || kept.map(g => g.appid).join() === '2,3', kept.map(g => g.appid).join())
+  check('genre games: coming soon only', api.genreGames([f(1, [5], 500, 90), f(5, [5], 0, 0, { releasedAt: null, release: { soon: true } })], 5, { soon: true }).map(g => g.appid).join() === '5')
+
+  const { playedSeeds } = await asText('playedSeeds.js')
+  const now = Date.parse('2026-12-13T12:00:00Z')
+  const ago = (d) => new Date(now - d * 86400000).toISOString()
+  const games = [
+    { id: 1, steam_app_id: 10, name: 'Old Love', total_playtime_seconds: 900000 },
+    { id: 2, steam_app_id: 20, name: 'This Week', total_playtime_seconds: 20000 },
+    { id: 3, steam_app_id: 30, name: 'Last Month', total_playtime_seconds: 60000 },
+    { id: 4, steam_app_id: 40, name: 'Dropped', total_playtime_seconds: 60000, completion_status: 'dropped' },
+    { id: 5, steam_app_id: 50, name: 'Just Finished', total_playtime_seconds: 70000, completion_status: 'finished', completion_status_at: ago(50) },
+    { id: 6, steam_app_id: 60, name: 'Bad', total_playtime_seconds: 800000 },
+    { id: 7, steam_app_id: null, name: 'No Steam', total_playtime_seconds: 900000 },
+    { id: 8, steam_app_id: 80, name: 'A Look', total_playtime_seconds: 600 },
+  ]
+  const rows = [{ steam_app_id: 60, rating: 4, name: 'Bad' }, { steam_app_id: 90, rating: 9, name: 'Rated Nine' }, { steam_app_id: 91, rating: 6, name: 'Rated Six' }]
+  const lately = [{ game_id: 2, seconds: 18000, last_at: ago(1) }, { game_id: 3, seconds: 30000, last_at: ago(28) }, { game_id: 4, seconds: 30000, last_at: ago(1) }, { game_id: 6, seconds: 90000, last_at: ago(1) }, { game_id: 8, seconds: 600, last_at: ago(1) }]
+  const seeds = playedSeeds({ games, rows, lately, now })
+  check('chips: played lately, then finished or loved, then most played', seeds.map(x => x.name).join(', ') === 'This Week, Last Month, Just Finished, Rated Nine, Old Love', seeds.map(x => x.name).join(', '))
+  check('chips: each says why', seeds[0].why === 'Played 5h in the last 30 days' && seeds[3].why === 'You rated it 9', JSON.stringify(seeds.map(x => x.why)))
+  check('chips: nothing played is no chips, and never more than ten', playedSeeds({}).length === 0 && playedSeeds({ games: Array.from({ length: 30 }, (_, i) => ({ id: i, steam_app_id: i + 1, name: `g${i}`, total_playtime_seconds: 9000 })), now }).length === 10)
+
+  const fo = await asText('finishedOrder.js')
+  const mine = fo.inMyOrder([{ game_id: 1, name: 'a', finished_order: 1 }, { list_id: 2, name: 'b', finished_order: 0 }, { game_id: 3, name: 'c', finished_at: '2026-01-01' }, { game_id: 4, name: 'd', finished_at: '2026-02-01' }])
+  check('finished order: yours, with new ones first', mine.map(fo.finishedKey).join() === 'g4,g3,l2,g1', mine.map(fo.finishedKey).join())
+  const { placeKept } = require('../electron/db/queries/games')
+  const at = Date.parse('2026-12-01T00:00:00Z')
+  check('finished order: finished again after the last drag is new', placeKept({ finished_order: 0, finished_at: '2026-11-01T00:00:00Z' }, at) && !placeKept({ finished_order: 0, finished_at: '2026-12-02T00:00:00Z' }, at) && !placeKept({ finished_order: null }, at))
+
+  const { pickPending } = require('../electron/services/uninstalled')
+  const gone = [{ id: 1, install_path: 'C:\\A', completion_status: 'finished' }, { id: 2, install_path: 'C:\\B', completion_status: 'playing' }, { id: 3, install_path: 'C:\\C', completion_status: null, list_status: 'finished' }, { id: 4, install_path: 'C:\\D', completion_status: 'dropped' }, { id: 5, install_path: 'C:\\E', completion_status: 'playing', list_status: 'finished' }]
+  check('uninstalled: a finished game is never asked about', pickPending(gone, {}, () => false).map(r => r.id).join() === '2,4,5', pickPending(gone, {}, () => false).map(r => r.id).join())
+}
+
 async function moveTogetherTests() {
   console.log('\nGame List: move together')
   const { pathToFileURL } = require('url')
@@ -2660,13 +2776,212 @@ function saveLocationTests() {
   }
 }
 
+// Games played without being in KoZo (services/unknownGames.js).
+function unknownGameTests() {
+  console.log('\nGames you forgot to add')
+  const u = require('../electron/services/unknownGames')
+  const signs = (exePath, o = {}) => u.gameSigns({ exePath, ...o })
+  const draws = ['kernel32.dll', 'd3d11.dll', 'dxgi.dll']
+  check('signs: a Unity game anywhere', signs('E:\\Stuff\\Nine Sols\\NineSols.exe', { beside: ['UnityPlayer.dll', 'NineSols_Data'] }) === 'unity')
+  check('signs: an Unreal game anywhere', signs('E:\\Khazan\\BBQ\\Binaries\\Win64\\BBQ-Win64-Shipping.exe') === 'unreal')
+  check('signs: steam_api beside it', signs('F:\\X\\GoWR.exe', { beside: ['steam_api64.dll'] }) === 'steam')
+  check('signs: graphics and a controller', signs('F:\\X\\Thing.exe', { dlls: [...draws, 'xinput1_4.dll'] }) === 'parts')
+  check('signs: graphics alone is not enough (browsers, chat apps)', signs('C:\\Program Files\\App\\App.exe', { dlls: draws }) === null)
+  check('signs: nothing in AppData', signs('C:\\Users\\A\\AppData\\Local\\Discord\\app-1\\Discord.exe', { dlls: [...draws, 'xinput1_4.dll'] }) === null)
+  check('signs: in a games folder, one game part is enough', signs('D:\\Games\\Old\\old.exe', { hinted: true, dlls: ['ddraw.dll'] }) === 'folder')
+  check('signs: in a games folder, a program with none is not a game', signs('D:\\Games\\Old\\Notes.exe', { hinted: true, dlls: ['kernel32.dll'] }) === null)
+  for (const p of ['D:\\Games\\X\\setup.exe', 'D:\\Games\\X\\unins000.exe', 'D:\\Games\\X\\Launcher.exe', 'D:\\Games\\X\\Mods\\Tool.exe',
+    'D:\\Games\\X\\PeacockPatcher.exe', 'C:\\Program Files\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe',
+    'C:\\Program Files\\Epic Games\\UE_5.4\\Engine\\Binaries\\Win64\\UnrealEditor.exe', 'C:\\Program Files\\Electronic Arts\\EA Desktop\\EA Desktop\\EADesktop.exe']) {
+    check(`signs: ${p.split('\\').pop()} is not a game`, signs(p, { hinted: true, dlls: [...draws, 'xinput1_4.dll'], beside: ['steam_api64.dll'] }) === null)
+  }
+
+  const T = Date.parse('2026-12-10T18:00:00Z'), min = 60000
+  const run = (sights, opts = {}) => sights.reduce((plays, x) => u.addSight(plays, { ...opts, ...x }).plays, [])
+  let p = run([{ now: T }, { now: T + min }, { now: T + 2 * min }])
+  check('plays: one play while it keeps running', p.length === 1 && u.playSec(p[0]) === 120, JSON.stringify(p))
+  check('plays: it starts when it was first seen', u.playSec(run([{ now: T + min, since: T }, { now: T + 2 * min }])[0]) === 120)
+  p = run([{ now: T }, { now: T + 2 * min }, { now: T + 10 * min }, { now: T + 12 * min }])
+  check('plays: over three minutes away is a new play, and the gap never counts', p.length === 2 && u.playSec(p[0]) === 120 && u.playSec(p[1]) === 120, JSON.stringify(p))
+  p = run([{ now: T }, ...[1, 2, 3, 4, 5].map(i => ({ now: T + i * min, idleSec: i * 60 })), { now: T + 6 * min, idleSec: 360 }, { now: T + 7 * min, idleSec: 0 }], { idleAfter: 300 })
+  check('plays: the whole quiet stretch comes off, once', p[0].idle === 360 && u.playSec(p[0]) === 60, JSON.stringify(p))
+  check('plays: with the AFK pause off, nothing comes off', u.playSec(run([{ now: T }, { now: T + 2 * min, idleSec: 9999 }])[0]) === 120)
+
+  const play = (startMin, mins, idle = 0) => ({ s: T + startMin * min, e: T + (startMin + mins) * min, idle })
+  const game = (over) => ({ exe_name: 'Khazan.exe', path: 'E:\\Khazan\\Khazan.exe', plays: [play(0, 30), play(100, 0.5), play(200, 50)], ...over })
+  const asked = u.toAsk([game()])
+  check('card: the time so far, without plays under a minute', asked.length === 1 && asked[0].seconds === 80 * 60 && asked[0].plays === 2, JSON.stringify(asked))
+  check('card: nothing for a game opened for a moment', u.toAsk([game({ plays: [play(0, 0.5)] })]).length === 0)
+  check('card: Not now waits for the next play', u.toAsk([game({ hiddenAt: T + 300 * min })]).length === 0 && u.toAsk([game({ hiddenAt: T + 150 * min })]).length === 1)
+  const tool = { exe_name: 'Extra.exe', path: 'E:\\Khazan\\bin\\Extra.exe', plays: [play(0, 5)] }
+  check('card: two programs of one game ask once, the longest played', u.toAsk([tool, game()]).map(g => g.exe_name).join() === 'Khazan.exe')
+
+  check('match: the same folder', u.isSameGame(game(), { exe_name: 'Other.exe', install_path: 'E:\\Khazan' }))
+  check('match: the same name in another folder is another game', !u.isSameGame(game(), { exe_name: 'Khazan.exe', install_path: 'D:\\Else' }))
+  check('match: a shared name with no folder proves nothing', !u.isSameGame(game({ exe_name: 'game.exe', path: 'E:\\A\\game.exe' }), { exe_name: 'game.exe', install_path: null }))
+  check('match: the watched file speaks for the game', u.pickEntry([game(), tool], { exe_name: 'extra.exe' }) === tool && u.pickEntry([tool, game()], { exe_name: 'x.exe' }).exe_name === 'Khazan.exe')
+  const rows = u.playsToSessions(game().plays, [])
+  check('sessions: plays become sessions with their real times', rows.length === 2 && rows[0].started_at === '2026-12-10T18:00:00.000Z' && rows[0].duration_seconds === 1800, JSON.stringify(rows))
+  check('sessions: the same hours never come in twice', u.playsToSessions(game().plays, rows).length === 0)
+  check('sessions: away time is left out', u.playsToSessions([play(0, 30, 600)], [])[0].duration_seconds === 1200)
+}
+
+// The real lookup of running programs' paths: it failed on every call from 1.16.2 to 1.16.4.
+async function processPathTests() {
+  if (process.platform !== 'win32') return
+  const { execFile } = require('child_process')
+  const src = require('fs').readFileSync(path.join(__dirname, '..', 'electron', 'services', 'processWatcher.js'), 'utf8')
+  const ps = /const ps = "(try \{ Get-Process -Name [^\n]*)"\r?\n/.exec(src)?.[1]
+  const ask = (names) => new Promise(done => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps || 'exit 3'],
+    { windowsHide: true, env: { ...process.env, KOZO_NAMES: names } }, (err, out) => done({ code: err ? err.code : 0, out: String(out).trim() })))
+  const me = path.basename(process.execPath, '.exe')
+  const both = await ask(`${me}|kozo-not-running-xyz`)
+  check('running programs: a path is found, also when another name has closed', both.code === 0 && both.out.toLowerCase().includes(path.basename(process.execPath).toLowerCase()), JSON.stringify(both).slice(0, 200))
+  const none = await ask('kozo-not-running-xyz')
+  check('running programs: nothing running is an answer, not a failure', none.code === 0 && none.out === '', JSON.stringify(none))
+}
+
+// Hours Steam counted, and whose they are (steamAccounts.playtimeMinutes, hoursFrom).
+function steamHoursTests() {
+  console.log('\nHours on Steam')
+  const a = require('../electron/services/steamAccounts')
+  const vdf = `"UserLocalConfigStore"\n{\n "Software" { "Valve" { "Steam" { "apps" {
+    "367520" { "LastPlayed" "1795000000" "Playtime2wks" "12" "Playtime" "2298" "cloud" { "Playtime" "999999" "last_sync_state" "synchronized" } }
+    "1030300" { "LastPlayed" "1795000000" "Name" "a \\"quoted\\" { name" "Playtime" "2814" }
+    "36752" { "Playtime" "5" }\n "777" { "LastPlayed" "0" } } } } }
+    "other" { "367520" { "0" "x" } } }`
+  check('hours: the game\'s own number, not a nested one or another list\'s', a.playtimeMinutes(vdf, 367520) === 2298, a.playtimeMinutes(vdf, 367520))
+  check('hours: a name with quotes and a brace', a.playtimeMinutes(vdf, 1030300) === 2814)
+  check('hours: never played, missing, or a broken file', a.playtimeMinutes(vdf, 777) === null && a.playtimeMinutes(vdf, 1) === null && a.playtimeMinutes('"5" { "Playtime"', 5) === null && a.playtimeMinutes('', 5) === null)
+  const own = { steamId: '1', persona: 'Me', minutes: 2298 }, rented = { steamId: '2', persona: 'Rent', minutes: 28068 }
+  check('hours: only the account that is yours', a.hoursFrom([own, rented], { connectedId: '1', confirmed: true }).minutes === 2298)
+  check('hours: a rented account never counts, even connected', a.hoursFrom([own, rented], { modes: { 2: 'shared' }, connectedId: '2', confirmed: true }) === null)
+  check('hours: two accounts marked Mine add up', a.hoursFrom([own, rented], { modes: { 1: 'mine', 2: 'mine' } }).minutes === 2298 + 28068)
+  check('hours: the only account, never confirmed, is asked about', a.hoursFrom([rented], { connectedId: '2', confirmed: false }).state === 'ask')
+  check('hours: asked once', a.hoursFrom([rented], { modes: { 2: 'shared' }, connectedId: '2' }) === null && a.hoursFrom([rented], { modes: { 2: 'mine' } }).state === 'mine')
+  check('hours: several accounts, none confirmed: nothing', a.hoursFrom([own, rented], { connectedId: '1', confirmed: false }) === null)
+}
+
+// Settings > About > Report a problem: what leaves says nothing about who sent it.
+function reportTests() {
+  console.log('\nReport a problem')
+  const r = require('../electron/lib/reportText')
+  const names = ['Jane Smith', 'JANE-PC', 'ShadowJane', '1839772499', 'Al', 'kozo']
+  const hide = (s) => r.redact(s, names)
+  const cases = [
+    ['C:\\Users\\Jane Smith\\AppData\\x.log', 'Jane'], ['{"p":"C:\\\\Users\\\\Jane Smith\\\\x"}', 'Jane'], ['file:///C:/Users/Jane%20Smith/x', 'Jane'],
+    ['mail jane.s+x@mail.example.com now', 'example'], ['id 76561199800038227', '7656'], ['D:\\Steam\\userdata\\1839772499\\config', '18397'],
+    ['UserGameStats_915445525_10.bin', '915445525'], ['GET /x?key=ABCDEF1234567890&steamid=7', 'ABCDEF'], ['{"token":"abc-def-123456"}', 'abc-def'],
+    ['Authorization: Bearer abc.def.ghi', 'abc.def'], ['from 192.168.1.20:80', '192.168'], ['fe80:0:0:0:1c2b:ff:fe00:1', '1c2b'],
+    ['host JANE-PC up', 'JANE'], ['as ShadowJane in', 'Shadow'], ['0123456789abcdef0123456789abcdef', '0123'], ['eyJhbGciOi.eyJzdWIi.c2ln', 'eyJ'],
+  ]
+  for (const [text, secret] of cases) check(`report: hidden in "${text.slice(0, 34)}"`, !hide(text).includes(secret), hide(text))
+  check('report: game names, versions and times stay', hide('[2026-12-13T10:00:00.000Z] [WARN] "Hollow Knight" 1.16.4 froze 420 ms') === '[2026-12-13T10:00:00.000Z] [WARN] "Hollow Knight" 1.16.4 froze 420 ms', hide('[2026-12-13T10:00:00.000Z] [WARN] "Hollow Knight" 1.16.4 froze 420 ms'))
+  check('report: a short or common name changes no other word', hide('Also kozo: All') === 'Also kozo: All')
+  const log = Array.from({ length: 200 }, (_, i) => `[t] [${i % 2 ? 'WARN' : 'INFO'}] line ${i} ${'é'.repeat(60)}`).join('\n')
+  const lines = r.pickLines(log)
+  check('report: the newest warnings and errors only', lines.length === 60 && lines.every(l => l.includes('WARN')) && lines[59].includes('line 199'))
+  const link = r.issueUrl({ what: 'It broke\nbadly', version: '1.16.5', windows: 'Windows 11', lines })
+  const q = new URL(link.url).searchParams
+  check('report: the link fits, with the newest lines', link.url.length <= r.MAX_URL && link.lines > 0 && q.get('body').includes('line 199') && !q.get('body').includes('line 81 '), `${link.url.length} ${link.lines}`)
+  check('report: the title is the first line', q.get('title') === 'It broke')
+  check('report: a very long story still fits', r.issueUrl({ what: '😀'.repeat(3000), lines }).url.length <= r.MAX_URL)
+  const idea = new URL(r.ideaUrl({ what: 'Sort by size\nso I can free some space', version: '1.16.5' })).searchParams
+  check('idea: the title says it is one, the body holds the words and the version, no label', idea.get('title') === 'Idea: Sort by size' && /free some space/.test(idea.get('body')) && /KoZo 1\.16\.5$/.test(idea.get('body')) && [...idea.keys()].join() === 'title,body', [...idea].join(' | '))
+  check('idea: a very long one still fits', r.ideaUrl({ what: '😀'.repeat(3000), version: '1' }).length <= r.MAX_URL && new URL(r.ideaUrl()).searchParams.get('title') === 'Idea: ')
+}
+
+// The price history chart (a player's ask): only prices that were really seen, the right country,
+// and steps that end where the price changed.
+async function priceHistoryTests() {
+  const ph = require('../electron/services/priceHistory')
+  const { pathToFileURL } = require('url')
+  const lib = (f) => import(pathToFileURL(path.join(__dirname, '..', 'src', 'lib', f)).href)
+  // Your year's numbers and its wall of posters.
+  const { statsOf, wallGames, wallPlan } = await lib('yearCard.js')
+  const yd = { games: 2, sessions: 1, days: 1, streak: 1, achievements: 0, finished: [{ id: 1 }, { id: null, list_id: 1 }], topGames: [{ id: 1 }, { id: 2 }], monthGames: [[{ id: 2 }, { id: 3 }], []] }
+  check('year: numbers worth saying only', statsOf(yd).map(x => `${x.value} ${x.label}`).join(', ') === '2 games, 1 session, 1 day played, 2 games finished', JSON.stringify(statsOf(yd)))
+  check('year: each game once on the wall', wallGames(yd).map(g => g.id || `l${g.list_id}`).join() === '1,2,l1,3')
+  check('year: the wall has no half rows', [...Array(30).keys()].every(n => { const p = wallPlan(n); return p.count <= n && (p.count < 7 || p.count % p.cols === 0) && p.cols >= p.count / 2 }))
+  const pc = await lib('priceChart.js'), { moneyLike } = await lib('money.js')
+  const { moneyText } = require('../electron/services/deals')
+  const ev = (timestamp, amount, regular, cut, currency = 'USD', id = 61) => ({ timestamp, shop: { id, name: 'x' }, deal: amount == null ? null : { price: { amount, currency }, regular: { amount: regular, currency }, cut } })
+  // The order IsThereAnyDeal's own example has: newest first.
+  const log = [ev('2026-06-25T17:00:00Z', 4.99, 19.99, 75), ev('2026-03-10T00:00:00Z', 19.99, 19.99, 0), ev('2026-03-01T00:00:00Z', 9.99, 19.99, 50),
+    ev('2026-02-01T00:00:00Z', 19.99, 19.99, 0), ev('2025-01-01T00:00:00Z', 1, 1, 0, 'EUR'), ev('2026-04-01T00:00:00Z', 2, 2, 0, 'USD', 35), ev('2026-02-10T00:00:00Z', 19.99, 19.99, 0)]
+  const { points, currency } = ph.toPoints(log)
+  check('price history: oldest first, Steam only, one currency, no repeats', currency === 'USD' && points.map(p => p.cents).join() === '1999,999,1999,499' && points[3].pct === 75, JSON.stringify(points))
+  check('price history: off sale is a gap, junk is nothing', ph.toPoints([ev('2026-01-01', null), ev('2026-01-02', 5, 5, 0), ev('2026-01-03', null), { x: 1 }, null]).points.map(p => p.cents).join() === '500,' && ph.toPoints(null).points.length === 0 && ph.toPoints('x').points.length === 0)
+  const live = { final: 1999, original: 1999, pct: 0, finalText: '$19.99' }
+  check("price history: another country's prices are never called yours", ph.isYours(points, live) && !ph.isYours(points, { ...live, original: 899 }) && !ph.isYours([], live) && !ph.isYours(points, null))
+  const now = Date.parse('2026-07-20T12:00:00Z')
+  check('price history: the price Steam asks now goes last, only when it changed', ph.withLive(points, live, now).length === 5 && ph.withLive(points, { ...live, final: 499 }, now).length === 4)
+
+  // What is asked for: a pretend IsThereAnyDeal.
+  const axios = require('axios'), real = { get: axios.get, post: axios.post }, defaults = require('../electron/defaults'), keyWas = defaults.ITAD_KEY
+  const asked = []
+  let answer = { JO: [ev('2026-01-01', 8.99, 8.99, 0)], US: log }
+  axios.post = async (url, body) => { asked.push(['lookup', url.replace(/^.*\.com/, ''), body.join()]); return { data: { [body[0]]: body[0] === 'app/404' ? null : 'gid-' + body[0] } } }
+  axios.get = async (url, o) => { asked.push(['history', o.params.country, o.params.id, o.headers['ITAD-API-Key']]); if (answer === 'down') throw Object.assign(new Error('x'), { response: { status: 500 } }); if (answer === 'refused') throw Object.assign(new Error('x'), { response: { status: 403 } }); return { data: answer[o.params.country] || [] } }
+  try {
+    defaults.ITAD_KEY = ''
+    check('price history: no key asks nothing and says so', (await ph.history(10, { cc: 'US', live })).state === 'nokey' && asked.length === 0)
+    defaults.ITAD_KEY = 'k1'
+    const us = await ph.history(10, { cc: 'US', live })
+    check('price history: asked by Steam id, with the key, Steam prices only', us.state === 'ok' && !us.usPrices && us.sample === '$19.99' && asked[0].join() === 'lookup,/lookup/id/shop/61/v1,app/10' && asked[1].join() === 'history,US,gid-app/10,k1', JSON.stringify(asked))
+    const n = asked.length
+    await ph.history(10, { cc: 'US', live })
+    check('price history: kept, not asked twice', asked.length === n)
+    const jo = await ph.history(11, { cc: 'JO', live: { final: 449, original: 899, pct: 50, finalText: '$4.49' } })
+    check("price history: your own country's when they have it", jo.state === 'ok' && !jo.usPrices && jo.points.map(p => p.cents).join() === '899,449', JSON.stringify(jo))
+    const other = await ph.history(12, { cc: 'JO', live: { final: 500, original: 500, pct: 0, finalText: '$5.00' } })
+    check('price history: else the US prices, and it says so', other.usPrices && other.points.map(p => p.cents).join() === '1999,999,1999,499', JSON.stringify(other))
+    check('price history: a game they do not have', (await ph.history(404, { cc: 'US', live })).state === 'none')
+    answer = 'down'
+    check('price history: no answer is a failure, a refused key says so', (await ph.history(13, { cc: 'US', live })).state === 'failed' && (answer = 'refused') && (await ph.history(14, { cc: 'US', live })).badKey === true && (await ph.testKey('bad')).rejected === true && (await ph.testKey('')).valid === true)
+  } finally { Object.assign(axios, real); defaults.ITAD_KEY = keyWas }
+
+  const DAY = 86400000
+  const w = pc.windowFor(points, '6m', now)
+  const spans = pc.spansIn(points, w.from, w.to)
+  check('price chart: the price in force at the left edge, then each change', spans[0].from === points[0].at && spans.map(x => x.cents).join() === '1999,999,1999,499' && spans[3].to === now, JSON.stringify(spans))
+  const late = pc.spansIn(points, Date.parse('2026-03-05T00:00:00Z'), now)
+  check('price chart: a window that opens inside a sale starts on sale', late[0].cents === 999 && late[0].from === Date.parse('2026-03-05T00:00:00Z') && late[0].since === points[1].at)
+  check('price chart: the lowest of the shown time', pc.lowestIn(spans).cents === 499 && pc.lowestIn(pc.spansIn(points, points[0].at, Date.parse('2026-05-01'))).cents === 999 && pc.lowestIn([]) === null)
+  check('price chart: each day reads the price of that day', pc.spanAt(spans, Date.parse('2026-03-05')).cents === 999 && pc.spanAt(spans, now).cents === 499)
+  const id = (v) => v
+  check('price chart: steps, never slopes, with a hole while it was not sold', pc.stepPath([{ from: 0, to: 5, cents: 10 }, { from: 5, to: 8, cents: 4 }, { from: 8, to: 9, cents: null }, { from: 9, to: 12, cents: 6 }], id, id) === 'M0.0 10.0H5.0V4.0H8.0M9.0 6.0H12.0')
+  check('price chart: zooms that show nothing new are left out', pc.zoomsFor([{ at: now - 100 * DAY }], now).map(z => z.key).join() === '6m' && pc.zoomsFor([{ at: now - 500 * DAY }], now).map(z => z.key).join() === '6m,1y,2y' && pc.zoomsFor([{ at: now - 3000 * DAY }], now).map(z => z.key).join() === '6m,1y,2y,all', pc.zoomsFor([{ at: now - 500 * DAY }], now).map(z => z.key).join())
+  check('price chart: round money steps from zero, over the highest price', pc.moneyTicks(5999).join() === '0,2000,4000,6000' && pc.moneyTicks(1999)[0] === 0 && pc.moneyTicks(1999).at(-1) >= 1999 && pc.moneyTicks(0).join() === '0', pc.moneyTicks(5999).join() + ' ' + pc.moneyTicks(1999).join())
+  check('price chart: few enough dates to read', [['6m', 8], ['2y', 5], ['2y', 3]].every(([z, room]) => { const x = pc.windowFor([{ at: 0 }], z, now); const n = pc.dateTicks(x.from, x.to, room).length; return n > 0 && n <= room + 1 }))
+  const samples = ['$19.99', '19,99€', '₹ 1,299', 'R$ 59,90', '¥ 1,200', '12 999₸', 'x', null]
+  check('price chart: money is written like the rest of KoZo writes it', samples.every(t => [0, 99, 1999, 129900].every(c => moneyLike(c, t) === moneyText(c, t))))
+}
+
+// The site's visit counter and the privacy page must say the same thing (site/js/count.js).
+function siteCounterTests() {
+  const fs = require('fs')
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'site', f), 'utf8')
+  const code = /var CODE = '([^']*)'/.exec(read('js/count.js'))?.[1]
+  const told = /GoatCounter/.test(read('privacy.html'))
+  check('site: the privacy page says it when visits are counted, and only then', code !== undefined && !!code === told, JSON.stringify({ code, told }))
+}
+
 ;(async () => {
   saveLocationTests()
+  await manifestReaderTests()
+  unknownGameTests()
+  await processPathTests()
+  steamHoursTests()
+  reportTests()
+  siteCounterTests()
+  await priceHistoryTests()
   repackLayoutTests()
   await phonePrefsTests()
   await navGroupTests()
   await settingsSearchTests()
   await moveTogetherTests()
+  await listRoundTests()
   accentIconTests()
   launchSafetyTests()
   siteFileTests()

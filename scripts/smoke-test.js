@@ -48,7 +48,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 // run): after a change, test what changed, not all ~290 checks (the maker's call).
 // Parts: pages library edit backups gamelist year sessions toolexe scan drive privacy steamaccounts
 // version wishlist upcoming review appearance narrow controller pick big steamcopy update playthrough
-// uninstalled listscroll dealsearch endless extras tray icon
+// uninstalled listscroll dealsearch lists endless extras tray icon unknown report
 const ONLY = process.env.SMOKE_ONLY ? process.env.SMOKE_ONLY.split(',').map(x => x.trim()) : null
 const want = (part) => !ONLY || ONLY.includes(part)
 
@@ -60,7 +60,9 @@ function finish(code) {
     app.exit(code)
   }, 300)
 }
-setTimeout(() => { console.error('  FAIL  timed out after 420s'); fail++; finish(1) }, 420000).unref()   // the whole suite takes about 4 minutes here; the release machine is slower
+// The whole suite takes 7 to 8 minutes. At 420 s the release machine had 22 s left with 1.16.4, and
+// 1.17.0's new checks went past it, which would have stopped the release after the merge.
+setTimeout(() => { console.error('  FAIL  timed out after 900s'); fail++; finish(1) }, 900000).unref()
 
 const main = require(path.join(root, 'electron', 'main.js'))
 // Windows counts a window under other windows as hidden, and a hidden window draws nothing, so
@@ -255,7 +257,7 @@ app.whenReady().then(async () => {
     document.querySelector('[data-lib-tab=finished]').click(); await wait(500)
     return { tabs: tabs(), cards: cards(), gamma: text().includes('Smoke Gamma'), alpha: text().includes('Smoke Alpha'), status: text().includes('All statuses') }`)
   check('Library: the Finished tab shows the finished game with the same grid', lib2.cards === 1 && lib2.gamma && !lib2.alpha && /finished:true/.test(lib2.tabs), JSON.stringify(lib2))
-  check('Library: the status filter is on Current only', lib2.status === false, JSON.stringify(lib2))
+  check('Library: no status dropdown on a tab', lib2.status === false, JSON.stringify(lib2))
   await go(`#/game/${alphaId}`, 1000)
   await go('#/', 1200)
   const lib3 = await libEv(`return { tabs: tabs() }`)
@@ -563,8 +565,31 @@ app.whenReady().then(async () => {
     check('Your year: shows the hours', /^3h/.test(page.hours), page.hours)
     check('Your year: a bar place for each month', page.bars === 12, String(page.bars))
     check('Your year: no sideways scroll', !page.over && !page.boundary)
+    check('Your year: each month knows its games', d?.monthGames?.[1]?.[0]?.id === seeded[0] && d.monthGames[1][0].seconds === 5400 && d.monthGames[2][0]?.id === seeded[1] && d.monthGames[0].length === 0)
+    const month = await ev(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms))
+      const head = () => document.querySelector('[data-year-top] h2')?.innerText, ids = () => [...document.querySelectorAll('[data-year-game]')].map(x => Number(x.dataset.yearGame))
+      const feb = () => document.querySelectorAll('[data-year-months] button')[1]
+      const year = { head: head(), ids: ids() }
+      feb().click(); await wait(300); const one = { head: head(), ids: ids() }
+      feb().click(); await wait(300); return { year, one, back: head(), idle: document.querySelectorAll('[data-year-months] button')[0].disabled }
+    })()`)
+    check('Your year: a month shows what was played in it', month.year.ids.length === 2 && month.one.head === 'Most played in February' && month.one.ids.join() === String(seeded[0]) && month.back === 'Most played' && month.idle, JSON.stringify(month))
     await ev(`[...document.querySelectorAll('.app-main button')].find(b => b.innerText.trim() === 'Share')?.click(); true`)
     await sleep(700)
+    // Every style: whole 2:3 posters, inside the picture, at its own size.
+    for (const [style, size, posters] of [['posters', '1200x675', 2], ['cinematic', '1200x675', 2], ['wall', '1200x', 2], ['stats', '1200x675', 0], ['story', '1080x1920', 2]]) {
+      const r = await ev(`(async () => {
+        document.querySelector('[data-share-style=${style}]').click(); await new Promise(r => setTimeout(r, 450))
+        const el = document.querySelector('[data-share-card=${style}]'), r = el?.getBoundingClientRect(), z = window.kozo.ui.getZoom()
+        if (!r) return null
+        const [w, h] = '${size}'.split('x').map(Number)
+        const ps = [...el.querySelectorAll('[data-share-poster]')].map(p => p.getBoundingClientRect())
+        const pic = await window.kozo.api.stats.captureCard({ x: r.left * z, y: r.top * z, width: r.width * z, height: r.height * z, out: w, outHeight: h || Math.round(r.height * w / r.width) }, 'probe', ${y})
+        return { pic: pic?.data, ps: ps.length, whole: ps.every(p => Math.abs(p.width / p.height - 2 / 3) < 0.02 && p.left >= r.left - 1 && p.right <= r.right + 1 && p.top >= r.top - 1 && p.bottom <= r.bottom + 1), fits: r.bottom <= innerHeight && r.right <= innerWidth }
+      })()`)
+      check(`Your year: the ${style} picture`, r && r.ps >= posters && r.whole && r.fits && `${r.pic?.width}x${r.pic?.height}`.startsWith(size) && r.pic.colors > 8, JSON.stringify(r))
+    }
     const shot = await ev(`(async () => {
       const r = document.querySelector('[data-share-card]')?.getBoundingClientRect()
       if (!r) return null
@@ -1102,6 +1127,9 @@ app.whenReady().then(async () => {
     await go('#/settings?tab=accounts', 1500)
     const row = await ev(`(() => { const b = document.querySelector('[data-steam-accounts-btn]'); return { btn: !!b, text: document.querySelector('.app-main').innerText } })()`)
     check('Steam accounts: Settings asks which account is yours', row.btn && /2 Steam accounts on this PC/.test(row.text), row.text.slice(0, 200))
+    const builtIn = await ev(`window.kozo.api.dialog.builtInKeys()`)
+    check('Connections: Settings knows what KoZo brings itself', builtIn?.ok && builtIn.data.discord === true && builtIn.data.dev === false, JSON.stringify(builtIn))
+    check('Connections: a player sees no keys section', await ev(`!document.querySelector('[data-own-keys]') && !/your own keys|API key|development copy/i.test(document.querySelector('.app-main').textContent)`))
     await ev(`document.querySelector('[data-steam-accounts-btn]').click(); true`); await sleep(900)
     const win = await ev(`document.querySelector('[data-steam-accounts]')?.innerText || ''`)
     check('Steam accounts: the window lists every account on the PC', /Smoke Shop/.test(win) && /Smoke Me/.test(win) && /Which account is yours/.test(win), win.slice(0, 300))
@@ -1205,6 +1233,26 @@ app.whenReady().then(async () => {
     db.prepare('DELETE FROM achievement_unlocks WHERE achievement_id IN (SELECT id FROM achievements WHERE game_id = ?)').run(quietId)
     db.prepare('DELETE FROM achievements WHERE game_id = ?').run(quietId)
     db.prepare('DELETE FROM games WHERE id = ?').run(quietId)
+
+    // Hours Steam counted: yours beside KoZo's, never the shared account's bigger number.
+    for (const [who, min] of [[OWN, 600], [SHARED, 28068]]) {
+      const dir = path.join(fakeSteam, 'userdata', acct(who), 'config')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'localconfig.vdf'), `"UserLocalConfigStore"\n{\n"Software" { "Valve" { "Steam" { "apps" { "${APP}" { "LastPlayed" "1795000000" "Playtime" "${min}" } } } } }\n}\n`)
+    }
+    sa.forget()
+    await go('#/', 400); await go(`#/game/${gameId}`, 1500)
+    const hoursRow = () => ev(`document.querySelector('[data-steam-hours]')?.innerText || ''`)
+    check('Steam hours: your account\'s hours show beside KoZo\'s', /10h/.test(await hoursRow()) && !/46[78]/.test(await hoursRow()), await hoursRow())
+    if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'steam-hours.png'), (await wc.capturePage()).toPNG())
+    const layoutTo = (name) => ev(`[...document.querySelectorAll('.app-main button')].find(b => b.innerText.trim() === '${name}')?.click(); true`)
+    await layoutTo('Cinematic'); await sleep(900)
+    check('Steam hours: in the cinematic layout too', /10h/.test(await hoursRow()) && /on Steam/.test(await hoursRow()), await hoursRow())
+    if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'steam-hours-cinematic.png'), (await wc.capturePage()).toPNG())
+    await layoutTo('Store'); await sleep(500)
+    settings.setSetting('steam_accounts', JSON.stringify({ [OWN]: 'shared', [SHARED]: 'shared' }))
+    await go('#/', 400); await go(`#/game/${gameId}`, 1500)
+    check('Steam hours: nothing from accounts marked Shared', (await hoursRow()) === '', await hoursRow())
 
     Object.assign(steam, real)
     db.prepare('DELETE FROM games WHERE id = ?').run(gameId)
@@ -1998,7 +2046,7 @@ app.whenReady().then(async () => {
     // changed ones sit closed under More options, and the search opens them.
     check('Settings: rarely used settings are folded under More options', await (async () => {
       const folded = async (tab, title) => { await go('#/settings?tab=' + tab, 1000); return ev(`[...document.querySelectorAll('[data-more-options] [class*=sectionHeader] > span, [data-more-options] [class*=toggleLabel]')].some(x => x.textContent.trim() === ${JSON.stringify(title)}) && !document.querySelector('[data-more-options]').open`) }
-      return (await folded('general', 'Graphics')) && (await folded('appearance', 'Background')) && (await folded('layout', 'Page width')) && (await folded('tracking', 'Achievement data on this PC')) && (await folded('about', 'Dev'))
+      return (await folded('general', 'Graphics')) && (await folded('appearance', 'Background')) && (await folded('layout', 'Page width')) && (await folded('tracking', 'Achievement data on this PC'))
     })())
     await go('#/settings?tab=about', 1000)
     check('Settings: no Features tab, no Diagnostics', await ev(`![...document.querySelectorAll('nav[aria-label="Settings sections"] button')].some(b => b.innerText.trim() === 'Features') && !/Diagnostics|Test achievement tracking/.test(document.querySelector('.app-main').innerText)`))
@@ -2193,10 +2241,47 @@ app.whenReady().then(async () => {
   // ── Big Picture ──
   {
     const before = errors.length
+    // One game with wide art, for the banner behind the posters.
+    const bpDb = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
+    const bpGame = bpDb.prepare('SELECT id FROM games WHERE is_archived = 0 AND is_hidden = 0 ORDER BY id LIMIT 1').get().id
+    const bpArt = path.join(app.getPath('userData'), 'banners', 'smoke-wide.png')
+    fs.mkdirSync(path.dirname(bpArt), { recursive: true })
+    fs.writeFileSync(bpArt, require('electron').nativeImage.createFromBitmap(Buffer.alloc(320 * 100 * 4, 180), { width: 320, height: 100 }).toPNG())
+    bpDb.prepare('UPDATE games SET hero_local_path = ? WHERE id = ?').run(bpArt, bpGame)
     await go('#/big', 2000)
     check('Big Picture: opens without the sidebar', await ev(`!!document.querySelector('[data-bigpicture-root]') && !document.querySelector('aside')`))
     check('Big Picture: full screen', win.isFullScreen())
     check('Big Picture: shows the games', await ev(`document.querySelectorAll('[data-bigpicture-root] [data-game-id]').length >= 3`))
+    const bpLook = await ev(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms))
+      const root = document.querySelector('[data-bigpicture-root]'), main = root.querySelector('main')
+      const play = !!root.querySelector('[data-bp-play]'), wide = main.scrollWidth > main.clientWidth + 1
+      root.style.height = '420px'; await wait(100); main.scrollTo(0, 400); await wait(500)
+      const down = { at: main.scrollTop, moved: root.hasAttribute('data-bp-moved'), scrolled: root.hasAttribute('data-bp-scrolled') }
+      main.scrollTo(0, 0); await wait(400); root.style.height = ''
+      return { play, wide, down, up: !root.hasAttribute('data-bp-moved') && !root.hasAttribute('data-bp-scrolled') }
+    })()`)
+    check('Big Picture: Play beside the name, nothing sideways', bpLook.play && !bpLook.wide, JSON.stringify(bpLook))
+    check('Big Picture: the art steps back when you scroll into the rows', bpLook.down.moved && bpLook.down.scrolled && bpLook.up, JSON.stringify(bpLook))
+    // Pointing at a game in the Library tab: its banner comes up and stays. It faded in to full and
+    // then vanished, leaving the blurred copy (the maker: "after a moment turn into a blur").
+    const bpBanner = await ev(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms))
+      const root = document.querySelector('[data-bigpicture-root]')
+      const tab = (t) => [...root.querySelectorAll('nav button')].find(b => b.textContent.trim() === t)?.click()
+      tab('Library'); await wait(900)
+      const cards = [...root.querySelectorAll('[data-game-id]')]
+      const at = (c) => c?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      at(cards.find(c => c.dataset.gameId !== '${bpGame}')); await wait(300); at(cards.find(c => c.dataset.gameId === '${bpGame}'))
+      const seen = []
+      for (let i = 0; i < 24; i++) { await wait(50); const b = root.querySelector('[class*=backdropImg]'); if (b) seen.push(+getComputedStyle(b).opacity) }
+      const covers = [...root.querySelectorAll('[data-game-id] img')].every(i => i.decoding === 'sync')
+      tab('Home'); await wait(700)
+      return { peak: Math.max(...seen), end: seen.at(-1), covers }
+    })()`)
+    check('Big Picture: the banner of the game you point at stays', bpBanner.end > 0.2 && bpBanner.peak <= bpBanner.end + 0.02, JSON.stringify(bpBanner))
+    check('Big Picture: covers are decoded with the page, never later', bpBanner.covers)
+    bpDb.prepare('UPDATE games SET hero_local_path = NULL WHERE id = ?').run(bpGame)
     // Customize: the drawer changes the look at once, Escape closes only the drawer,
     // and "Back to the usual look" restores it.
     const custom = await ev(`(async () => {
@@ -2490,6 +2575,23 @@ app.whenReady().then(async () => {
     await ev(`window.kozo.api.suggestions.check().then(() => true)`); await sleep(500)
     check('suggest: once answered, not asked again', (await card()) === null)
 
+    // Dropped: offered to leave the Library too, once, with Undo.
+    const inLibrary = () => db.prepare('SELECT is_archived FROM games WHERE id = ?').get(added)?.is_archived ? 0 : 1
+    await ev(`window.kozo.api.games.update(${added}, { completion_status: 'dropped' }).then(() => true)`); await sleep(800)
+    c = await card()
+    check('suggest: a dropped game is offered to leave the Library', c?.kind === 'dropped' && c.text.includes('Smoke Plan Me'), JSON.stringify(c))
+    if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'suggest-dropped.png'), (await wc.capturePage()).toPNG())
+    await ev(`window.kozo.api.games.update(${added}, { completion_status: 'on_hold' }).then(() => true)`); await sleep(800)
+    check('suggest: Dropped taken back, the question goes away', (await card()) === null)
+    const listRow = db.prepare('SELECT id FROM game_list WHERE game_id = ?').get(added)?.id
+    await ev(`window.kozo.api.gameList.update(${listRow}, { status: 'dropped' }).then(() => true)`); await sleep(800)
+    c = await card()
+    check('suggest: the same from the Game List', c?.kind === 'dropped', JSON.stringify(c))
+    await clickIn('[data-suggestion-yes]'); await sleep(800)
+    check('suggest: Remove from Library keeps the game and its history', inLibrary() === 0 && db.prepare('SELECT completion_status FROM games WHERE id = ?').get(added)?.completion_status === 'dropped')
+    await ev(`document.querySelector('[data-suggestion-undo]')?.click(); true`); await sleep(800)
+    check('suggest: Undo brings it back to the Library', inLibrary() === 1 && (await card()) === null)
+
     // Don't ask again turns that kind off (Settings, General turns it back on).
     db.prepare(`UPDATE games SET completion_status = NULL WHERE id = ?`).run(added)
     db.prepare(`UPDATE game_list SET planned_month = NULL WHERE game_id = ?`).run(added)
@@ -2504,7 +2606,7 @@ app.whenReady().then(async () => {
     const allOff = await ev(`window.kozo.api.suggestions.prefs().then(r => r.data)`)
     await ev(`document.querySelector('[data-settings-suggestions] [role=switch]')?.click(); true`); await sleep(800)
     const allOn = await ev(`window.kozo.api.suggestions.prefs().then(r => r.data)`)
-    check('suggest: the one switch turns every kind off, then every kind back on', ['plan', 'next', 'carry', 'stale'].every(k => allOff?.[k] === false && allOn?.[k] === true), JSON.stringify([allOff, allOn]))
+    check('suggest: the one switch turns every kind off, then every kind back on', ['plan', 'next', 'dropped', 'carry', 'stale'].every(k => allOff?.[k] === false && allOn?.[k] === true), JSON.stringify([allOff, allOn]))
 
     // Clean up.
     db.prepare('DELETE FROM game_list WHERE id IN (?, ?)').run(carryId, doneId)
@@ -2659,6 +2761,214 @@ app.whenReady().then(async () => {
   }
   }
 
+  if (want('lists')) {
+  // ── The Genre dropdowns, the tabs in the top bar, the Game List's bar, Finished's own order and
+  //    Games like's chips (the maker's list of 2026-12-13). Steam's answers are stubbed. ──
+  {
+    const db = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
+    const deals = require(path.join(root, 'electron', 'services', 'deals.js'))
+    const steamApi = require(path.join(root, 'electron', 'services', 'steamApi.js'))
+    const real = { getDeals: deals.getDeals, byGenre: deals.dealsByGenre, markSeen: deals.markSeen, details: deals.unseenDetails, search: steamApi.searchGames, names: steamApi.getTagNames, genre: steamApi.gamesByGenre }
+    const art = (id) => `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${id}/header.jpg`
+    const deal = (appid, name, tags, pct = 50) => ({ appid, name, tags, header: art(appid), capsule: null, score: 70, match: 10, low: null, why: ['Horror'],
+      price: { pct, final: 999, finalText: '$9.99', original: 1999, originalText: '$19.99', endsAt: null }, reviews: { pct: 90, count: 1200, label: 'Very Positive' } })
+    const asked = []
+    steamApi.getTagNames = async () => new Map([[1667, 'Horror'], [3978, 'Survival Horror'], [29482, 'Souls-like'], [122, 'RPG']])
+    steamApi.searchGames = async () => []
+    steamApi.gamesByGenre = async (id, o = {}) => ({ genre: { id, name: 'Horror' }, page: o.page || 0, more: false,
+      games: o.soon ? [] : [[418370, 'Smoke Village'], [268050, 'Smoke Evil']].map(([appid, name]) => ({ appid, name, pct: null, shared: ['Horror'], header: art(appid), reviews: { pct: 95, count: 9000 }, releasedAt: 1.5e12, soon: false, developers: ['Smoke'] })) })
+    deals.getDeals = async () => ({ at: Date.now(), cc: 'JO', taste: ['Horror', 'Exploration'], wantedCount: 1, alerts: [],
+      yours: [deal(1245620, 'Smoke Wanted Ring', ['Souls-like'])], deals: [deal(381210, 'Smoke Daylight', ['Survival Horror']), deal(1145360, 'Smoke Hades', ['Action'])] })
+    deals.dealsByGenre = async (id, page) => { asked.push([id, page]); return { page, more: false, deals: [deal(739630, 'Smoke Phobia', ['Horror'], 80)] } }
+    deals.markSeen = async () => true
+    deals.unseenDetails = () => ({ count: 0, sales: [], reached: [] })
+    const type = (sel, v) => ev(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); if (!i) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(v)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
+    const text = () => ev(`document.querySelector('.app-main').innerText`)
+    // Opens a dropdown (inside `box`) and picks an option by its name; '' clears it.
+    const choose = async (box, name) => {
+      if (!name) return ev(`(() => { const x = document.querySelector(${JSON.stringify(box)} + ' [title="Clear"]'); x?.click(); return !!x })()`)
+      await ev(`document.querySelector(${JSON.stringify(box)} + ' button[aria-haspopup=listbox]')?.click(); true`); await sleep(250)
+      return ev(`(() => { const o = [...document.querySelectorAll('body > div button, body > div [role=option], body > div li')].find(x => x.textContent.trim() === ${JSON.stringify(name)}); o?.click(); return !!o })()`)
+    }
+
+    // Games with tags, hours and finish dates.
+    const add = async (name, appid, tags, set = {}) => {
+      const id = await ev(`window.kozo.api.games.add({ name: ${JSON.stringify(name)}, exe_name: 'x.exe', install_path: 'C:\\\\SmokeLists\\\\' + ${JSON.stringify(name)}, source: 'manual' }).then(r => r.data.id)`)
+      db.prepare('UPDATE games SET steam_app_id = ?, banner_url = ? WHERE id = ?').run(appid, `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/library_600x900.jpg`, id)
+      db.prepare('UPDATE game_list SET steam_app_id = ?, tags = ?, banner_url = ? WHERE game_id = ?').run(appid, JSON.stringify(tags), `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appid}/library_600x900.jpg`, id)
+      for (const [k, v] of Object.entries(set)) db.prepare(`UPDATE games SET ${k} = ? WHERE id = ?`).run(v, id)
+      return id
+    }
+    const day = (n) => new Date(Date.now() - n * 86400000).toISOString()
+    const scary = await add('Smoke Scary', 883710, ['Survival Horror', 'Zombies'], { total_playtime_seconds: 900000 })
+    const knight = await add('Smoke Knight', 367520, ['Metroidvania', 'Souls-like'], { total_playtime_seconds: 7200 })
+    db.prepare('INSERT INTO sessions (game_id, started_at, ended_at, duration_seconds) VALUES (?, ?, ?, ?)').run(knight, day(2), day(1.9), 7200)
+    const fin = []
+    for (const [i, [n, a]] of [['Smoke Fin A', 1091500], ['Smoke Fin B', 292030], ['Smoke Fin C', 620], ['Smoke Fin D', 1174180]].entries()) fin.push(await add(n, a, ['RPG'], { completion_status: 'finished', completion_status_at: day(10 + i * 200) }))
+    db.prepare(`UPDATE game_list SET status = 'finished' WHERE game_id IN (${fin.join(',')})`).run()
+
+    // The Library has no genre or status dropdown; the Game List's Genre one. Search boxes find names only.
+    await go('#/plan', 300); await go('#/', 1200)
+    let t = await text()
+    check('Library: no status and no genre dropdown', !/All statuses/.test(t) && !/All genres/.test(t) && await ev(`document.querySelectorAll('.app-main [class*=toolbar] button[aria-haspopup=listbox]').length === 1`))
+    await type('input[aria-label="Search games"]', 'horror'); await sleep(400)
+    const typed = await text()
+    await type('input[aria-label="Search games"]', 'smoke kn'); await sleep(400)
+    check('Library: the search finds names, not genres', !/Smoke Scary/.test(typed) && /Smoke Knight/.test(await text()))
+    await type('input[aria-label="Search games"]', ''); await sleep(200)
+    await go('#/game-list', 1500)
+    const pickedList = await choose('[class*=toolbar]', 'Souls-like'); await sleep(1000)
+    t = await text()
+    check('genre: the Game List shows the games of the genre picked', pickedList && /Smoke Knight/.test(t) && !/Smoke Scary/.test(t), t.slice(0, 300))
+    await choose('[class*=toolbar]', ''); await sleep(800)
+
+    // The dropdown by keyboard (real key presses), and Escape closing only it inside a window.
+    const press = async (...keys) => { for (const k of keys) { wc.focus(); wc.sendInputEvent({ type: 'keyDown', keyCode: k }); wc.sendInputEvent({ type: 'keyUp', keyCode: k }); await sleep(80) } }
+    const list = () => ev(`(() => { const l = document.querySelector('[role=listbox]'); if (!l) return null; const on = l.querySelectorAll('[class*=optionOn]'); const b = on[0]?.getBoundingClientRect(), p = l.lastElementChild.getBoundingClientRect(); return { n: on.length, on: on[0]?.textContent, rows: [...l.querySelectorAll('[role=option]')].map(o => o.textContent), inView: !!b && b.top >= p.top - 1 && b.bottom <= p.bottom + 1 } })()`)
+    await ev(`document.querySelector('.app-main [class*=toolbar] button[aria-haspopup=listbox]').focus(); true`)
+    await press('Down'); await sleep(200)
+    const k0 = await list()
+    await press('Down', 'Down'); const k2 = await list()
+    await press('Up', 'Up', 'Up'); const kEnd = await list()
+    check('dropdown: Down opens it, the arrows move one highlight, round to the last one in view', !!k0 && k0.on === 'All genres' && k2.n === 1 && k2.on === k2.rows[2] && kEnd.on === kEnd.rows[kEnd.rows.length - 1] && kEnd.inView, JSON.stringify([k0, k2?.on, kEnd]))
+    await type('[role=listbox] input', 'r'); await sleep(150)
+    const kr = await list()
+    await press('Down'); const kr2 = await list()
+    if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'dropdown.png'), (await wc.capturePage()).toPNG())
+    await type('[role=listbox] input', 'souls'); await sleep(150); await press('Enter'); await sleep(900)
+    t = await text()
+    check('dropdown: typing marks the first match, and Enter picks it', kr.on === kr.rows[1] && kr2.on === kr2.rows[2] && !(await list()) && /Smoke Knight/.test(t) && !/Smoke Scary/.test(t), JSON.stringify([kr, kr2?.on, t.slice(0, 200)]))
+    await press('Down'); await sleep(150); await type('[role=listbox] input', 'zzqx'); await press('Enter')
+    check('dropdown: Enter with no match picks nothing', (await list())?.n === 0)
+    await press('Escape'); await sleep(150)
+    check('dropdown: Escape closes it and keeps the pick', !(await list()) && /Souls-like/.test(await ev(`document.activeElement?.textContent || ''`)))
+    await choose('[class*=toolbar]', ''); await sleep(600)
+    await go('#/', 900)
+    await ev(`document.querySelector('[aria-label="Select games"]').click(); true`); await sleep(200)
+    await ev(`document.querySelector('.app-main [data-gpnav] *').click(); true`); await sleep(200)
+    await ev(`document.querySelector('[data-bulk-edit]')?.click(); true`); await sleep(400)
+    await ev(`document.querySelector('[role=dialog] button[aria-haspopup=listbox]').focus(); true`)
+    await press('Down'); await sleep(150)
+    const inDialog = await list()
+    await press('Down', 'Escape'); await sleep(200)
+    const kept = !(await list()) && await ev(`!!document.querySelector('[role=dialog]')`)
+    await press('Escape'); await sleep(300)
+    check('dropdown: inside a window Escape closes the dropdown first, then the window', !!inDialog && !inDialog.rows.includes('All') && kept && await ev(`!document.querySelector('[role=dialog]')`), JSON.stringify(inDialog))
+    await ev(`[...document.querySelectorAll('.app-main button')].find(b => b.textContent.trim() === 'Done')?.click(); true`); await sleep(200)
+    await go('#/game-list', 900)
+
+    // The Library's and the Game List's bar: the search and dropdown beside the title, the buttons at the
+    // right edge, however wide the window is (the maker: "if I increase the size all of them stack on the left").
+    const size = win.getContentSize()
+    for (const hash of ['#/', '#/game-list']) {
+    await go(hash, 900)
+    for (const w of [1100, 1440, 1900, 2500]) {
+      win.setContentSize(w, 900); await sleep(400)
+      const b = await ev(`(() => { const bar = document.querySelector('.app-main input[aria-label="Search games"]').closest('[class*=toolbar]'); const k = [...bar.children].filter(c => !/spacer/.test(c.className)).map(c => c.getBoundingClientRect()).filter(r => r.width); const gaps = k.slice(1).map((r, i) => Math.round(r.left - k[i].right)); const cs = getComputedStyle(bar); return { gaps, rows: new Set(k.map(r => Math.round((r.top + r.bottom) / 2))).size, right: Math.round(bar.getBoundingClientRect().right - parseFloat(cs.paddingRight) - k[k.length - 1].right) } })()`)
+      check(`${hash === '#/' ? 'Library' : 'Game List'} bar at ${w}: one row, search by the title, buttons at the right edge`, b.gaps.filter(x => x > 16).length <= 1 && Math.max(0, ...b.gaps.slice(0, 2)) <= 16 && Math.abs(b.right) <= 2 && b.rows <= 2, JSON.stringify(b))
+    }
+    }
+
+    // Upcoming and Discounts: the tabs are in the bar, right of the search, at every width.
+    for (const [hash, sel] of [['#/upcoming', '[data-upcoming-search]'], ['#/deals', '[data-deals-search]']]) {
+      await go(hash, 1200)
+      for (const w of [1000, 1440, 1900]) {
+        win.setContentSize(w, 900); await sleep(350)
+        const b = await ev(`(() => { const q = document.querySelector('${sel}'); const bar = q.parentElement.getBoundingClientRect(); const tl = q.parentElement.querySelector('[role=tablist]'); const a = q.getBoundingClientRect(), r = tl?.getBoundingClientRect(), before = tl?.previousElementSibling.getBoundingClientRect(); const kids = [...q.parentElement.children].map(c => c.getBoundingClientRect()).filter(x => x.width); return r ? { right: r.left >= a.right && r.left - before.right < 24 && before.left - a.right < 24, row: Math.abs((r.top + r.bottom) / 2 - (a.top + a.bottom) / 2) < 3, cut: tl.scrollWidth > tl.clientWidth + 1, over: Math.max(...kids.map(x => x.right)) > bar.right + 1, search: Math.round(a.width), h: Math.round(bar.height) } : null })()`)
+        check(`${hash.slice(2)} at ${w}: tabs right of the search, on its row, whole`, !!b && b.right && b.row && !b.cut && !b.over && b.h < 70, JSON.stringify(b))
+      }
+    }
+    win.setContentSize(size[0], size[1]); await sleep(300)
+    t = await text()
+    check('Discounts: no Ranked for you line and no Prices for line', /Smoke Daylight/.test(t) && !/Ranked for you/i.test(t) && !/Prices for/i.test(t))
+    check('Discounts: Check now says whose prices in its tooltip', await ev(`/Jordan/.test(document.querySelector('button[aria-label="Check now"]')?.title || '')`))
+    const pickedDeal = await choose('[data-deals-genre]', 'Horror'); await sleep(1200)
+    t = await text()
+    check('genre: Discounts shows its own horror deals and more from Steam', pickedDeal && /Horror games on sale/i.test(t) && /Smoke Daylight/.test(t) && /Smoke Phobia/.test(t) && !/Smoke Hades/.test(t) && asked.length === 1 && asked[0][0] === 1667, JSON.stringify(asked))
+    await type('[data-deals-search] input', 'phobia'); await sleep(900)
+    t = await text()
+    const both = /Smoke Phobia/.test(t) && !/Smoke Daylight/.test(t)
+    await choose('[data-deals-genre]', ''); await type('[data-deals-search] input', 'horror'); await sleep(900)
+    t = await text()
+    check('genre: the search narrows it by name, and alone finds names only', both && !/Smoke Daylight/.test(t) && !/Smoke Phobia/.test(t), t.slice(0, 300))
+    await type('[data-deals-search] input', ''); await sleep(300)
+
+    // Games like: chips from what was played lately, and a genre page.
+    await go('#/like', 1500)
+    const chips = await ev(`[...document.querySelectorAll('[data-like-seed]')].map(c => [c.innerText.trim(), c.title])`)
+    check('Games like: the game played this week comes before the one with the most hours', chips[0]?.[0] === 'Smoke Knight' && /2h in the last 30 days/.test(chips[0][1]) && chips.some(c => c[0] === 'Smoke Scary'), JSON.stringify(chips))
+    db.prepare('INSERT INTO sessions (game_id, started_at, ended_at, duration_seconds) VALUES (?, ?, ?, ?)').run(scary, day(0.5), day(0.2), 20000)
+    for (const w of require('electron').BrowserWindow.getAllWindows()) w.webContents.send('game:updated', scary)
+    await sleep(800)
+    check('Games like: the chips follow a new session while the page is open', await ev(`document.querySelector('[data-like-seed]')?.innerText.trim() === 'Smoke Scary'`))
+    await choose('[data-like-genre]', 'Horror'); await sleep(1500)
+    const genrePage = await ev(`({ hash: location.hash, head: document.querySelector('[data-like-genre-head]')?.innerText || '', cards: [...document.querySelectorAll('[data-like-card]')].map(c => c.innerText) })`)
+    check('Games like: a genre opens every game in it, with no match number', /genre=1667/.test(genrePage.hash) && /Horror games/.test(genrePage.head) && genrePage.cards.length === 2 && !genrePage.cards.some(c => /null|NaN|\d%\s*$/m.test(c.split('\n')[0])), JSON.stringify(genrePage))
+
+    // Finished: drag a card, the order is kept.
+    await go('#/finished', 1200)
+    const order = () => ev(`[...document.querySelectorAll('[data-finished-card]')].map(c => c.innerText.match(/Smoke Fin ([A-D])/)?.[1]).filter(Boolean).join('')`)
+    check('Finished: newest first, as before', (await order()) === 'ABCD', await order())
+    await ev(`(async () => { const c = (n) => [...document.querySelectorAll('[data-finished-card]')].find(x => x.innerText.includes('Smoke Fin ' + n)); const dt = new DataTransfer(); const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt })); const a = c('D'), b = c('A'); fire(a, 'dragstart'); await new Promise(r => setTimeout(r, 120)); fire(b, 'dragover'); fire(b, 'drop'); fire(a, 'dragend'); return true })()`); await sleep(700)
+    check('Finished: a dragged card lands before the one it was dropped on, in My order', (await order()) === 'DABC' && await ev(`/sortOn/.test(document.querySelector('[data-finished-sort=mine]').className)`), await order())
+    await go('#/plan', 400); await go('#/finished', 1200)
+    check('Finished: your order is still there later', (await order()) === 'DABC', await order())
+    await ev(`document.querySelector('[data-finished-sort=recent]').click(); true`); await sleep(300)
+    check('Finished: the other sorts are as they were, and My order comes back', (await order()) === 'ABCD' && (await ev(`document.querySelector('[data-finished-sort=mine]').click(); true`), await sleep(300), await order()) === 'DABC')
+
+    // Finished: the search, and a drag while searching keeps the hidden cards' order.
+    await ev(`document.querySelector('[data-finished-sort=mine]').click(); true`)
+    await type('[data-finished-search] input', 'smoke fin b'); await sleep(400)
+    const one = await order()
+    await type('[data-finished-search] input', 'zzqx'); await sleep(400)
+    const nothing = (await order()) === '' && /No finished game matches/.test(await text())
+    await type('[data-finished-search] input', ''); await sleep(300)
+    check('Finished: the search finds by name, says when nothing matches, and gives the page back', one === 'B' && nothing && (await order()) === 'DABC', one)
+    for (const w of [1000, 1440]) {
+      win.setContentSize(w, 900); await sleep(350)
+      const b = await ev(`(() => { const bar = document.querySelector('[data-finished-search]').parentElement; const k = [...bar.children].map(c => c.getBoundingClientRect()).filter(r => r.width); return { h: Math.round(bar.getBoundingClientRect().height), over: Math.max(...k.map(r => r.right)) > bar.getBoundingClientRect().right + 1, search: Math.round(k[1].width) } })()`)
+      check(`Finished bar at ${w}: one row with the search`, b.h < 70 && !b.over && b.search >= 120, JSON.stringify(b))
+    }
+    win.setContentSize(size[0], size[1]); await sleep(300)
+
+    // A finished game uninstalled: no card, and it isn't asked after being put back to Playing.
+    uninstalledSvc.pending = realPending
+    db.prepare('UPDATE games SET is_installed = 0 WHERE id = ?').run(fin[0])
+    const quiet = !uninstalledSvc.pending().some(p => p.id === fin[0])
+    db.prepare("UPDATE games SET completion_status = 'playing' WHERE id = ?").run(fin[0])
+    check('uninstalled: a finished game is never asked about', quiet && !uninstalledSvc.pending().some(p => p.id === fin[0]))
+    db.prepare("UPDATE games SET completion_status = 'finished' WHERE id = ?").run(fin[0])
+    uninstalledSvc.pending = () => []
+
+    if (process.env.SMOKE_SHOT_DIR) {
+      const lookWas = await ev(`window.kozo.api.settings.get('appearance').then(r => r?.data || null)`)
+      const accentWas = await ev(`window.kozo.api.settings.get('accent_color').then(r => r?.data || null)`)
+      const look = { ...(lookWas ? JSON.parse(lookWas) : {}), theme: 'midnight', glow: 'strong', ambient: 'on', motion: 'heavy', gamePage: 'cinematic', cardBorder: 'accent', cardGlow: 'strong' }
+      await ev(`Promise.all([window.kozo.api.settings.set('appearance', ${JSON.stringify(JSON.stringify(look))}), window.kozo.api.settings.set('accent_color', '#a78bfa')]).then(() => true)`)
+      const wasVisible = win.isVisible()
+      win.setOpacity(0); win.setIgnoreMouseEvents(true); win.showInactive()
+      await ev(`location.hash = '#/plan'; location.reload(); true`); await sleep(2500)
+      for (const w of [1280, 1800]) {
+        win.setContentSize(w, 800); await sleep(400)
+        for (const [hash, name] of [['#/game-list', 'gamelist'], ['#/upcoming', 'upcoming'], ['#/deals', 'deals'], ['#/finished', 'finished'], ['#/like?genre=1667', 'genre'], ['#/', 'library']]) {
+          await go(hash, 3500)
+          fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, `lists-${name}-${w}.png`), (await wc.capturePage()).toPNG())
+        }
+      }
+      win.setContentSize(size[0], size[1])
+      if (!wasVisible) win.hide()
+      win.setOpacity(1); win.setIgnoreMouseEvents(false)
+      await ev(`Promise.all([window.kozo.api.settings.set('appearance', ${JSON.stringify(lookWas || '{}')}), window.kozo.api.settings.set('accent_color', ${JSON.stringify(accentWas || '')})]).then(() => true)`)
+    }
+    await ev(`window.kozo.api.games.delete([${[scary, knight, ...fin].join(',')}]).then(() => true)`)
+    db.prepare("DELETE FROM game_list WHERE name LIKE 'Smoke Scary' OR name LIKE 'Smoke Knight' OR name LIKE 'Smoke Fin _'").run()
+    await ev(`localStorage.removeItem('kozo:finished:sort'); true`)
+    deals.getDeals = real.getDeals; deals.dealsByGenre = real.byGenre; deals.markSeen = real.markSeen; deals.unseenDetails = real.details
+    steamApi.searchGames = real.search; steamApi.getTagNames = real.names; steamApi.gamesByGenre = real.genre
+    await go('#/', 600)
+  }
+  }
+
   if (want('dealsearch')) {
   // ── Discounts: a search box (the maker's ask). Deals and Steam's search are stubbed. ──
   {
@@ -2672,6 +2982,13 @@ app.whenReady().then(async () => {
       alerts: [],
       deals: [deal(900002, 'Smoke Racer Deluxe'), deal(900003, 'Quiet Farm'), deal(900004, 'Speedy Puzzle')] })
     deals.markSeen = async () => true
+    // A pretend price history: two years, three sales, the last one 40 days ago (services/priceHistory.js).
+    const realHistory = deals.priceHistory, realPrices = deals.gamePrices
+    const ago = (d) => Date.now() - d * 86400000
+    const step = (d, cents, pct = 0) => ({ at: ago(d), cents, regular: 1999, pct })
+    let history = { state: 'ok', points: [step(900, 1999), step(700, 499, 75), step(690, 1999), step(300, 999, 50), step(286, 1999), step(40, 799, 60), step(30, 1999)], usPrices: false, sample: '$19.99', currency: 'USD', now: Date.now(), source: 'https://isthereanydeal.com' }
+    deals.priceHistory = async () => history
+    deals.gamePrices = async () => ({ cc: 'US', us: true, price: { final: 1999, original: 1999, pct: 0, finalText: '$19.99', originalText: '$19.99' }, owned: false, onList: false, lowest: null, stores: [], quick: [] })
     steamApi.searchGames = async (q) => [{ steam_app_id: 900099, name: 'Need for Speed™ Most Wanted', header_image: null, capsule: null }, { steam_app_id: 900002, name: 'Smoke Racer Deluxe', header_image: null, capsule: null }]
     await go('#/deals', 1500)
     const type = (v) => ev(`(() => { const i = document.querySelector('[data-deals-search] input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ${JSON.stringify(v)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
@@ -2685,6 +3002,23 @@ app.whenReady().then(async () => {
     check('Discounts search: no deal matches says so and points to Steam', await ev(`!!document.querySelector('[data-deals-nomatch]') && !!document.querySelector('[data-deal-steam-hit="900099"]')`))
     await ev(`document.querySelector('[data-deal-steam-hit="900099"]').click(); true`); await sleep(800)
     check('Discounts search: a Steam hit opens on its Prices tab', await ev(`[...document.querySelectorAll('[role=dialog] [role=tab]')].some(t => t.getAttribute('aria-selected') === 'true' && /Prices/.test(t.innerText))`))
+    {
+      const panel = () => ev(`(() => { const p = document.querySelector('[data-price-history]'); return p && { state: p.dataset.priceHistory, text: p.innerText, line: p.querySelector('[data-price-line]')?.getAttribute('d') || '', over: p.scrollWidth > p.clientWidth + 1, zooms: [...p.querySelectorAll('[aria-pressed]')].map(b => b.innerText + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join() } })()`)
+      const zoom = async (l) => { await ev(`[...document.querySelectorAll('[data-price-history] [aria-pressed]')].find(b => b.innerText === '${l}')?.click(); true`); await sleep(250); return panel() }
+      let p = await panel()
+      check('Price history: a step line for the last year, with the zooms that say something', p?.state === 'ok' && p.zooms === '6m,1y*,2y,All' && (p.line.match(/V/g) || []).length === 4 && !/[LC]/.test(p.line) && !p.over, JSON.stringify(p))
+      check('Price history: the lowest price of the shown time', /Lowest in a year: \$7\.99 \(60% off\)/.test(p.text), p.text)
+      check('Price history: longer shows older sales and their lowest', /Lowest in 2 years: \$4\.99/.test((await zoom('2y')).text))
+      const tip = await ev(`(async () => { const c = document.querySelector('[data-price-chart]'); c.focus(); const key = (k) => c.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); key('ArrowLeft'); await new Promise(r => setTimeout(r, 120)); key('ArrowLeft'); await new Promise(r => setTimeout(r, 120)); return document.querySelector('[data-price-tip]')?.innerText || '' })()`)
+      check('Price history: pointing says the day, the price and the discount', /\$7\.99/.test(tip) && /-60%/.test(tip) && /Since/.test(tip), tip)
+      check('Price history: says where the prices come from', /Prices from IsThereAnyDeal/.test(p.text))
+      await escape()
+      history = { state: 'nokey' }
+      await ev(`document.querySelector('[data-deal-steam-hit="900099"]').click(); true`); await sleep(800)
+      p = await panel()
+      check('Price history: with no key it points to SteamDB, asks for no key, and the prices still show', p?.state === 'nokey' && /SteamDB/.test(p.text) && !/\bkey\b/i.test(p.text) && await ev(`/Where to buy/i.test(document.querySelector('[role=dialog]').innerText)`), JSON.stringify(p))
+    }
+    deals.priceHistory = realHistory; deals.gamePrices = realPrices
     await escape()
     await type(''); await sleep(500)
     n = await names()
@@ -2915,6 +3249,113 @@ app.whenReady().then(async () => {
     // Pause tracking, Jump back in and "Nothing played today" were taken out (the maker's call).
     check('tray: no Pause tracking, Jump back in or Nothing played today', !labels(menu).some(l => /Pause tracking|Resume tracking|Jump back in|Nothing played today/.test(l)), labels(menu).join(' | '))
     check('tray: Big Picture and Statistics are there', labels(menu).includes('Big Picture') && labels(menu).includes('Statistics'), labels(menu).join(' | '))
+  }
+  }
+
+  if (want('unknown')) {
+  // A game that isn't in KoZo is really run (a harmless Windows program under a game's name):
+  // KoZo notices it, keeps its time, asks in a card, and the time comes in once it's added.
+  {
+    const before = errors.length
+    const { spawn } = require('child_process')
+    const db = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
+    const settings = require(path.join(root, 'electron', 'db', 'queries', 'settings.js'))
+    const pw = require(path.join(root, 'electron', 'services', 'processWatcher.js'))
+    const ug = require(path.join(root, 'electron', 'services', 'unknownGames.js'))
+    const overlay = require(path.join(root, 'electron', 'overlayWindow.js'))
+    const realSend = overlay.sendUnknownGame
+    const told = []
+    overlay.sendUnknownGame = (d) => told.push(d)
+    // Not under Temp: nothing in a temp folder is taken for a game.
+    const home = path.join(os.homedir(), `kozo-smoke-unknown-${process.pid}`)
+    const dir = path.join(home, 'Smoke Forgotten', 'Binaries', 'Win64')
+    const exe = 'SmokeForgotten-Win64-Shipping.exe'
+    fs.mkdirSync(dir, { recursive: true })
+    fs.copyFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'PING.EXE'), path.join(dir, exe))
+    const child = spawn(path.join(dir, exe), ['-n', '120', '127.0.0.1'], { stdio: 'ignore', windowsHide: true })
+    const stored = () => JSON.parse(settings.getSetting(ug.SETTING) || '[]')
+    const card = () => ev(`document.querySelector('[data-unknown-game]')?.innerText || ''`)
+    try {
+      for (let i = 0; i < 20 && !stored().length; i++) { pw.nudge(); await sleep(3000) }
+      const g = stored()[0]
+      check('Forgotten game: KoZo notices it and keeps when it started', g?.exe_name.toLowerCase() === exe.toLowerCase() && g.plays.length === 1, JSON.stringify(stored()))
+      check('Forgotten game: the overlay says so once', told.length === 1 && told[0].exe_name.toLowerCase() === exe.toLowerCase(), JSON.stringify(told))
+      child.kill(); await sleep(500)
+      check('Forgotten game: no card for under a minute', (await card()) === '')
+      // As if it had been played for 80 minutes.
+      ug.save(); const list = stored(); list[0].plays = [{ s: Date.now() - 100 * 60000, e: Date.now() - 20 * 60000, idle: 0 }]
+      settings.setSetting(ug.SETTING, JSON.stringify(list)); ug.reset()
+      await ev(`location.reload(); true`); await sleep(2500)
+      const text = await card()
+      check('Forgotten game: the card names it and its time', /Smoke Forgotten/i.test(text) && /1h\s*20m/.test(text) && !/[–—]/.test(text), text)
+      if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'unknown-card.png'), (await wc.capturePage()).toPNG())
+      await ev(`document.querySelector('[data-unknown-add]')?.click(); true`); await sleep(1800)
+      const add = await ev(`(() => { const d = document.querySelector('[role="dialog"]'); return d ? { text: d.innerText, values: [...d.querySelectorAll('input')].map(i => i.value) } : null })()`)
+      check('Forgotten game: Add opens Add Game with its name', !!add && add.values.some(v => /Smoke Forgotten/i.test(v)), JSON.stringify(add)?.slice(0, 300))
+      await escape()
+      const r = await ev(`window.kozo.api.games.add(${JSON.stringify({ name: 'Smoke Forgotten', exe_name: exe, install_path: dir, source: 'manual' })})`)
+      const id = r?.data?.id
+      const ses = db.prepare('SELECT * FROM sessions WHERE game_id = ?').all(id)
+      const game = db.prepare('SELECT * FROM games WHERE id = ?').get(id)
+      check('Forgotten game: its time comes in with it', ses.length === 1 && ses[0].duration_seconds === 4800 && game.total_playtime_seconds === 4800 && !!game.first_played_at && game.last_played_at === ses[0].ended_at, JSON.stringify({ ses, game }).slice(0, 400))
+      await sleep(600)
+      check('Forgotten game: the card is gone and nothing is left to bring in', (await card()) === '' && stored().length === 0)
+      db.prepare('DELETE FROM sessions WHERE game_id = ?').run(id); db.prepare('DELETE FROM game_list WHERE game_id = ?').run(id); db.prepare('DELETE FROM games WHERE id = ?').run(id)
+
+      // "Not now" waits for the next play, "Not a game" is for good.
+      const put = (plays) => { settings.setSetting(ug.SETTING, JSON.stringify([{ exe_name: exe, path: path.join(dir, exe), plays, toasts: 3, hiddenAt: 0 }])); ug.reset() }
+      const play = { s: Date.now() - 60 * 60000, e: Date.now() - 30 * 60000, idle: 0 }
+      put([play]); await ev(`location.reload(); true`); await sleep(2500)
+      await ev(`document.querySelector('[data-unknown-later]')?.click(); true`); await sleep(600)
+      check('Forgotten game: Not now hides it but keeps its time', (await card()) === '' && stored()[0]?.plays.length === 1 && stored()[0].hiddenAt > 0, JSON.stringify(stored()))
+      put([play]); await ev(`location.reload(); true`); await sleep(2500)
+      await ev(`document.querySelector('[data-unknown-never]')?.click(); true`); await sleep(600)
+      check('Forgotten game: Not a game is for good', (await card()) === '' && !stored().length && ug.isNever(path.join(dir, exe)) && ug.found(exe, path.join(dir, exe), Date.now()) === null)
+      check('Forgotten game: no errors', errorsSince(before).length === 0, errorsSince(before).join(' | '))
+    } finally {
+      try { child.kill() } catch {}
+      overlay.sendUnknownGame = realSend
+      await sleep(500)
+      try { fs.rmSync(home, { recursive: true, force: true }) } catch {}
+    }
+  }
+  }
+
+  if (want('report')) {
+  // Settings > About > Report a problem: everything is on screen first, with who you are left out.
+  {
+    const before = errors.length
+    const { shell, app: eapp } = require('electron')
+    const logs = path.join(eapp.getPath('userData'), 'logs')
+    fs.mkdirSync(logs, { recursive: true })
+    fs.appendFileSync(path.join(logs, `kozo-${new Date().toISOString().slice(0, 10)}.log`),
+      `[${new Date().toISOString()}] [WARN] smoke failed {"path":${JSON.stringify(path.join(os.homedir(), 'secret.txt'))},"mail":"smoke@example.com"}\n`)
+    const opened = []
+    const realOpen = shell.openExternal
+    shell.openExternal = async (u) => { opened.push(u) }
+    await go('#/settings?tab=about', 1200)
+    await ev(`document.querySelector('[data-report-open]')?.click(); true`); await sleep(900)
+    const win = await ev(`document.querySelector('[data-report]')?.innerText || ''`)
+    const user = path.basename(os.homedir())
+    check('Report: the window shows the version, Windows and the log', /KoZo \d+\.\d+/.test(win) && /Windows/.test(win) && /smoke failed/.test(win), win.slice(0, 400))
+    check('Report: the Windows name and the email are taken out', !win.includes(`Users\\${user}`) && !/smoke@example/.test(win) && /<user>/.test(win) && /<email>/.test(win), win.slice(-300))
+    check('Report: GitHub waits for a few words', await ev(`document.querySelector('[data-report-github]').disabled`))
+    await ev(`(() => { const t = document.querySelector('#report-what'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'Smoke problem'); t.dispatchEvent(new Event('input', { bubbles: true })); return true })()`); await sleep(200)
+    if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'report.png'), (await wc.capturePage()).toPNG())
+    await ev(`document.querySelector('[data-report-github]').click(); true`); await sleep(800)
+    const q = opened[0] ? new URL(opened[0]) : null
+    check('Report: Open on GitHub fills in a new issue and posts nothing', opened.length === 1 && q.pathname.endsWith('/issues/new') && q.searchParams.get('title') === 'Smoke problem' && !q.searchParams.get('body').includes(`Users\\${user}`), opened[0]?.slice(0, 200))
+    await escape()
+    await ev(`document.querySelector('[data-idea-open]')?.click(); true`); await sleep(500)
+    const waits = await ev(`document.querySelector('[data-idea-github]')?.disabled === true`)
+    await ev(`(() => { const t = document.querySelector('#idea-what'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'Smoke idea'); t.dispatchEvent(new Event('input', { bubbles: true })); return true })()`); await sleep(200)
+    if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'idea.png'), (await wc.capturePage()).toPNG())
+    await ev(`document.querySelector('[data-idea-github]').click(); true`); await sleep(600)
+    const iq = opened[1] ? new URL(opened[1]) : null
+    check('Suggest a feature: waits for words, then fills in a page on GitHub, with no log', waits && opened.length === 2 && iq.pathname.endsWith('/issues/new') && iq.searchParams.get('title') === 'Idea: Smoke idea' && !/Log|Windows/.test(iq.searchParams.get('body')), opened[1]?.slice(0, 300))
+    shell.openExternal = realOpen
+    await escape()
+    check('Report: no errors', errorsSince(before).length === 0, errorsSince(before).join(' | '))
   }
   }
 

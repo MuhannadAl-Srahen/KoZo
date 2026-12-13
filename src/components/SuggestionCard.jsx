@@ -1,17 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { IconCalendarPlus, IconPlayerPlay, IconCalendarEvent, IconPlayerPause, IconLoader2, IconArrowBackUp } from '@tabler/icons-react'
+import { IconCalendarPlus, IconPlayerPlay, IconCalendarEvent, IconPlayerPause, IconLibraryMinus, IconLoader2, IconArrowBackUp } from '@tabler/icons-react'
 import GeneratedCover from './GeneratedCover'
 import { fileUrl } from '../lib/utils'
 import s from './SuggestionCard.module.css'
 
 // Smart suggestions (electron/services/suggestions.js), one at a time in KoZo's corner, like
 // UninstalledCard: plan a game you set Playing for this month, start the next game in your plan,
-// carry last month's unfinished plan over, move games you stopped playing to On hold. Never in
-// Big Picture, never over another question or an open window, never during a game.
+// take a game you dropped out of the Library, carry last month's unfinished plan over, move games
+// you stopped playing to On hold. Never in Big Picture, never over another question or an open window, never during a game.
 const KIND = {
   plan:  { label: 'Play Plan', Icon: IconCalendarPlus },
   next:  { label: 'Up next', Icon: IconPlayerPlay },
+  dropped: { label: 'Dropped', Icon: IconLibraryMinus },
   carry: { label: 'New month', Icon: IconCalendarEvent },
   stale: { label: 'Tidy up', Icon: IconPlayerPause },
 }
@@ -33,6 +34,8 @@ export default function SuggestionCard() {
       window.kozo?.events?.onSuggestionsChanged?.(load),
       window.kozo?.events?.onSessionStarted?.(load),
       window.kozo?.events?.onSessionEnded?.(load),
+      // Dropped taken back, or the game removed somewhere else: the question goes away.
+      window.kozo?.events?.onGameUpdated?.(load),
     ]
     return () => { alive = false; offs.forEach(off => off?.()) }
   }, [])
@@ -56,7 +59,10 @@ export default function SuggestionCard() {
     setList(l => l.filter(x => x.key !== item.key))
     const res = r?.ok ? r.data : null
     if (action === 'off') showNote({ text: 'Turned off. Turn it back on in Settings, General.' })
-    else if (action === 'hold' && res?.undo?.length) {
+    else if (action === 'remove' && res?.archived?.length) {
+      const ids = res.archived
+      showNote({ text: `Removed ${item.name} from your Library.`, undo: () => window.kozo?.api?.games?.unarchive?.(ids) }, 20000)
+    } else if (action === 'hold' && res?.undo?.length) {
       const before = res.undo
       showNote({ text: `Moved ${before.length === 1 ? '1 game' : `${before.length} games`} to On hold.`, undo: () => window.kozo?.api?.games?.bulkRestore?.(before) }, 20000)
     }

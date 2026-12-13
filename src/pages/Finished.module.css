@@ -1,8 +1,22 @@
 .page { composes: page from '../styles/page.module.css'; }
-.toolbar { composes: toolbar from '../styles/page.module.css'; }
+.toolbar { composes: toolbar from '../styles/page.module.css'; flex-wrap: nowrap; container-type: inline-size; }
+@container (max-width: 760px) { .toolbar > .avg { display: none; } }
 .pageTitle { composes: pageTitle from '../styles/page.module.css'; display: inline-flex; align-items: center; gap: var(--sp-8); }
 .content { composes: content from '../styles/page.module.css'; display: flex; flex-direction: column; gap: var(--sp-24); }
 .spacer { flex: 1; }
+/* Search: the same box as the Library's. It gives way before the sorts do. */
+.searchBox {
+  display: flex; align-items: center; gap: 6px; padding: 0 8px;
+  flex: 1 1000 160px; min-width: 120px; max-width: 260px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-input);
+  transition: border-color 0.12s;
+}
+.searchBox:focus-within { border-color: var(--ab); }
+.searchIcon { color: var(--text-muted); flex-shrink: 0; }
+.searchInput { flex: 1; min-width: 0; padding: 6px 0; font-size: var(--fs-md); color: var(--text-primary); background: transparent; border: none; outline: none; }
+.searchInput::placeholder { color: var(--text-muted); }
+.searchClear { display: flex; align-items: center; padding: 2px; color: var(--text-muted); background: none; border: none; cursor: pointer; }
+.searchClear:hover { color: var(--text-secondary); }
 .count {
   padding: 1px var(--sp-8);
   border-radius: var(--r-pill);
@@ -14,7 +28,7 @@
 .avg { display: inline-flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-xs); color: var(--text-secondary); }
 .avg svg { color: #fbbf24; }
 
-.sorts { display: inline-flex; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-input); background: var(--neutral-bg); }
+.sorts { min-width: 0; overflow-x: auto; scrollbar-width: none; display: inline-flex; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-input); background: var(--neutral-bg); }
 .sortBtn {
   padding: var(--sp-4) var(--sp-12);
   border: none;
@@ -24,6 +38,8 @@
   font-family: inherit;
   font-size: var(--fs-xs);
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 .sortBtn:hover { color: var(--text-primary); }
@@ -50,6 +66,9 @@
   container-type: inline-size;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+/* Dragging: the card carried, and the one it would land at (the Game List's marks). */
+.cardCarried { opacity: 0.45; }
+.cardOver { outline: 2px solid var(--a); outline-offset: 2px; }
 .card:hover { border-color: var(--ab); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35), var(--glow-1); }
 .cover {
   position: relative;

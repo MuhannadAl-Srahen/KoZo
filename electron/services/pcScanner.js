@@ -296,6 +296,9 @@ const JUNK_NAME_RE = new RegExp([
 // Launcher\games) stay.
 const LAUNCHER_APP_RE = /[\\/](electronic arts[\\/]ea desktop|epic games[\\/]launcher|ubisoft game launcher(?![\\/]games)|battle\.net|riot client|rockstar games[\\/]launcher|gog galaxy(?![\\/]games))[\\/]/i
 
+// Pure: a store's own app (EA Desktop, the Epic launcher...), never a game.
+function isLauncherApp(fullPath) { return LAUNCHER_APP_RE.test(String(fullPath || '')) }
+
 function isJunkFolder(fullPath) {
   const name = path.basename(fullPath || '')
   return JUNK_NAME_RE.test(name) || JUNK_PATH_RE.test(String(fullPath || '') + path.sep) || LAUNCHER_APP_RE.test(String(fullPath || '') + path.sep)
@@ -693,4 +696,4 @@ function getDefaultScanPaths() {
   return [...new Set(found)]
 }
 
-module.exports = { collectExesAsync, detectSteamAppId, steamNameFor, scanFolder, getDefaultScanPaths, pickBestExe, isGameExe, isHelperExe, isJunkFolder, cleanGameName, tidyFolderName, collectExes, sameGameFolder, namesTheGame, exeChoices }
+module.exports = { collectExesAsync, detectSteamAppId, steamNameFor, scanFolder, getDefaultScanPaths, pickBestExe, isGameExe, isHelperExe, isLauncherApp, isJunkFolder, cleanGameName, tidyFolderName, collectExes, sameGameFolder, namesTheGame, exeChoices }

@@ -15,7 +15,7 @@ export const SETTINGS_INDEX = [
   { id: 'startup', tab: 'general', title: 'Launch on startup', keys: 'windows boot start automatically login autostart open' },
   { id: 'game-start', tab: 'general', title: 'Minimize KoZo when a game starts', keys: 'minimise hide play launch taskbar' },
   { id: 'notifications', tab: 'general', title: 'Windows notifications', keys: 'notify alert alerts toast action center release sale price popup test' },
-  { id: 'suggestions', tab: 'general', title: 'Suggestions in the corner', keys: 'suggest hints tips plan next carry stale card ask' },
+  { id: 'suggestions', tab: 'general', title: 'Suggestions in the corner', keys: 'suggest hints tips plan next dropped remove carry stale card ask' },
   { id: 'start-minimized', tab: 'general', title: 'Start minimized to tray', more: true, keys: 'tray hidden background quiet boot' },
   { id: 'graphics', tab: 'general', title: 'Graphics acceleration', more: true, keys: 'gpu hardware driver amd crash timeout performance' },
 
@@ -49,10 +49,11 @@ export const SETTINGS_INDEX = [
   { id: 'scan', tab: 'tracking', title: 'Scan PC for games', keys: 'folders find detect add games search scan installed' },
   { id: 'ach-files', tab: 'tracking', title: 'Achievement data on this PC', more: true, keys: 'emulator goldberg achievements found missing games' },
 
-  { id: 'steam', tab: 'accounts', title: 'Steam', keys: 'account sign in login api key steam id connect' },
+  { id: 'steam', tab: 'accounts', title: 'Steam', keys: 'account sign in login steam id connect' },
   { id: 'steam-accounts', tab: 'accounts', title: 'Steam accounts', find: 'Steam', keys: 'shared rented mine account family' },
   { id: 'discord', tab: 'accounts', title: 'Discord', keys: 'rich presence status playing' },
   { id: 'covers', tab: 'accounts', title: 'Covers for non-Steam games', keys: 'steamgriddb art images cover key pictures' },
+  { id: 'history-key', tab: 'accounts', title: 'IsThereAnyDeal key', more: true, keys: 'price history chart key steamdb' },
   { id: 'drive', tab: 'accounts', title: 'Google Drive', keys: 'cloud backup google online' },
 
   { id: 'phone', tab: 'phone', title: 'KoZo on your phone', keys: 'mobile phone link qr sync devices android iphone online' },
@@ -66,8 +67,9 @@ export const SETTINGS_INDEX = [
   { id: 'disks', tab: 'storage', title: 'Disks', keys: 'space size storage drive gb free full' },
 
   { id: 'updates', tab: 'about', title: 'Check for updates', keys: 'version update new release whats new notes' },
+  { id: 'report', tab: 'about', title: 'Report a problem', keys: 'bug issue error crash feedback log github help support contact' },
+  { id: 'idea', tab: 'about', title: 'Suggest a feature', keys: 'idea request wish feature feedback improve github' },
   { id: 'tour', tab: 'about', title: 'Getting started', keys: 'walkthrough tutorial tour onboarding help guide' },
-  { id: 'dev', tab: 'about', title: 'Dev', more: true, keys: 'developer password adult' },
 ]
 
 const STOP = new Set(['a', 'an', 'the', 'to', 'my', 'i', 'me', 'how', 'can', 'do', 'does', 'in', 'of', 'on', 'for', 'where',

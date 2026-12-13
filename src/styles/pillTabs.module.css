@@ -1,22 +1,18 @@
-/* Page tabs under the toolbar, the same pill row as the Library's and the Game List's
-   (Library.module.css .tabRow): used by Discounts (Deals / My games) and Upcoming
-   (Steam / TBA / Tracked). One row that scrolls sideways when the window is narrow,
-   never a second row over the cards. The selected tab has a ring, not a glow, so the
-   sideways scroller can't cut anything off. */
-.tabRow {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-10);
-  flex-shrink: 0;
-  padding: var(--sp-10) var(--gutter);
-  border-bottom: 1px solid var(--border);
+/* Page tabs, the same pills as the Library's and the Game List's (Library.module.css .tabRow):
+   used by Discounts (Deals / My games) and Upcoming (Steam / TBA / Tracked). They sit in the
+   toolbar, right of the search (`.inBar`; the maker: "so it can provide more space for the
+   content"), and scroll sideways there if a very narrow window can't hold them. The selected
+   tab has a ring, not a glow, so the sideways scroller can't cut anything off. */
+.inBar {
+  flex-shrink: 1;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
 }
+.inBar .tab { flex-shrink: 0; }
 .tabs {
   display: inline-flex;
-  flex-shrink: 0;
   align-items: center;
   gap: 2px;
   padding: 3px;

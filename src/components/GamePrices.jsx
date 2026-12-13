@@ -3,11 +3,13 @@ import {
   IconBell, IconBellOff, IconBrandSteam, IconBuildingStore, IconCheck, IconExternalLink, IconTrendingDown,
 } from '@tabler/icons-react'
 import { Skeleton } from './ui/Skeleton'
+import PriceChart from './PriceChart'
 import { parseMoney } from '../lib/money'
 import s from './GamePrices.module.css'
 
 // A game window's Prices tab (Discounts, Game List): what it costs at each store,
-// the lowest price ever and a price alert (services/deals.js gamePrices).
+// the lowest price ever and a price alert (services/deals.js gamePrices), then its price over
+// time (PriceChart).
 
 // CheapShark's lowest is in US dollars. Everywhere else it's labeled as a US price,
 // because a regional Steam price can sit below it.
@@ -192,6 +194,8 @@ export default function GamePrices({ appId, name, banner, onAlertChanged }) {
           </div>
         )}
       </section>
+
+      <PriceChart appId={appId} />
     </div>
   )
 }

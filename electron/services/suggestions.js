@@ -1,9 +1,10 @@
 'use strict'
 // Smart suggestions: one small card in KoZo's corner at a time (components/SuggestionCard.jsx).
 // The maker's ask: "when I put a game as playing ... ask me if I want to plan it for the month",
-// and "if there is more, bring it in". Four kinds:
+// and "if there is more, bring it in". Five kinds:
 //   plan   a game became Playing and isn't in this month's Play Plan: plan it (or move it here).
 //   next   a game was finished: the next Up next game in its month's plan, start it?
+//   dropped  a game was marked Dropped: remove it from the Library too? (the maker's ask)
 //   carry  a new month: last month's planned games that aren't finished, move them here?
 //   stale  games marked Playing that haven't been played in 3 weeks: move them to On hold?
 // Never during a game (list() is empty while a session runs). Each thing is asked once (setting
@@ -12,8 +13,8 @@
 
 const logger = require('../logger')
 
-const KINDS = ['plan', 'next', 'carry', 'stale']
-const ORDER = { plan: 0, next: 1, carry: 2, stale: 3 }
+const KINDS = ['plan', 'next', 'dropped', 'carry', 'stale']
+const ORDER = { plan: 0, next: 1, dropped: 2, carry: 3, stale: 4 }
 const STALE_DAYS = 21
 const DONE_CAP = 200
 
@@ -64,6 +65,18 @@ function stalePlaying(games, now = Date.now(), days = STALE_DAYS) {
     return Number.isFinite(t) && t < cut
   })
 }
+// The kinds that are on, from what was saved. A kind added later is on, except for someone who had
+// turned every kind off: the switch in Settings means all of them.
+function prefsFrom(saved) {
+  const s = saved && typeof saved === 'object' ? saved : {}
+  const known = KINDS.filter(k => k in s)
+  const allOff = known.length > 1 && known.length >= KINDS.length - 1 && known.every(k => s[k] === false)
+  return Object.fromEntries(KINDS.map(k => [k, k in s ? s[k] !== false : !allOff]))
+}
+// A dropped game worth asking about: still Dropped and still in the Library.
+function canRemoveDropped(g) {
+  return !!g && g.completion_status === 'dropped' && !g.is_archived && !g.is_hidden
+}
 // "A, B and 3 more"
 function namesText(names, max = 3) {
   const list = (names || []).filter(Boolean)
@@ -80,9 +93,7 @@ function settings() { return require('../db/queries/settings') }
 function sessionActive() { try { return require('./processWatcher').isSessionActive() } catch { return false } }
 
 function prefs() {
-  const out = Object.fromEntries(KINDS.map(k => [k, true]))
-  try { Object.assign(out, JSON.parse(settings().getSetting('suggestions') || '{}') || {}) } catch {}
-  return out
+  try { return prefsFrom(JSON.parse(settings().getSetting('suggestions') || '{}')) } catch { return prefsFrom({}) }
 }
 function setPref(kind, on) {
   if (!KINDS.includes(kind)) return prefs()
@@ -125,7 +136,13 @@ function push(item) {
 function list() {
   if (sessionActive()) return []
   const p = prefs()
+  // Dropped taken back, or the game already removed: the question is gone.
+  queue = queue.filter(q => q.kind !== 'dropped' || canRemoveDropped(gameRow(q.gameId)))
   return queue.filter(q => p[q.kind]).map(({ replaces, ...q }) => q)
+}
+
+function gameRow(id) {
+  return db().prepare('SELECT id, name, completion_status, is_archived, is_hidden FROM games WHERE id = ?').get(id)
 }
 
 function coverOf(gameId, listRow = null) {
@@ -185,6 +202,21 @@ function askNext({ gameId = null, listId = null } = {}) {
   } catch (e) { logger.warn('suggestions: next failed', { message: e.message }) }
 }
 
+// A game was marked Dropped by hand (statusSync.setGameStatus, ipc.js gameList:update): offer to
+// take it out of the Library. Not from the uninstalled card, which offers Remove itself.
+function askRemove({ gameId } = {}) {
+  try {
+    const game = gameRow(gameId)
+    if (!canRemoveDropped(game)) return
+    push({
+      key: `dropped:${game.id}`, kind: 'dropped', gameId: game.id, name: game.name, ...coverOf(game.id),
+      title: `You dropped ${game.name}`,
+      text: 'Remove it from your Library too? Its hours and achievements are kept.',
+      primary: { action: 'remove', label: 'Remove from Library' },
+    })
+  } catch (e) { logger.warn('suggestions: dropped failed', { message: e.message }) }
+}
+
 // Once a day when nothing is playing (main.js, and after every session): carry and stale.
 function check(opts = {}) {
   return require('../lib/slowJob').time('suggestions check', () => checkNow(opts))
@@ -234,8 +266,8 @@ function checkNow({ force = false } = {}) {
 // ── Answers ──────────────────────────────────────────────────────────────────
 
 // action: the card's primary action, 'later' (Not now: asked once), 'off' (Don't ask again: the
-// kind is turned off). Returns { done, undo? }: Move to On hold gives back what Undo needs
-// (games:bulkRestore's shape).
+// kind is turned off). Returns { done, undo?, archived? }: Move to On hold gives back what Undo
+// needs (games:bulkRestore's shape), Remove from Library the ids for games:unarchive.
 function answer(key, action) {
   const item = queue.find(q => q.key === key)
   if (!item) return { done: true }
@@ -248,6 +280,12 @@ function answer(key, action) {
     else if (action === 'start') startGame(item)
     else if (action === 'move') {
       require('../db/queries/gameList').setPlannedMonth(item.listIds || [], item.month)
+      touched()
+    } else if (action === 'remove') {
+      if (canRemoveDropped(gameRow(item.gameId))) {
+        require('../db/queries/games').updateGame(item.gameId, { is_archived: 1 })
+        out = { done: true, archived: [item.gameId] }
+      }
       touched()
     } else if (action === 'hold') out = { done: true, undo: holdGames(item.gameIds || []) }
   } catch (e) {
@@ -309,7 +347,7 @@ function start() {
 }
 
 module.exports = {
-  list, answer, askPlan, askNext, check, prefs, setPref, start,
+  list, answer, askPlan, askNext, askRemove, check, prefs, setPref, start,
   // pure
-  monthKey, prevMonth, monthName, planAsk, boardOrder, nextUpNext, carryRows, stalePlaying, namesText, STALE_DAYS,
+  monthKey, prevMonth, monthName, planAsk, boardOrder, nextUpNext, carryRows, stalePlaying, namesText, prefsFrom, canRemoveDropped, STALE_DAYS,
 }

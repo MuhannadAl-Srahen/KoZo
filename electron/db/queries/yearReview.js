@@ -39,6 +39,9 @@ function busiestMonth(months) {
   return best == null ? null : best + 1
 }
 
+// What a card of a game needs.
+const GAME = 'g.id, g.name, g.banner_local_path, g.banner_url, g.banner_rev, g.hero_local_path, g.steam_app_id'
+const TOP = 5
 const VISIBLE_SESSION = `s.ended_at IS NOT NULL AND g.is_hidden = 0`
 // A date range the index can use comes first (two days wider than the year on each side,
 // so no time zone falls outside it), then the exact local-year check on those rows only.
@@ -81,20 +84,25 @@ function yearReview(year, finished = []) {
   `).all(p)
 
   const topGames = db.prepare(`
-    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.banner_rev, g.steam_app_id,
-           SUM(s.duration_seconds) AS seconds, COUNT(*) AS sessions
+    SELECT ${GAME}, SUM(s.duration_seconds) AS seconds, COUNT(*) AS sessions
     FROM sessions s JOIN games g ON g.id = s.game_id WHERE ${VISIBLE_SESSION} AND ${IN_YEAR}
-    GROUP BY g.id ORDER BY seconds DESC LIMIT 5
+    GROUP BY g.id ORDER BY seconds DESC LIMIT ${TOP}
   `).all(p)
 
+  // Each month's hours, and the games played most in it (a month on the page opens them).
   const months = Array(12).fill(0)
-  for (const r of db.prepare(`
-    SELECT CAST(strftime('%m', s.started_at, 'localtime') AS INTEGER) AS m, SUM(s.duration_seconds) AS seconds
-    FROM sessions s JOIN games g ON g.id = s.game_id WHERE ${VISIBLE_SESSION} AND ${IN_YEAR} GROUP BY m
-  `).all(p)) months[r.m - 1] = r.seconds || 0
+  const monthGames = Array.from({ length: 12 }, () => [])
+  for (const { m, ...g } of db.prepare(`
+    SELECT CAST(strftime('%m', s.started_at, 'localtime') AS INTEGER) AS m, ${GAME}, SUM(s.duration_seconds) AS seconds, COUNT(*) AS sessions
+    FROM sessions s JOIN games g ON g.id = s.game_id WHERE ${VISIBLE_SESSION} AND ${IN_YEAR}
+    GROUP BY m, g.id ORDER BY seconds DESC
+  `).all(p)) {
+    months[m - 1] += g.seconds || 0
+    if (g.seconds > 0 && monthGames[m - 1].length < TOP) monthGames[m - 1].push(g)
+  }
 
   const longestSession = db.prepare(`
-    SELECT g.name AS game_name, s.duration_seconds AS seconds, s.started_at
+    SELECT ${GAME}, g.name AS game_name, s.duration_seconds AS seconds, s.started_at
     FROM sessions s JOIN games g ON g.id = s.game_id WHERE ${VISIBLE_SESSION} AND ${IN_YEAR}
     ORDER BY s.duration_seconds DESC, s.id ASC LIMIT 1   -- a tie: the session saved first, as before the indexes
   `).get(p) || null
@@ -105,7 +113,7 @@ function yearReview(year, finished = []) {
   `).get(p).n
 
   const rarest = db.prepare(`
-    SELECT a.display_name, a.icon_url, a.global_unlock_percent AS percent, g.name AS game_name
+    SELECT ${GAME}, a.display_name, a.icon_url, a.global_unlock_percent AS percent, g.name AS game_name
     FROM achievement_unlocks au
     JOIN achievements a ON a.id = au.achievement_id JOIN games g ON g.id = a.game_id
     WHERE ${UNLOCK_IN_YEAR} AND a.global_unlock_percent > 0
@@ -115,7 +123,8 @@ function yearReview(year, finished = []) {
   const finishedThisYear = finished
     .filter(f => !f.is_hidden && f.finished_at && new Date(f.finished_at).getFullYear() === Number(year))
     .map(f => ({
-      name: f.name, rating: f.rating ?? null, steam_app_id: f.steam_app_id ?? null,
+      id: f.game_id ?? null, list_id: f.list_id ?? null, name: f.name, rating: f.rating ?? null, steam_app_id: f.steam_app_id ?? null,
+      finished_at: f.finished_at, seconds: f.total_playtime_seconds || 0, hero_local_path: f.hero_local_path || null,
       banner_local_path: f.banner_local_path || null, banner_url: f.banner_url || f.list_banner || null, banner_rev: f.banner_rev ?? null,
     }))
   const bestRated = finishedThisYear
@@ -127,7 +136,7 @@ function yearReview(year, finished = []) {
     year: Number(year),
     seconds: totals.seconds, sessions: totals.sessions, games: totals.games,
     days: days.length, streak: streakWithFreezes(days),
-    topGames, months, busiestMonth: busiestMonth(months), longestSession,
+    topGames, months, monthGames, busiestMonth: busiestMonth(months), longestSession,
     achievements, rarest,
     finished: finishedThisYear, bestRated,
   }
