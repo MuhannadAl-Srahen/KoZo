@@ -1,13 +1,14 @@
-KoZo 1.17.2
+KoZo 1.17.3
 
-KoZo no longer freezes while it backs up your saves, and it uses less memory in the tray.
+KoZo goes to the tray while you play, and your save backups follow a game to another PC.
 
-New in 1.17.2
-• Less memory in the tray: once KoZo's window is closed, it lets go of what only its pages need, and the graphics memory it kept is freed more often. Tracking and achievements work as before.
-• Freezes in Report a problem: when KoZo stops answering for more than 0.7 seconds, its log now says exactly where, so a report points straight at the cause.
+New in 1.17.3
+• Hide in the tray while you play: "Hide KoZo in the tray when a game starts" (Settings, General) now puts KoZo in the tray instead of the taskbar, so its window doesn't use memory during the game. Open it again from the tray icon.
+• Memory in Report a problem: KoZo notes how much memory it uses every 30 minutes and a few minutes into each game, so a report shows it.
 
-Fixed in 1.17.2
-• Freezes around a game: the save backup before a game starts and after it closes, and the search for where a game saved, could hold KoZo still for up to 4 seconds. They run in the background now.
-• Freeze a minute after KoZo starts: Google Drive backups and KoZo's shortcuts are checked without holding KoZo still.
-• Changing the color: picking another accent color no longer freezes KoZo for a moment.
-• Faster start: Upcoming, Discounts and the list of where games keep their saves are read without holding KoZo still.
+Fixed in 1.17.3
+• Save backups of a deleted game: a game deleted from KoZo and added again, or added on a new PC after opening a KoZo file, now finds its earlier backups and can restore them.
+• Freezes at start: finding each game's saves, reading Steam's achievement files and looking for Epic, GOG and Xbox games no longer hold KoZo still right after it starts.
+• Restoring a backup: putting a big save back no longer freezes KoZo while it copies.
+• Overlay memory: the overlay lets go of the pictures it showed once its messages are gone.
+• Updated parts: Electron and other parts KoZo is built on are updated, with their security fixes.

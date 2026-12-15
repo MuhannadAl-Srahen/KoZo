@@ -670,7 +670,28 @@ function compare(game, id) {
 // folder beside it, verified, then swapped in; a file source is replaced via
 // a temp file. The current save is backed up first (before-restore); if that
 // fails, nothing is touched.
+// Put a restore point back. Without holding the main process (issue #55): the blobs are read
+// and unpacked with fs.promises and zlib's own threads, so a 40 MB save no longer freezes
+// KoZo for seconds. Inside the game's chain (inChain), so no backup of it runs meanwhile.
 function restore(game, id) {
+  return inChain(game, () => restoreNow(game, id))
+}
+
+const gunzipAsync = require('util').promisify(zlib.gunzip)
+async function readBlobAsync(vault, hash) {
+  let file = blobPath(vault, hash)
+  if (!(await fs.promises.access(file).then(() => true, () => false))) {
+    const m = mirrorPathOf(file)
+    if (m && await fs.promises.access(m).then(() => true, () => false)) file = m
+  }
+  const data = await gunzipAsync(await fs.promises.readFile(file))
+  if (crypto.createHash('sha1').update(data).digest('hex') !== hash) throw new Error('A backed up file is damaged')
+  return data
+}
+
+async function restoreNow(game, id) {
+  const fsp = fs.promises
+  const exists = (p) => fsp.access(p).then(() => true, () => false)
   // A running game holds its saves and writes them again on exit, over the restore.
   let running = false
   try { running = require('./processWatcher').getActiveSessions().has(game.id) } catch {}
@@ -685,59 +706,62 @@ function restore(game, id) {
     snap.files = snap.files.filter((_, i) => !plan.skip.has(i))
   }
   // A restore point from another PC can name a drive this one doesn't have.
-  const away = snap.sources.find(src => !fs.existsSync(path.parse(src).root))
-  if (away) throw new Error(`This restore point's save folder is on ${path.parse(away).root}, which this PC doesn't have. Nothing was changed`)
-  const exists = snap.sources.filter(src => fs.existsSync(src))
+  for (const src of snap.sources) {
+    if (!(await exists(path.parse(src).root))) throw new Error(`This restore point's save folder is on ${path.parse(src).root}, which this PC doesn't have. Nothing was changed`)
+  }
+  const present = []
+  for (const src of snap.sources) if (await exists(src)) present.push(src)
   let safety = null
-  if (exists.length) {
-    const r = snapshot(game, snap.sources, 'before-restore')
+  if (present.length) {
+    const r = await takeSnapshot(game, snap.sources, 'before-restore', { startedAt: Date.now() })
     if (r.skipped && !['unchanged', 'empty'].includes(r.skipped)) {
       throw new Error(`Could not back up the current save first (${r.skipped}). Nothing was changed`)
     }
     safety = r.id || null
   }
 
-  snap.sources.forEach((src, s) => {
+  for (let s = 0; s < snap.sources.length; s++) {
+    const src = snap.sources[s]
     const files = snap.files.filter(f => f.s === s)
     const single = files.length === 1 && files[0].p === ''
     if (single) {
-      fs.mkdirSync(path.dirname(src), { recursive: true })
+      await fsp.mkdir(path.dirname(src), { recursive: true })
       const tmp = src + '.kozo-restore'
-      fs.writeFileSync(tmp, readBlob(vault, files[0].h))
-      try { fs.rmSync(src, { force: true }) } catch {}
-      fs.renameSync(tmp, src)
-      return
+      await fsp.writeFile(tmp, await readBlobAsync(vault, files[0].h))
+      await fsp.rm(src, { force: true }).catch(() => {})
+      await fsp.rename(tmp, src)
+      continue
     }
     const stage = src.replace(/[\\/]+$/, '') + '.kozo-restore'
     const old = src.replace(/[\\/]+$/, '') + '.kozo-old'
-    fs.rmSync(stage, { recursive: true, force: true })
-    fs.mkdirSync(stage, { recursive: true })
+    await fsp.rm(stage, { recursive: true, force: true })
+    await fsp.mkdir(stage, { recursive: true })
     for (const f of files) {
       const dest = path.join(stage, ...f.p.split('/'))
-      fs.mkdirSync(path.dirname(dest), { recursive: true })
-      fs.writeFileSync(dest, readBlob(vault, f.h))
-      try { fs.utimesSync(dest, new Date(), new Date(f.m)) } catch {}
+      await fsp.mkdir(path.dirname(dest), { recursive: true })
+      await fsp.writeFile(dest, await readBlobAsync(vault, f.h))
+      await fsp.utimes(dest, new Date(), new Date(f.m)).catch(() => {})
     }
     // Swap. If the live folder can't be moved (the game is running and holds
     // it), stop before anything is lost.
-    fs.rmSync(old, { recursive: true, force: true })
-    if (fs.existsSync(src)) {
-      try { fs.renameSync(src, old) }
+    await fsp.rm(old, { recursive: true, force: true })
+    if (await exists(src)) {
+      try { await fsp.rename(src, old) }
       catch (e) {
-        fs.rmSync(stage, { recursive: true, force: true })
+        await fsp.rm(stage, { recursive: true, force: true })
         throw new Error(`The save folder is in use (is the game still running?). Nothing was changed`)
       }
     } else {
-      fs.mkdirSync(path.dirname(src), { recursive: true })
+      await fsp.mkdir(path.dirname(src), { recursive: true })
     }
-    try { fs.renameSync(stage, src) }
+    try { await fsp.rename(stage, src) }
     catch (e) {
-      if (fs.existsSync(old)) fs.renameSync(old, src)
-      fs.rmSync(stage, { recursive: true, force: true })
+      if (await exists(old)) await fsp.rename(old, src)
+      await fsp.rm(stage, { recursive: true, force: true })
       throw new Error(`Restore failed (${e.message}). Your save was put back as it was`)
     }
-    fs.rmSync(old, { recursive: true, force: true })
-  })
+    await fsp.rm(old, { recursive: true, force: true })
+  }
   logger.info(`saveVault: restored "${game.name}" from ${id}`)
   return { restored: id, safety }
 }

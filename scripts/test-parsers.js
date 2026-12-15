@@ -2934,6 +2934,7 @@ function reportTests() {
   const log = Array.from({ length: 200 }, (_, i) => `[t] [${i % 2 ? 'WARN' : 'INFO'}] line ${i} ${'é'.repeat(60)}`).join('\n')
   const lines = r.pickLines(log)
   check('report: the newest warnings and errors only', lines.length === 60 && lines.every(l => l.includes('WARN')) && lines[59].includes('line 199'))
+  check('report: memory lines go in, other info lines stay out', r.pickLines('[t] [INFO] memory (every 30 min) {"mainMb":60}\n[t] [INFO] Session started {}').length === 1)
   const link = r.issueUrl({ what: 'It broke\nbadly', version: '1.16.5', windows: 'Windows 11', lines })
   const q = new URL(link.url).searchParams
   check('report: the link fits, with the newest lines', link.url.length <= r.MAX_URL && link.lines > 0 && q.get('body').includes('line 199') && !q.get('body').includes('line 81 '), `${link.url.length} ${link.lines}`)

@@ -3476,6 +3476,88 @@ app.whenReady().then(async () => {
   }
   }
 
+  // ── Moving to another PC (a player's question, issue #55): a game uninstalled, removed from the
+  // Library or deleted from KoZo keeps its save backups; one .kozo file brings them to another PC,
+  // where the game, added again, finds its restore points and they restore. LAST: it empties the
+  // library twice (the other PC, with games of its own, then a new one).
+  if (want('movepc')) {
+    const before = errors.length
+    const { dialog, shell } = require('electron')
+    const ipc = require(path.join(root, 'electron', 'ipc.js'))
+    const call = async (ch, ...a) => { const r = await ipc.invoke(ch, ...a); if (!r?.ok) throw new Error(`${ch}: ${r?.error}`); return r.data }
+    const db = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
+    const settings = require(path.join(root, 'electron', 'db', 'queries', 'settings.js'))
+    const saveBackup = require(path.join(root, 'electron', 'services', 'saveBackup.js'))
+    const home = path.join(os.homedir(), `kozo-smoke-move-${process.pid}`)
+    const pack = path.join(home, 'moving.kozo')
+    const real = { save: dialog.showSaveDialog, open: dialog.showOpenDialog, show: shell.showItemInFolder }
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: pack })
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [pack] })
+    shell.showItemInFolder = () => {}
+    const mk = async (name) => {
+      const dir = path.join(home, name.replace(/\s+/g, ''), 'Saves'); fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'slot1.sav'), `${name} progress 42`)
+      const g = await call('games:add', { name, exe_name: `${name.replace(/\s+/g, '')}.exe`, install_path: path.join(home, name.replace(/\s+/g, ''), 'Game'), source: 'manual' })
+      db.prepare('INSERT INTO sessions (game_id, started_at, ended_at, duration_seconds, idle_seconds) VALUES (?,?,?,?,0)').run(g.id, '2026-12-01T10:00:00.000Z', '2026-12-01T12:00:00.000Z', 7200)
+      await call('saves:setPaths', g.id, [dir])
+      await call('saves:backup', g.id)
+      return { id: g.id, name, file: path.join(dir, 'slot1.sav') }
+    }
+    const vaultFolders = (name) => saveBackup.folderNames().filter(n => n.toLowerCase().startsWith(name.toLowerCase()))
+    const findGame = (name) => db.prepare('SELECT * FROM games WHERE name = ?').get(name)
+    const restoreCheck = async (label, name, file) => {
+      const id = findGame(name)?.id ?? (await call('games:add', { name, exe_name: 'x.exe', install_path: path.join(home, 'elsewhere'), source: 'manual' })).id
+      // The newest restore point of the save itself (a restore also keeps a "before-restore" one).
+      const list = ((await call('saves:listBackups', id)).snapshots || []).filter(x => x.reason !== 'before-restore')
+      check(`move: ${label}: the game finds its restore points`, list.length >= 1, `${list.length}; folders ${vaultFolders(name).join(' | ')}`)
+      if (!list.length) return
+      fs.writeFileSync(file, 'ruined')
+      await call('saves:restore', id, list[0].id)
+      check(`move: ${label}: the save comes back`, fs.readFileSync(file, 'utf8') === `${name} progress 42`, fs.readFileSync(file, 'utf8'))
+    }
+    try {
+      const removed = await mk('Move Removed Game')
+      const deleted = await mk('Move Deleted Game')
+      const kept = await mk('Move Uninstalled Game')
+      await call('games:archive', [removed.id])
+      check('move: Remove from Library keeps the play history', db.prepare('SELECT COUNT(*) n FROM sessions WHERE game_id = ?').get(removed.id).n === 1)
+      await call('games:delete', [deleted.id])
+      check('move: Delete from KoZo leaves its save backups on disk', vaultFolders(deleted.name).length === 1, vaultFolders(deleted.name).join(' | '))
+      await restoreCheck('same PC, uninstalled', kept.name, kept.file)
+      await restoreCheck('same PC, deleted then added again', deleted.name, deleted.file)
+      await call('pack:export')
+      check('move: one .kozo file is written', fs.existsSync(pack) && fs.statSync(pack).size > 0)
+
+      // The other PC, with a library of its own: this PC's test games and backups gone, another install.
+      for (const g of [removed, deleted, kept]) db.prepare('DELETE FROM games WHERE name = ?').run(g.name)
+      for (const n of [...vaultFolders(removed.name), ...vaultFolders(deleted.name), ...vaultFolders(kept.name)]) fs.rmSync(path.join(saveBackup.rootPath(), n), { recursive: true, force: true })
+      settings.setSetting('install_id', `smoke-other-pc-${process.pid}`)
+      await call('pack:import')
+      const r1 = findGame(removed.name)
+      check('move: onto a PC with games of its own, a removed game comes with its history', !!r1 && db.prepare('SELECT COUNT(*) n FROM sessions WHERE game_id = ?').get(r1?.id ?? -1).n === 1, JSON.stringify(r1 && { id: r1.id, archived: r1.is_archived }))
+      await restoreCheck('another PC with games, removed', removed.name, removed.file)
+      await restoreCheck('another PC with games, uninstalled', kept.name, kept.file)
+      await restoreCheck('another PC with games, deleted then added', deleted.name, deleted.file)
+
+      // A new PC: nothing in KoZo yet.
+      for (const t of ['achievement_unlocks', 'achievements', 'sessions', 'playthroughs', 'game_list', 'games']) { try { db.prepare(`DELETE FROM ${t}`).run() } catch {} }
+      for (const n of saveBackup.folderNames()) fs.rmSync(path.join(saveBackup.rootPath(), n), { recursive: true, force: true })
+      settings.setSetting('install_id', `smoke-new-pc-${process.pid}`)
+      await call('pack:import')
+      const r2 = findGame(removed.name)
+      check('move: onto a new PC, a removed game comes with its history', !!r2 && db.prepare('SELECT COUNT(*) n FROM sessions WHERE game_id = ?').get(r2?.id ?? -1).n === 1)
+      await restoreCheck('new PC, removed', removed.name, removed.file)
+      await restoreCheck('new PC, uninstalled', kept.name, kept.file)
+      await restoreCheck('new PC, deleted then added', deleted.name, deleted.file)
+    } catch (e) {
+      check('move: ran', false, e.stack || e.message)
+    } finally {
+      dialog.showSaveDialog = real.save; dialog.showOpenDialog = real.open; shell.showItemInFolder = real.show
+      try { fs.rmSync(home, { recursive: true, force: true }) } catch {}
+    }
+    check('move: no errors in the window', errors.length === before, errors.slice(before).join(' | '))
+  }
+
   check('no renderer errors overall', errors.length === 0, errors.join(' | '))
   finish(fail ? 1 : 0)
 }).catch((e) => { check('smoke test ran', false, e.stack || e.message); finish(1) })

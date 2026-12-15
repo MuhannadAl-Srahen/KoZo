@@ -32,7 +32,7 @@ function redact(text, names = []) {
 // The lines worth sending: warnings, errors, freezes and starts, newest last.
 function pickLines(log, max = MAX_LOG_LINES) {
   return String(log || '').split(/\r?\n/)
-    .filter(l => /\] \[(WARN|ERROR)\]/.test(l) || /froze \d+ ms|slow job:|KoZo .*start/i.test(l))
+    .filter(l => /\] \[(WARN|ERROR)\]/.test(l) || /froze \d+ ms|slow job:|KoZo .*start|\] memory \(/i.test(l))
     .slice(-max)
     .map(l => (l.length > 400 ? `${l.slice(0, 400)}…` : l))
 }

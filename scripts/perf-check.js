@@ -110,7 +110,9 @@ function buildLibrary() {
   }
   const db = new D(dbFile)
   if (!fs.existsSync(realDb)) { db.close(); return }   // a fresh profile: the app makes its own tables
-  db.prepare(`DELETE FROM settings WHERE key LIKE 'gdrive%' OR key LIKE 'steam%' OR key IN ('steamgriddb_key','discord_client_id','discord_presence','auto_backup_dir','saves_backup_dir','backup_base','backup_copy_dir','sync_folder','install_id','auto_detect_steam','profile_avatar_path','profile_banner_path')`).run()
+  // PERF_KEEP_STEAM=1: your Steam account settings stay (nothing is sent: the network is off),
+  // to see what a library connected to Steam costs, as the installed app has it.
+  db.prepare(`DELETE FROM settings WHERE key LIKE 'gdrive%' OR (key LIKE 'steam%' AND ${process.env.PERF_KEEP_STEAM === '1' ? '0' : '1'}) OR key IN ('steamgriddb_key','discord_client_id','discord_presence','auto_backup_dir','saves_backup_dir','backup_base','backup_copy_dir','sync_folder','install_id','auto_detect_steam','profile_avatar_path','profile_banner_path')`).run()
   db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('onboarding_done', '1')`).run()
   if (IDLE_SYNC) db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('cloud_token', ?)`).run('raw:' + Buffer.from('perf-token').toString('base64'))
   else db.prepare(`DELETE FROM settings WHERE key = 'cloud_token'`).run()
@@ -355,13 +357,27 @@ app.whenReady().then(async () => {
     const pw = E('services/processWatcher.js')
     const home = path.join(os.homedir(), `kozo-perf-session-${process.pid}`)
     const dir = path.join(home, 'Perf Session Game', 'Binaries', 'Win64')
-    const exe = 'PerfSession-Win64-Shipping.exe'
+    // No game-like name: the KoZo you have installed watches this PC too and would ask about a
+    // "forgotten game" called -Shipping (it did on 2026-12-15).
+    const exe = 'PerfSessionTest.exe'
     const saveDir = path.join(home, 'Saves')
     fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(saveDir, { recursive: true })
     fs.copyFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'PING.EXE'), path.join(dir, exe))
     for (let i = 0; i < 12; i++) fs.writeFileSync(path.join(saveDir, `slot${i}.sav`), crypto.randomBytes(400 * 1024))
     settingsQ.setSetting('saves_backup_dir', path.join(tmp, 'KoZo Backup', 'Saves'))
     settingsQ.setSetting('auto_save_backup_enabled', '1')
+    // PERF_SESSION_TRAY=1: "Hide KoZo in the tray when a game starts" on, and memory as Task
+    // Manager shows it halfway through the session.
+    const trayOn = process.env.PERF_SESSION_TRAY === '1'
+    if (trayOn) settingsQ.setSetting('minimize_on_play', '1')
+    const memNow = () => new Promise((resolve) => {
+      const m = app.getAppMetrics()
+      require('child_process').execFile('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { @(${m.map(x => x.pid).join(',')}) -contains $_.IDProcess } | Select-Object IDProcess, WorkingSetPrivate | ConvertTo-Json -Compress`], { windowsHide: true }, (err, out) => {
+        const ws = new Map(); try { for (const r of [].concat(JSON.parse(out))) ws.set(r.IDProcess, Math.round(r.WorkingSetPrivate / 1048576)) } catch {}
+        const rows = m.map(x => `${ws.get(x.pid) ?? '?'} ${x.type === 'Browser' ? 'main' : x.type === 'Tab' ? 'page' : x.type === 'GPU' ? 'graphics' : x.serviceName ? x.serviceName.replace(/^.*\./, '') : x.type}`)
+        resolve(`${m.reduce((a, x) => a + (ws.get(x.pid) || 0), 0)} MB (${rows.join(', ')})`)
+      })
+    })
     const id = db.prepare(`INSERT INTO games (name, exe_name, install_path, source, is_installed, save_paths) VALUES (?,?,?,?,1,?)`).run('Perf Session Game', exe, path.dirname(path.dirname(dir)), 'manual', JSON.stringify([saveDir])).lastInsertRowid
     const t0 = performance.now()
     const st = []
@@ -373,7 +389,9 @@ app.whenReady().then(async () => {
     let started = false
     for (let i = 0; i < 40 && !started; i++) { pw.nudge(); await sleep(1000); started = [...pw.getActiveSessions().entries()].some(([k, v]) => k == id || v?.game_id == id) }
     mark(started ? 'session started' : 'session NEVER started')
-    await sleep(75000)
+    if (trayOn) { await sleep(5000); mark(`main window: ${main.getMainWindow() && !main.getMainWindow().isDestroyed() ? (main.getMainWindow().isVisible() ? 'still shown' : 'hidden in the tray') : 'gone'}`) }
+    await sleep(trayOn ? 70000 : 75000)
+    if (trayOn) mark(`main window after 70 s: ${main.getMainWindow() && !main.getMainWindow().isDestroyed() ? 'still loaded' : 'unloaded'}; memory ${await memNow()}`)
     child.kill(); mark('game closed')
     for (let i = 0; i < 30 && [...pw.getActiveSessions().entries()].some(([k, v]) => k == id || v?.game_id == id); i++) await sleep(500)
     mark('session ended')
@@ -461,13 +479,24 @@ app.whenReady().then(async () => {
       const metrics = app.getAppMetrics()
       const ws = await privateWs(metrics.map(m => m.pid))
       const rows = metrics.map(m => ({ type: m.type === 'Browser' ? 'background (main)' : m.type === 'Tab' ? 'window' : m.type === 'GPU' ? 'graphics' : m.serviceName ? `${m.type} (${m.serviceName.replace(/^.*\./, '')})` : m.type, pid: m.pid, mb: ws.get(m.pid) ?? null }))
-      samples.push({ label, total: rows.reduce((s, r) => s + (r.mb || 0), 0), rows, heapMb: Math.round(process.memoryUsage().heapUsed / 1048576) })
+      const mu = process.memoryUsage()
+      samples.push({ label, total: rows.reduce((s, r) => s + (r.mb || 0), 0), rows, heapMb: Math.round(mu.heapUsed / 1048576), mu: `heap ${Math.round(mu.heapTotal / 1048576)} MB (used ${Math.round(mu.heapUsed / 1048576)}), outside the heap ${Math.round(mu.external / 1048576)} MB` })
     }
     const bootLookAnswer = recorded ? await ev('window.kozo.ui.bootLook()').catch(() => null) : null
     where = 'tray: window open'
     await ev(`location.hash = '#/'; true`); await sleep(6000)
     await mem('Window open on the Library')
-    for (const h of ['#/game-list', '#/upcoming', '#/deals', '#/activity?tab=overview', '#/profile', '#/']) { await ev(`location.hash = ${JSON.stringify(h)}; true`); await sleep(3500) }
+    const perPage = []
+    for (const h of ['#/game-list', '#/upcoming', '#/deals', '#/activity?tab=overview', '#/profile', '#/']) {
+      await ev(`location.hash = ${JSON.stringify(h)}; true`); await sleep(3500)
+      // PERF_TRAY_PAGES=1: the graphics and window processes after each page.
+      if (process.env.PERF_TRAY_PAGES === '1') {
+        const m = app.getAppMetrics(); const ws = await privateWs(m.map(x => x.pid))
+        const of = (t) => m.filter(x => x.type === t).reduce((a, x) => a + (ws.get(x.pid) || 0), 0)
+        perPage.push(`${h}: graphics ${of('GPU')} MB, window ${of('Tab')} MB`)
+      }
+    }
+    if (perPage.length) console.log('After each page:\n  ' + perPage.join('\n  '))
     await mem('Window open, after 6 pages')
     where = 'tray'
     win.hide()
@@ -495,7 +524,7 @@ app.whenReady().then(async () => {
     if (recorded) fs.writeFileSync(process.env.PERF_RECORD, JSON.stringify({ boot: bootLookAnswer, calls: recorded }))
     console.log(`\nMEMORY, Task Manager's way (private working set, MB). Library: ${REAL ? 'a copy of yours' : `${N_GAMES} test games`}`)
     for (const s of samples) {
-      console.log(`  ${s.label}: ${s.total} MB (background's JavaScript heap ${s.heapMb} MB)`)
+      console.log(`  ${s.label}: ${s.total} MB (background: ${s.mu})`)
       for (const r of s.rows) console.log(`      ${String(r.mb).padStart(5)}  ${r.type}`)
     }
     if (OUT) fs.writeFileSync(OUT, JSON.stringify(samples, null, 1))

@@ -787,8 +787,13 @@ export default function OverlayApp() {
   function dismiss(id) {
     setToasts(q => {
       const next = q.filter(t => t.id !== id)
-      // Hide the overlay window when all toasts are gone
-      if (next.length === 0) window.kozo?.api?.overlay?.hide?.()
+      // Hide the overlay window when all toasts are gone, then let go of the pictures they
+      // drew (game art, achievement icons): the overlay sits through the whole game, and
+      // Task Manager showed its page at 82 MB during Path of Exile 2 (2026-12-15).
+      if (next.length === 0) {
+        window.kozo?.api?.overlay?.hide?.()
+        setTimeout(() => { if (!toastsRef.current.length) window.kozo?.ui?.clearCache?.() }, 2000)
+      }
       return next
     })
   }

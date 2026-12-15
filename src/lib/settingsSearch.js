@@ -13,7 +13,7 @@ export const SETTINGS_TABS = {
 // `more`: inside that tab's More options.
 export const SETTINGS_INDEX = [
   { id: 'startup', tab: 'general', title: 'Launch on startup', keys: 'windows boot start automatically login autostart open' },
-  { id: 'game-start', tab: 'general', title: 'Minimize KoZo when a game starts', keys: 'minimise hide play launch taskbar' },
+  { id: 'game-start', tab: 'general', title: 'Hide KoZo in the tray when a game starts', keys: 'minimize minimise hide tray play launch taskbar memory' },
   { id: 'notifications', tab: 'general', title: 'Windows notifications', keys: 'notify alert alerts toast action center release sale price popup test' },
   { id: 'suggestions', tab: 'general', title: 'Suggestions in the corner', keys: 'suggest hints tips plan next dropped remove carry stale card ask' },
   { id: 'start-minimized', tab: 'general', title: 'Start minimized to tray', more: true, keys: 'tray hidden background quiet boot' },

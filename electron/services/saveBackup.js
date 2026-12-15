@@ -82,10 +82,37 @@ function nameKey(name) { return sanitize(name).toLowerCase() }
 // game's whole backup history behind a fresh "<name> (2)" folder. Snapshots taken
 // before meta.gameId existed have no id and fall back to the name comparison —
 // exactly the behaviour those folders already had.
+// A folder made by a game that is no longer in KoZo here (deleted from KoZo, or the folder came
+// from another PC's .kozo file onto a new PC, where ids start again) goes to the game of the same
+// title: a player deleted a game, added it again or moved to another PC, and its restore points
+// were nowhere (smoke part movepc, 2026-12-15). claimFolder then writes the new id into it.
+function gameIsHere(id) {
+  try { return !!require('../db/database').getDb().prepare('SELECT 1 FROM games WHERE id = ?').get(Number(id)) } catch { return true }
+}
 function ownedBy(owner, gameName, gameId) {
   if (!owner) return true
-  if (owner.gameId != null && gameId != null) return owner.gameId === String(gameId)
+  if (owner.gameId != null && gameId != null) {
+    if (owner.gameId === String(gameId)) return true
+    return !gameIsHere(owner.gameId) && nameKey(owner.gameName) === nameKey(gameName)
+  }
   return nameKey(owner.gameName) === nameKey(gameName)
+}
+// The folder's owner files now name `gameId` (see ownedBy).
+function claimFolder(dir, gameId) {
+  if (gameId == null) return
+  const owner = folderOwner(dir)
+  if (!owner || owner.gameId == null || owner.gameId === String(gameId)) return
+  let entries = []
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+  for (const e of entries) {
+    if (!e.isDirectory()) continue
+    const file = path.join(dir, e.name, 'meta.json')
+    if (!fs.existsSync(file)) continue
+    try { fs.writeFileSync(file, JSON.stringify({ ...readMeta(path.join(dir, e.name)), gameId: Number(gameId) }, null, 2)) } catch {}
+  }
+  ownerIndex.at = 0
+  ownedDirCache.clear()
+  try { require('../logger').info('saveBackup: restore points of an earlier copy of this game taken over', { folder: path.basename(dir), gameId }) } catch {}
 }
 
 // Callers identify a game by NAME (ipc's gameNameOf, autoSaveBackup), so the id
@@ -160,6 +187,7 @@ function gameDir(gameName, gameId = resolveGameId(gameName)) {
     dir = path.join(root, `${base} (${i})`)
   }
   fs.mkdirSync(dir, { recursive: true })
+  claimFolder(dir, gameId)
   ownerIndex.at = 0   // a new folder: the next look reads the backups folder again
   return dir
 }
@@ -174,7 +202,7 @@ function existingGameDir(gameName, gameId = resolveGameId(gameName)) {
     for (let i = 1; i <= 20; i++) {
       const dir = path.join(root, i === 1 ? base : `${base} (${i})`)
       if (!fs.existsSync(dir)) break
-      if (ownedBy(folderOwner(dir), gameName, gameId)) return dir
+      if (ownedBy(folderOwner(dir), gameName, gameId)) { claimFolder(dir, gameId); return dir }
     }
   }
   return null

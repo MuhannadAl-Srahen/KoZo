@@ -35,33 +35,11 @@ export default function EditGameListModal({ item, onClose, onSaved, onDeleted })
   const art = useSteamArt(item.steam_app_id)
   const [confirmingClose, setConfirmingClose] = useState(false)
 
-  // Custom-list membership (Spotify-playlist style, many-to-many).
-  const [lists, setLists]           = useState([])
-  const [memberIds, setMemberIds]   = useState(new Set())
-  const [initialMemberIds, setInitialMemberIds] = useState(new Set())
-
-  useEffect(() => {
-    (async () => {
-      const [listsRes, memberRes] = await Promise.all([
-        window.kozo?.api?.customLists?.list(),
-        window.kozo?.api?.customLists?.listsForItem(item.id),
-      ])
-      if (listsRes?.ok) setLists(listsRes.data ?? [])
-      if (memberRes?.ok) {
-        const ids = new Set(memberRes.data ?? [])
-        setMemberIds(ids)
-        setInitialMemberIds(new Set(ids))
-      }
-    })()
-  }, [item.id])
-
   const dirty =
     name !== item.name ||
     status !== item.status ||
     rating !== (item.rating != null ? String(item.rating) : '') ||
-    (plannedMonth || null) !== (item.planned_month || null) ||
-    memberIds.size !== initialMemberIds.size ||
-    [...memberIds].some(id => !initialMemberIds.has(id))
+    (plannedMonth || null) !== (item.planned_month || null)
 
   // Backdrop / Escape / X: confirm before dropping unsaved edits.
   function requestClose() {
@@ -89,13 +67,6 @@ export default function EditGameListModal({ item, onClose, onSaved, onDeleted })
       setSaving(false)
       setErrors({ save: res?.error || 'Failed to save' })
       return
-    }
-    // Apply list-membership diff, only once the row itself saved.
-    for (const l of lists) {
-      const now = memberIds.has(l.id)
-      const was = initialMemberIds.has(l.id)
-      if (now && !was) await window.kozo?.api?.customLists?.addGame(l.id, item.id)
-      if (!now && was) await window.kozo?.api?.customLists?.removeGame(l.id, item.id)
     }
     setSaving(false)
     onSaved?.()

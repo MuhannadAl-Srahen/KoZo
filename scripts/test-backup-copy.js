@@ -139,7 +139,7 @@ async function main() {
     check('two at once run one after the other', a.id && b.id && a.id !== b.id && a.files === 3 && b.files === 3, JSON.stringify([a, b]))
     check('only the changed file was stored again', fs.readdirSync(path.join(v2, 'blobs')).filter(n => n.endsWith('.gz')).length === 4)
     write(path.join(src, 'slot1.sav'), 'ruined')
-    vault.restore(g2, r1.id)
+    await vault.restore(g2, r1.id)
     check('it restores whole', fs.readFileSync(path.join(src, 'slot1.sav'), 'utf8') === 'save 1 '.repeat(200) && fs.readFileSync(path.join(src, 'slot2.sav'), 'utf8') === 'save 2 '.repeat(200))
     const late = require(path.join(root, 'services', 'vaultWorker.js')).run({ vault: v2, files: [{ i: 0, abs: path.join(src, 'slot1.sav') }], fast: true, deadline: Date.now() - 1, mirrorBlobs: null })
     check('past its budget it stops before the next file', late.tooSlow === true && !Object.keys(late.hashes).length)
@@ -255,10 +255,10 @@ async function main() {
     check('the progress is offered', offer && offer.id === snap.id && offer.crack === 'TENOKE', JSON.stringify(offer))
     runningIds.add(game.id)
     let refused = false
-    try { vault.restore(game, offer.id) } catch (e) { refused = /Close Halls of Torment first/.test(e.message) }
+    try { await vault.restore(game, offer.id) } catch (e) { refused = /Close Halls of Torment first/.test(e.message) }
     check('a restore waits until the game is closed', refused && fs.readFileSync(path.join(tenokeDir, 'HoT_profile.dat'), 'utf8') === 'fresh')
     runningIds.delete(game.id)
-    const r = vault.restore(game, offer.id)
+    const r = await vault.restore(game, offer.id)
     check('the progress lands where the new crack reads', fs.readFileSync(path.join(tenokeDir, 'HoT_profile.dat'), 'utf8') === progress)
     check('the old crack\'s files are untouched', fs.readFileSync(path.join(gse, 'HoT_profile.dat'), 'utf8') === progress)
     const before = vault.listSnapshots(game).find(s => s.id === r.safety)
@@ -296,7 +296,7 @@ async function main() {
     check('OnlineFix: after it, its Saves folder is the one', cs.currentCloudFolder(game) === ofix, cs.currentCloudFolder(game))
     const offer = (await cs.progressOffer(game))
     check('the CODEX progress is offered', offer && offer.id === snap.id, JSON.stringify(offer))
-    vault.restore(game, offer.id)
+    await vault.restore(game, offer.id)
     check('it lands where OnlineFix reads', fs.readFileSync(path.join(ofix, 'save.sav'), 'utf8') === progress)
     process.env.PUBLIC = savedPub
   }
