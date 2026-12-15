@@ -62,6 +62,11 @@ function armDestroyTimer() {
     destroyTimer = null
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
       mainWindow.destroy()
+      // And the caches only its pages use (lib/trayMemory.js), once nothing is playing.
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) return
+        try { require('./services/processWatcher').runWhenIdle('trayMemory', () => require('./lib/trayMemory').release()) } catch {}
+      }, 5000)
     }
   }, UNLOAD_AFTER_HIDDEN_MS)
 }

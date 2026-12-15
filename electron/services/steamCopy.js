@@ -85,7 +85,7 @@ async function switchToSteam(gameId) {
     const vault = require('./saveVault')
     const old = crackSaves.currentCloudFolder(game)
     const folders = [...new Set([...(saveDetect.detect(game) || []).map(f => f.path), ...(old ? [old] : [])])].filter(d => { try { return fs.existsSync(d) } catch { return false } })
-    if (folders.length) vault.snapshot(game, folders, 'before-steam')
+    if (folders.length) await vault.snapshotAsync(game, folders, 'before-steam')
   } catch (e) { logger.warn('steamCopy: restore point before the switch failed', { message: e.message }) }
 
   // 2. The same entry becomes the Steam copy.

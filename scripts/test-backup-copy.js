@@ -120,6 +120,50 @@ async function main() {
   await vault.syncMirror()
   check('it arrives after the game closes', exists(copied, 'snapshots', midGame))
 
+  console.log('\nBackups off the main process (snapshotAsync, issue #55)')
+  {
+    const g2 = { id: 8, name: 'Async Game' }
+    const src = path.join(tmp, 'async-saves')
+    for (let i = 1; i <= 3; i++) write(path.join(src, `slot${i}.sav`), `save ${i} `.repeat(200))
+    write(path.join(src, 'logs', 'debug.log'), 'junk')
+    const v2 = path.join(saves, 'Async Game', 'vault')
+    const r1 = await vault.snapshotAsync(g2, [src], 'after-play')
+    check('a backup is written', r1.files === 3 && exists(v2, 'snapshots', `${r1.id}.json`), JSON.stringify(r1))
+    check('one blob per file, logs left out', fs.readdirSync(path.join(v2, 'blobs')).filter(n => n.endsWith('.gz')).length === 3)
+    const c2 = path.join(dest, 'Saves', 'Async Game', 'vault')
+    check('it reaches the second copy, blobs and restore point', exists(c2, 'snapshots', `${r1.id}.json`) && fs.readdirSync(path.join(c2, 'blobs')).length === 3)
+    const r2 = await vault.snapshotAsync(g2, [src], 'after-play')
+    check('nothing changed: no new restore point', r2.skipped === 'unchanged', JSON.stringify(r2))
+    write(path.join(src, 'slot2.sav'), 'changed')
+    const [a, b] = await Promise.all([vault.snapshotAsync(g2, [src], 'manual'), vault.snapshotAsync(g2, [src], 'manual')])
+    check('two at once run one after the other', a.id && b.id && a.id !== b.id && a.files === 3 && b.files === 3, JSON.stringify([a, b]))
+    check('only the changed file was stored again', fs.readdirSync(path.join(v2, 'blobs')).filter(n => n.endsWith('.gz')).length === 4)
+    write(path.join(src, 'slot1.sav'), 'ruined')
+    vault.restore(g2, r1.id)
+    check('it restores whole', fs.readFileSync(path.join(src, 'slot1.sav'), 'utf8') === 'save 1 '.repeat(200) && fs.readFileSync(path.join(src, 'slot2.sav'), 'utf8') === 'save 2 '.repeat(200))
+    const late = require(path.join(root, 'services', 'vaultWorker.js')).run({ vault: v2, files: [{ i: 0, abs: path.join(src, 'slot1.sav') }], fast: true, deadline: Date.now() - 1, mirrorBlobs: null })
+    check('past its budget it stops before the next file', late.tooSlow === true && !Object.keys(late.hashes).length)
+    busy = true
+    write(path.join(src, 'slot3.sav'), 'during a game')
+    const r3 = await vault.snapshotAsync(g2, [src], 'before-play', { fast: true, maxMs: 4000 })
+    check('while a game runs: backed up, not copied to the second copy', r3.files === 3 && !exists(c2, 'snapshots', `${r3.id}.json`), JSON.stringify(r3))
+    busy = false
+    // Clean-up: an unused blob from earlier goes, one written in the last minutes stays (a
+    // backup in the worker may have stored it before writing its restore point).
+    const oldOrphan = path.join(v2, 'blobs', `${'0'.repeat(40)}.gz`), newOrphan = path.join(v2, 'blobs', `${'1'.repeat(40)}.gz`)
+    write(oldOrphan, 'x'); write(newOrphan, 'y')
+    const hourAgo = new Date(Date.now() - 3600000); fs.utimesSync(oldOrphan, hourAgo, hourAgo)
+    await vault.removeAsync(g2, a.id)
+    check('deleting a restore point removes it', !exists(v2, 'snapshots', `${a.id}.json`))
+    check('an old unused blob is cleaned up, a fresh one kept', !fs.existsSync(oldOrphan) && fs.existsSync(newOrphan))
+    store.save_vault_cap_gb = '0.000001'
+    const before = vault.listSnapshots(g2)
+    const dropped = await vault.enforceCapAsync([g2])
+    const after = vault.listSnapshots(g2)
+    check('over the cap: old automatic restore points go, the newest and manual ones stay', dropped >= 1 && after.some(s => s.id === before[0].id) && after.some(s => s.id === b.id) && !after.some(s => s.id === r1.id), JSON.stringify({ dropped, before: before.map(s => s.id), after: after.map(s => s.id) }))
+    delete store.save_vault_cap_gb
+  }
+
   console.log('\nGame running')
   write(path.join(saves, 'Game A', 'vault', 'blobs', 'ddd.gz'), 'blob-d')
   busy = true

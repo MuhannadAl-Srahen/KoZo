@@ -155,4 +155,6 @@ async function getNews(appid, { force = false } = {}) {
   }
 }
 
-module.exports = { getNews, newsBlocks, shapeNews, excerptOf }
+function dropMemory() { cache.clear(); return true }
+
+module.exports = { dropMemory, getNews, newsBlocks, shapeNews, excerptOf }

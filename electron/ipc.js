@@ -63,9 +63,15 @@ setInterval(() => {
     const jobs = slowJob.since(late + 1500).map(j => `${j.name} ${j.ms} ms`)
     // Async jobs still going on (slowJob.track): a freeze inside one's later steps.
     const running = [...new Set(slowJob.active())].slice(-8)
-    logger.warn(`main: froze ${late} ms`, { requests: [...new Set(calls)].slice(-8), jobs: jobs.slice(-8), running })
+    // Where the main thread was stuck (lib/stallCatcher.js, freezes over 0.7 s): its message
+    // can arrive just after this tick, so the line waits a moment for it.
+    setTimeout(() => {
+      const where = require('./lib/stallCatcher').whereFor(now, late)
+      logger.warn(`main: froze ${late} ms`, { requests: [...new Set(calls)].slice(-8), jobs: jobs.slice(-8), running, ...(where ? { where } : {}) })
+    }, 150)
   }
 }, 250).unref()
+require('./lib/stallCatcher').start()
 function handle(channel, fn) {
   handlers.set(channel, fn)
   ipcMain.handle(channel, async (_, ...args) => {
@@ -502,11 +508,11 @@ handle('saves:find', (gameId) => {
 })
 handle('saves:setPaths', (gameId, paths) => require('./services/autoSaveBackup').setSavePaths(saveGame(gameId).id, paths))
 // Back up now: the confirmed locations, or one given path.
-handle('saves:backup', (gameId, sourcePath) => {
+handle('saves:backup', async (gameId, sourcePath) => {
   const game = saveGame(gameId)
   const paths = sourcePath ? [sourcePath] : require('./services/autoSaveBackup').resolvePaths(game)
   if (!paths.length) throw new Error('Confirm where this game keeps its saves first')
-  const r = require('./services/saveVault').snapshot(game, paths, 'manual')
+  const r = await require('./services/saveVault').snapshotAsync(game, paths, 'manual')
   if (r.skipped) throw new Error(r.skipped === 'empty' ? 'That save folder is empty' : `Nothing backed up (${r.skipped})`)
   return r
 })
@@ -536,7 +542,7 @@ handle('games:dismissSteamCopy', (gameId) => require('./services/steamCopy').dis
 
 handle('saves:dismissOffer', (gameId) => { require('./services/crackSaves').dismissOffer(saveGame(gameId)); return true })
 handle('saves:restore', (gameId, id) => require('./services/saveVault').restore(saveGame(gameId), id))
-handle('saves:deleteBackup', (gameId, id) => require('./services/saveVault').remove(saveGame(gameId), id))
+handle('saves:deleteBackup', (gameId, id) => require('./services/saveVault').removeAsync(saveGame(gameId), id))
 handle('saves:export', async (gameId, id) => {
   const { app } = require('electron')
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -914,7 +920,7 @@ handle('saves:backupAll', async () => {
     try { paths = resolvePaths(g) } catch {}
     if (!paths.length) { results.push({ name: g.name, status: 'no_saves' }); continue }
     try {
-      const r = vault.snapshot(g, paths, 'manual')
+      const r = await vault.snapshotAsync(g, paths, 'manual')
       results.push({ name: g.name, status: r.skipped ? 'no_saves' : 'ok', files: r.files })
     } catch (e) {
       results.push({ name: g.name, status: 'error', error: e.message })
@@ -1030,8 +1036,9 @@ async function doLaunch(id) {
   const game = gamesQ.getGame(id)
   if (!game) throw new Error('Game not found')
   // Back up the save before the game can touch it (quick: unchanged files are
-  // already stored; gives up after a few seconds rather than delay the launch).
-  try { require('./services/autoSaveBackup').beforePlay(game) } catch {}
+  // already stored; gives up after a few seconds rather than delay the launch). It runs
+  // off the main process now, so KoZo keeps answering while it waits (issue #55).
+  try { await require('./services/autoSaveBackup').beforePlayWithin(game) } catch {}
 
   const fs = require('fs')
 
@@ -2685,32 +2692,36 @@ async function fillMissingArt() {
   const settingsQ = require('./db/queries/settings')
   const steamApi = require('./services/steamApi')
   const sgdb = require('./services/steamGridDb')
-  const has = (p) => { try { return !!p && fsx.existsSync(p) } catch { return false } }
+  // Looked at without waiting on the disk: a check per game before the first await held
+  // KoZo still up to 1.5 s at a start in the maker's logs (issue #55).
+  const has = (p) => (p ? fsx.promises.access(p).then(() => true, () => false) : Promise.resolve(false))
   let tried = {}
   try { tried = JSON.parse(settingsQ.getSetting('art_missing_tried') || '{}') } catch {}
   const now = Date.now()
-  const rows = require('./db/database').getDb().prepare('SELECT * FROM games').all()
-    .filter(g => !has(g.banner_local_path) || (g.steam_app_id && !has(g.hero_local_path)))
-    .filter(g => !tried[g.id] || now - tried[g.id] > 3 * 86400000)
+  const rows = []
+  for (const g of require('./db/database').getDb().prepare('SELECT * FROM games').all()) {
+    if (tried[g.id] && now - tried[g.id] <= 3 * 86400000) continue
+    if (!(await has(g.banner_local_path)) || (g.steam_app_id && !(await has(g.hero_local_path)))) rows.push(g)
+  }
   let changed = 0
   for (const g of rows) {
     if (require('./services/processWatcher').isSessionActive()) break
     let got = false
     if (g.steam_app_id) {
-      if (!has(g.banner_local_path)) {
+      if (!(await has(g.banner_local_path))) {
         try {
           const p = await steamApi.downloadBanner(g.steam_app_id, g.id)
           require('./db/database').getDb().prepare('UPDATE games SET banner_local_path = ?, banner_rev = COALESCE(banner_rev, 0) + 1 WHERE id = ?').run(p, g.id)
           got = true
         } catch {}
       }
-      if (!has(g.hero_local_path)) {
+      if (!(await has(g.hero_local_path))) {
         try { await steamApi.downloadHero(g.steam_app_id, g.id); got = true } catch {}
       }
     }
     const fresh = require('./db/database').getDb().prepare('SELECT * FROM games WHERE id = ?').get(g.id)
     if (!fresh) continue   // deleted while this pass was running
-    if (!has(fresh.banner_local_path) && await sgdb.autoArt(fresh)) got = true
+    if (!(await has(fresh.banner_local_path)) && await sgdb.autoArt(fresh)) got = true
     if (got) { changed++; broadcast('game:updated', g.id); delete tried[g.id] }
     else tried[g.id] = now
   }

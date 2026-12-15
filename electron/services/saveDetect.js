@@ -179,33 +179,38 @@ const SKIP_TOP = new Set(['microsoft', 'packages', 'temp', 'google', 'mozilla', 
   'riot games', 'battle.net', 'blizzard entertainment', 'ubisoft game launcher', 'origin', 'ea desktop', 'electronic arts',
   'gog.com', 'galaxy', 'overwolf', 'medal', 'obs-studio', 'squirreltemp', 'history', 'temporary internet files', 'iconcache.db'])
 
-// Files changed between `from` and `to` (ms) under the save roots. Bounded by
-// depth, entries and time so it can't stall anything.
-function changedFiles(game, from, to, { maxMs = 4000, maxEntries = 80000 } = {}) {
+// Files changed between `from` and `to` (ms) under the save roots, read without making the main
+// process wait: the walk (up to 80,000 entries through AppData, Documents and Saved Games) was
+// synchronous with a 4 s budget, so it held KoZo still for up to 4 s about 30 s after a game
+// closed (issue #55; 0.45 s on this PC's small profile). Bounded by depth, entries and time.
+async function changedFiles(game, from, to, { maxMs = 15000, maxEntries = 80000 } = {}) {
   const started = Date.now()
   let seen = 0
   const out = []
   let backupRoot = null
   try { backupRoot = path.resolve(require('./saveBackup').rootPath()).toLowerCase() } catch {}
+  const breathe = require('../lib/yieldEvery').yieldEvery()
   for (const root of saveRoots(game)) {
-    const walk = (dir, rel, depth) => {
+    const walk = async (dir, rel, depth) => {
       if (depth > 5 || seen > maxEntries || Date.now() - started > maxMs) return
-      for (const e of safeList(dir)) {
-        if (++seen > maxEntries) return
+      let entries = []
+      try { entries = await fs.promises.readdir(dir, { withFileTypes: true }) } catch { return }
+      const files = []
+      for (const e of entries) {
+        if (++seen > maxEntries) break
         const abs = path.join(dir, e.name)
         if (depth === 0 && SKIP_TOP.has(e.name.toLowerCase())) continue
         if (backupRoot && abs.toLowerCase().startsWith(backupRoot)) continue
         const r = rel ? `${rel}/${e.name}` : e.name
-        if (e.isDirectory()) { if (!JUNK_DIRS.test(r)) walk(abs, r, depth + 1) }
-        else if (e.isFile() && !JUNK_EXT.test(e.name)) {
-          try {
-            const m = fs.statSync(abs).mtimeMs
-            if (m >= from && m <= to) out.push({ root, rel: r })
-          } catch {}
-        }
+        if (e.isDirectory()) { if (!JUNK_DIRS.test(r)) await walk(abs, r, depth + 1) }
+        else if (e.isFile() && !JUNK_EXT.test(e.name)) files.push({ abs, r })
       }
+      // A folder's files are looked at together, then kept in the folder's own order.
+      const times = await Promise.all(files.map(f => fs.promises.stat(f.abs).then(st => st.mtimeMs, () => null)))
+      files.forEach((f, k) => { const m = times[k]; if (m != null && m >= from && m <= to) out.push({ root, rel: f.r }) })
+      await breathe()
     }
-    walk(root, '', 0)
+    await walk(root, '', 0)
   }
   return out
 }
@@ -245,12 +250,12 @@ function pickChangedFolders(files, { score, installPath = null }) {
 }
 
 // After a session: learn where the game saved. Adds to the confirmed paths.
-function learnFromSession(game, startedAt, endedAt) {
+async function learnFromSession(game, startedAt, endedAt) {
   try {
     const from = new Date(startedAt).getTime() - 60000
     const to = (endedAt ? new Date(endedAt).getTime() : Date.now()) + 180000
     if (!Number.isFinite(from)) return []
-    const files = changedFiles(game, from, to)
+    const files = await changedFiles(game, from, to)
     const { buildMatcher } = require('./saveFinder')
     // The game's Unreal code name (Khazan's BBQ) is as good as its title.
     const base = buildMatcher(game)

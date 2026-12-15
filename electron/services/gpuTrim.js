@@ -20,9 +20,11 @@ const logger = require('../logger')
 
 const WAIT_MS = 30 * 1000                  // after the last window went away
 const MIN_GAP_MS = 2 * 60 * 60 * 1000      // between two restarts
-// Below this, leave it alone (a fresh one holds about 30). It was 150, and a first evening's use
-// ends just under that: 141 MB stayed for as long as KoZo sat in the tray.
-const MIN_MB = 90
+// Below this, leave it alone (a fresh one holds about 20 to 30). It was 150, and a first evening's
+// use ends just under that: 141 MB stayed for as long as KoZo sat in the tray. Then 90, and a
+// copy of the maker's library after six pages left 77 MB there (2026-12-15), against 21 MB in
+// a run where it was ended: the tray at 143 MB instead of 85.
+const MIN_MB = 50
 
 let timer = null
 let lastAt = 0

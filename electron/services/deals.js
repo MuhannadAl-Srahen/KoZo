@@ -100,6 +100,14 @@ function loadDisk() {
     for (const [k, v] of Object.entries(d?.unknownIds || {})) if (Date.now() - v < UNKNOWN_TTL) unknownAt.set(Number(k), v)
   } catch {}
 }
+// In the tray (lib/trayMemory.js): the stored answer is read again from its file when asked.
+// Price alerts and sale news read it through loadDisk, so nothing waits on the window.
+function dropMemory() {
+  if (running) return false
+  cache = null; diskRead = false
+  lowCache.clear(); genreCache.clear()
+  return true
+}
 function saveDisk() {
   try {
     fs.writeFileSync(cacheFile(), JSON.stringify({ ...cache, ids: Object.fromEntries(gameIdOf), unknownIds: Object.fromEntries(unknownAt) }))
@@ -1035,7 +1043,7 @@ function start() {
   timer = setInterval(tick, 6 * 60 * 60 * 1000)
 }
 
-module.exports = { getDeals, moreDeals, dealsByGenre, saleMap, stored, gamePrices, priceHistory, setTarget, refreshAlerts, lowInfo, markSeen, unseen, start, dealScore, wellReviewed, tasteMatch, tasteVector, forgetTaste, lowState, moneyText, targetState, alertChanges, cursorDone, freshIds,
+module.exports = { dropMemory, getDeals, moreDeals, dealsByGenre, saleMap, stored, gamePrices, priceHistory, setTarget, refreshAlerts, lowInfo, markSeen, unseen, start, dealScore, wellReviewed, tasteMatch, tasteVector, forgetTaste, lowState, moneyText, targetState, alertChanges, cursorDone, freshIds,
   listChanged, listState, removeFromList, currentView, ccFromCookies, storeCountry,
   alertAtLowest, isUsd, cheaperStore, lowestTarget, alertFixes, saleNews, unseenDetails, steamFloor,
   // For the checks in scripts/: what a price check says, without a store request.

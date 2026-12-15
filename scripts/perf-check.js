@@ -60,9 +60,14 @@ if (!ONLINE) process.env.HTTPS_PROXY = process.env.HTTP_PROXY = 'http://127.0.0.
 let where = 'start'
 const ipcStats = {}
 const realHandle = ipcMain.handle.bind(ipcMain)
+// PERF_RECORD=file.json: every answer the window got, kept to replay the same pages elsewhere
+// (the WebView2 comparison in the scratchpad). Stays on this PC; it holds your library.
+const recorded = process.env.PERF_RECORD ? [] : null
 ipcMain.handle = (ch, fn) => realHandle(ch, async (...a) => {
   const t = performance.now()
-  try { return await fn(...a) } finally {
+  let out
+  try { out = await fn(...a); return out } finally {
+    if (recorded && recorded.length < 20000) { try { recorded.push({ ch, args: JSON.parse(JSON.stringify(a.slice(1))), out: JSON.parse(JSON.stringify(out ?? null)) }) } catch {} }
     const d = performance.now() - t
     const s = ipcStats[ch] || (ipcStats[ch] = { n: 0, total: 0, max: 0, maxAt: '' })
     s.n++; s.total += d
@@ -334,6 +339,245 @@ app.whenReady().then(async () => {
       console.log(`    typing: ${x.typing.join(' ')} | deleting: ${x.deleting.join(' ')}`)
     }
     if (OUT) fs.writeFileSync(OUT, JSON.stringify({ items, count, results }, null, 1))
+    app.isQuitting = true
+    return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 500)
+  }
+
+  // PERF_SESSION=1: a whole play session, a harmless Windows program run under a game's name:
+  // KoZo sees it start, tracks 75 s, sees it end, then the after-play backup 30 s later. Every
+  // stall of the main process on the way, with the freeze lines (and their "where") from the
+  // log (issue #55: freezes around a game's start and end that had no name).
+  if (process.env.PERF_SESSION === '1') {
+    const E = (p) => require(path.join(root, 'electron', ...p.split('/')))
+    const { spawn } = require('child_process')
+    const db = E('db/database.js').getDb()
+    const settingsQ = E('db/queries/settings.js')
+    const pw = E('services/processWatcher.js')
+    const home = path.join(os.homedir(), `kozo-perf-session-${process.pid}`)
+    const dir = path.join(home, 'Perf Session Game', 'Binaries', 'Win64')
+    const exe = 'PerfSession-Win64-Shipping.exe'
+    const saveDir = path.join(home, 'Saves')
+    fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(saveDir, { recursive: true })
+    fs.copyFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'PING.EXE'), path.join(dir, exe))
+    for (let i = 0; i < 12; i++) fs.writeFileSync(path.join(saveDir, `slot${i}.sav`), crypto.randomBytes(400 * 1024))
+    settingsQ.setSetting('saves_backup_dir', path.join(tmp, 'KoZo Backup', 'Saves'))
+    settingsQ.setSetting('auto_save_backup_enabled', '1')
+    const id = db.prepare(`INSERT INTO games (name, exe_name, install_path, source, is_installed, save_paths) VALUES (?,?,?,?,1,?)`).run('Perf Session Game', exe, path.dirname(path.dirname(dir)), 'manual', JSON.stringify([saveDir])).lastInsertRowid
+    const t0 = performance.now()
+    const st = []
+    { let last = performance.now(); setInterval(() => { const now = performance.now(); if (now - last - 20 > 80) st.push({ at: +((now - t0) / 1000).toFixed(1), ms: ms(now - last - 20) }); last = now }, 20).unref() }
+    const marks = []
+    const mark = (m) => marks.push(`${((performance.now() - t0) / 1000).toFixed(1)} s ${m}`)
+    const child = spawn(path.join(dir, exe), ['-n', '120', '127.0.0.1'], { stdio: 'ignore', windowsHide: true })
+    mark('game started')
+    let started = false
+    for (let i = 0; i < 40 && !started; i++) { pw.nudge(); await sleep(1000); started = [...pw.getActiveSessions().entries()].some(([k, v]) => k == id || v?.game_id == id) }
+    mark(started ? 'session started' : 'session NEVER started')
+    await sleep(75000)
+    child.kill(); mark('game closed')
+    for (let i = 0; i < 30 && [...pw.getActiveSessions().entries()].some(([k, v]) => k == id || v?.game_id == id); i++) await sleep(500)
+    mark('session ended')
+    await sleep(45000)
+    const snaps = db.prepare('SELECT COUNT(*) n FROM sessions WHERE game_id = ?').get(id).n
+    mark(`sessions recorded: ${snaps}`)
+    let froze = []
+    try { for (const f of fs.readdirSync(path.join(tmp, 'logs'))) for (const l of fs.readFileSync(path.join(tmp, 'logs', f), 'utf8').split('\n')) if (/main: froze|saveVault: .*backup|slow job/.test(l)) froze.push(l.replace(/^\[[^\]]+\] /, '').slice(0, 260)) } catch {}
+    console.log('\nPLAY SESSION')
+    for (const m of marks) console.log('  ' + m)
+    console.log(`  stalls over 80 ms: ${st.map(s => `${s.ms} ms at ${s.at} s`).join(', ') || 'none'}`)
+    for (const l of froze) console.log('  log: ' + l)
+    try { fs.rmSync(home, { recursive: true, force: true }) } catch {}
+    app.isQuitting = true
+    return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 500)
+  }
+
+  // PERF_SAVES=1 (with PERF_REAL=1): finding each game's saves (saveDetect.confirmFor, "save
+  // finder: one game" up to 662 ms in the maker's log), split into finding and sizing. Reads only.
+  if (process.env.PERF_SAVES === '1') {
+    const E = (p) => require(path.join(root, 'electron', ...p.split('/')))
+    const sd = E('services/saveDetect.js')
+    const games = E('db/database.js').getDb().prepare('SELECT * FROM games WHERE is_archived = 0').all()
+    console.log(`\nSAVE FINDER, ${games.length} games (run twice: cold, then warm)`)
+    for (let run = 1; run <= 2; run++) {
+      let dSum = 0, sSum = 0
+      for (const g of games) {
+        let t = performance.now(); let found = []
+        try { found = sd.detect(g).map(f => f.path) } catch {}
+        const d = performance.now() - t
+        t = performance.now(); for (const p of found) { try { sd.saveBytes(p, 1024 ** 3) } catch {} }
+        const s = performance.now() - t
+        dSum += d; sSum += s
+        if (run === 1 && d + s > 40) console.log(`  ${String(ms(d)).padStart(5)} ms finding, ${String(ms(s)).padStart(5)} ms sizing ${found.length} folder(s)  ${g.name}`)
+      }
+      console.log(`  run ${run}: finding ${ms(dSum)} ms, sizing ${ms(sSum)} ms in all`)
+    }
+    app.isQuitting = true
+    return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 500)
+  }
+
+  // PERF_STEAM=1 (with PERF_REAL=1): the start's Steam stats sweep, one game at a time, with the
+  // longest stall of each (issue #55: "startupCatchUp: Steam stats files 440 ms"). Reads this
+  // PC's Steam files, never writes them; unlocks found go into the throwaway copy only.
+  if (process.env.PERF_STEAM === '1') {
+    const E = (p) => require(path.join(root, 'electron', ...p.split('/')))
+    const ssw = E('services/steamStatsWatcher.js')
+    const db = E('db/database.js').getDb()
+    const games = db.prepare('SELECT id, name FROM games WHERE steam_app_id IS NOT NULL AND IFNULL(is_cracked,0) != 1').all()
+    console.log(`\nSTEAM STATS SWEEP, ${games.length} Steam games, Steam at ${ssw.getSteamPath() ? 'found' : 'not found'}`)
+    if (process.env.PERF_PROFILE === '1') { profiler = new (require('inspector').Session)(); profiler.connect(); profiler.post('Profiler.enable'); profiler.post('Profiler.setSamplingInterval', { interval: 200 }); profiler.post('Profiler.start') }
+    for (const g of games) {
+      let worst = 0, last = performance.now()
+      const iv = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last - 10); last = now }, 10)
+      const t = performance.now()
+      let syncMs = 0, r = null
+      try { const p = ssw.scanGameOnce(g.id); syncMs = performance.now() - t; r = await p } catch (e) { r = { error: e.message } }
+      const total = performance.now() - t
+      await sleep(50); clearInterval(iv)
+      console.log(`  ${String(ms(syncMs)).padStart(5)} ms before its first wait, ${String(ms(total)).padStart(5)} ms in all, longest stall ${ms(Math.max(worst, syncMs))} ms  ${g.name}${r?.added ? ` (+${r.added})` : ''}`)
+    }
+    const top = await stopProfile()
+    if (top) { console.log('Longest functions:'); for (const l of top.slice(0, 15)) console.log('  ' + l) }
+    app.isQuitting = true
+    return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 500)
+  }
+
+  // PERF_TRAY=1 (with PERF_REAL=1 PERF_CACHES=1 for your own library): memory as Task Manager
+  // shows it (each process's private working set), with the window open, then in the tray:
+  // KoZo unloads the window 60 s after it is hidden and may end the graphics process 30 s
+  // later (gpuTrim). PERF_TRAY_SEC: how long it stays in the tray (default 150).
+  if (process.env.PERF_TRAY === '1') {
+    const { execFile } = require('child_process')
+    const privateWs = (pids) => new Promise((resolve) => {
+      execFile('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { @(${pids.join(',')}) -contains $_.IDProcess } | Select-Object IDProcess, WorkingSetPrivate | ConvertTo-Json -Compress`], { windowsHide: true }, (err, out) => {
+        const m = new Map()
+        try { for (const r of [].concat(JSON.parse(out))) m.set(r.IDProcess, Math.round(r.WorkingSetPrivate / 1048576)) } catch {}
+        resolve(m)
+      })
+    })
+    const samples = []
+    const mem = async (label) => {
+      if (!win.isDestroyed()) await ev('window.gc && window.gc(); true').catch(() => {})
+      await sleep(2500)
+      const metrics = app.getAppMetrics()
+      const ws = await privateWs(metrics.map(m => m.pid))
+      const rows = metrics.map(m => ({ type: m.type === 'Browser' ? 'background (main)' : m.type === 'Tab' ? 'window' : m.type === 'GPU' ? 'graphics' : m.serviceName ? `${m.type} (${m.serviceName.replace(/^.*\./, '')})` : m.type, pid: m.pid, mb: ws.get(m.pid) ?? null }))
+      samples.push({ label, total: rows.reduce((s, r) => s + (r.mb || 0), 0), rows, heapMb: Math.round(process.memoryUsage().heapUsed / 1048576) })
+    }
+    const bootLookAnswer = recorded ? await ev('window.kozo.ui.bootLook()').catch(() => null) : null
+    where = 'tray: window open'
+    await ev(`location.hash = '#/'; true`); await sleep(6000)
+    await mem('Window open on the Library')
+    for (const h of ['#/game-list', '#/upcoming', '#/deals', '#/activity?tab=overview', '#/profile', '#/']) { await ev(`location.hash = ${JSON.stringify(h)}; true`); await sleep(3500) }
+    await mem('Window open, after 6 pages')
+    where = 'tray'
+    win.hide()
+    await sleep(30000)
+    await mem('Closed to the tray, 30 s later (window still loaded)')
+    await sleep(Math.max(0, (Number(process.env.PERF_TRAY_SEC) || 150) * 1000 - 30000))
+    await mem(`In the tray, ${Number(process.env.PERF_TRAY_SEC) || 150} s later (window unloaded)`)
+    // Back from the tray, then an overlay message: each with its stalls (issue #55: freezes as
+    // the window opened, and as the overlay came up).
+    const stallsDuring = async (fn, waitMs) => {
+      const st = []; let last = performance.now()
+      const iv = setInterval(() => { const now = performance.now(); if (now - last - 20 > 80) st.push(ms(now - last - 20)); last = now }, 20)
+      fn(); await sleep(waitMs); clearInterval(iv)
+      return st
+    }
+    where = 'tray: window opened again'
+    const reopen = await stallsDuring(() => main.showFromAnywhere(), 8000)
+    where = 'tray: overlay message'
+    win.hide && main.getMainWindow()?.hide()
+    const overlay = await stallsDuring(() => require(path.join(root, 'electron', 'overlayWindow.js')).sendNotice({ title: 'Test', body: 'A test message' }), 6000)
+    let trayLog = []
+    try { for (const f of fs.readdirSync(path.join(tmp, 'logs'))) for (const l of fs.readFileSync(path.join(tmp, 'logs', f), 'utf8').split('\n')) if (/tray:|main: froze/.test(l)) trayLog.push(l.replace(/^\[[^\]]+\] /, '').slice(0, 260)) } catch {}
+    console.log(`\nWindow opened again from the tray: stalls ${reopen.join(', ') || 'none'} ms; overlay message: ${overlay.join(', ') || 'none'} ms`)
+    for (const l of trayLog) console.log('  log: ' + l)
+    if (recorded) fs.writeFileSync(process.env.PERF_RECORD, JSON.stringify({ boot: bootLookAnswer, calls: recorded }))
+    console.log(`\nMEMORY, Task Manager's way (private working set, MB). Library: ${REAL ? 'a copy of yours' : `${N_GAMES} test games`}`)
+    for (const s of samples) {
+      console.log(`  ${s.label}: ${s.total} MB (background's JavaScript heap ${s.heapMb} MB)`)
+      for (const r of s.rows) console.log(`      ${String(r.mb).padStart(5)}  ${r.type}`)
+    }
+    if (OUT) fs.writeFileSync(OUT, JSON.stringify(samples, null, 1))
+    app.isQuitting = true
+    return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 500)
+  }
+
+  // PERF_BACKUP=1: game-save backups and the Google Drive plan, each timed with the longest
+  // stall of the main process while it ran (issue #55: a 40 MB save folder froze KoZo up to
+  // 4.75 s after a session, and the before-play backup about 4 s at a game's start).
+  if (process.env.PERF_BACKUP === '1') {
+    const E = (p) => require(path.join(root, 'electron', ...p.split('/')))
+    const settingsQ = E('db/queries/settings.js')
+    const db = E('db/database.js').getDb()
+    settingsQ.setSetting('saves_backup_dir', path.join(tmp, 'KoZo Backup', 'Saves'))
+    settingsQ.setSetting('auto_save_backup_enabled', '1')
+    const game = db.prepare('SELECT * FROM games ORDER BY id LIMIT 1').get()
+    const saveDir = path.join(tmp, 'Saves', 'Perf Game')
+    // 30 files, 40 MB, made of a few thousand repeated pieces with noise between: about as
+    // compressible as real saves, and the slowest kind for gzip's strongest level.
+    const tokens = [...Array(4096)].map(() => Buffer.from([...Array(8)].map(() => rnd(256))))
+    const writeSaves = (round) => {
+      fs.mkdirSync(saveDir, { recursive: true })
+      const sizes = [12, 12, ...Array(28).fill(16 / 28)].map(mb => Math.round(mb * 1048576))
+      sizes.forEach((n, i) => {
+        const b = Buffer.alloc(n)
+        for (let o = 0; o < n; o += 8) { if (rnd(5) === 0) b[o] = rnd(256); else tokens[(rnd(4096) + round) % 4096].copy(b, o) }
+        fs.writeFileSync(path.join(saveDir, `slot${i}.sav`), b)
+      })
+    }
+    writeSaves(1)
+    db.prepare('UPDATE games SET save_paths = ? WHERE id = ?').run(JSON.stringify([saveDir]), game.id)
+    const results = []
+    const measure = async (name, fn) => {
+      where = `backups: ${name}`
+      await sleep(300)   // this script's own file writing just before is not the step's stall
+      // PERF_PROFILE=1: the main process's longest functions during each step.
+      if (process.env.PERF_PROFILE === '1') {
+        profiler = new (require('inspector').Session)(); profiler.connect()
+        profiler.post('Profiler.enable'); profiler.post('Profiler.setSamplingInterval', { interval: 500 }); profiler.post('Profiler.start')
+      }
+      const s0 = stalls.length, t = performance.now()
+      const when = []
+      { let last = performance.now(); var iv = setInterval(() => { const now = performance.now(); if (now - last - 20 > 80) when.push(`${ms(now - last - 20)} ms at ${ms(now - t)}`); last = now }, 20) }
+      let r = null
+      try { r = await fn() } catch (e) { r = { error: e.message } }
+      const took = ms(performance.now() - t)
+      await sleep(400)
+      clearInterval(iv)
+      if (process.env.PERF_BACKUP_WHEN === '1') console.log(`${name}: stalls ${when.join(', ') || 'none'}`)
+      const top = await stopProfile()
+      if (top) console.log(`${name}, longest functions:\n  ${top.slice(0, 8).join('\n  ')}`)
+      const st = stalls.slice(s0).map(s => s.ms)
+      results.push({ name, ms: took, worst: Math.max(0, ...st), stalls: st, result: r?.error || r?.skipped || (r?.files != null ? `${r.files} files` : r?.games ? `${r.games.length} game(s)` : r == null ? 'nothing' : 'done') })
+    }
+    const ipc = E('ipc.js')
+    await measure('before-play, every file new (4 s budget)', () => E('services/autoSaveBackup.js').beforePlay(game))
+    await measure('full backup, every file new', () => ipc.invoke('saves:backup', game.id).then(r => (r.ok ? r.data : { error: r.error })))
+    writeSaves(2)
+    await measure('full backup, every file changed', () => ipc.invoke('saves:backup', game.id).then(r => (r.ok ? r.data : { error: r.error })))
+    await measure('full backup, nothing changed', () => ipc.invoke('saves:backup', game.id).then(r => (r.ok ? r.data : { error: r.error })))
+    // 150 restore points for the Drive plan, copies of the newest.
+    const vault = E('services/saveVault.js')
+    const snaps = path.join(E('services/saveBackup.js').gameDir(game.name, String(game.id)), 'vault', 'snapshots')
+    const newest = fs.readdirSync(snaps).filter(n => n.endsWith('.json')).sort().pop()
+    const snap = JSON.parse(fs.readFileSync(path.join(snaps, newest), 'utf8'))
+    for (let i = 0; i < 150; i++) { const id = `2026-11-${String(1 + (i % 28)).padStart(2, '0')}T00-00-${String(i).padStart(3, '0')}Z_auto`; fs.writeFileSync(path.join(snaps, `${id}.json`), JSON.stringify({ ...snap, id, reason: 'auto' })) }
+    await measure(`Google Drive plan, ${vault.listSnapshots(game).length} restore points`, () => E('services/googleDrive.js').localPlan())
+    // The stall catcher (electron/lib/stallCatcher.js): a freeze made on purpose here must be
+    // named in the log by this function's name.
+    await sleep(11000)   // the watchdog writes one line per 10 s at most
+    ;(function heldOnPurposeForTheStallCatcher() { const t = Date.now(); while (Date.now() - t < 1500) {} })()
+    await sleep(2000)
+    let caught = null
+    try {
+      const logs = path.join(tmp, 'logs')
+      for (const f of fs.readdirSync(logs)) for (const l of fs.readFileSync(path.join(logs, f), 'utf8').split('\n')) { if (/main: froze/.test(l) && /heldOnPurposeForTheStallCatcher/.test(l)) caught = l; else if (/froze|stallCatcher/.test(l) && process.env.PERF_BACKUP_WHEN === '1') console.log('  log: ' + l.slice(0, 300)) }
+    } catch {}
+    console.log(`\nStall catcher: ${caught ? 'named the freeze: ' + caught.replace(/^.*main: froze/, 'froze') : 'did NOT name the freeze'}`)
+    console.log('\nBACKUPS (40 MB save folder, 30 files)')
+    for (const x of results) console.log(`  ${x.name.padEnd(48)} ${String(x.ms).padStart(6)} ms | longest stall ${x.worst} ms | ${x.result}${x.stalls.length > 1 ? ` | stalls ${x.stalls.join(',')}` : ''}`)
+    if (OUT) fs.writeFileSync(OUT, JSON.stringify(results, null, 1))
     app.isQuitting = true
     return setTimeout(() => { try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {} ; app.exit(0) }, 500)
   }

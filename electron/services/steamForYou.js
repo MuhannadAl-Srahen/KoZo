@@ -124,4 +124,11 @@ function clearOldStoreLogin() {
   } catch {}
 }
 
-module.exports = { forYou, compute, playedSources, forYouItems, clearOldStoreLogin }
+// In the tray (lib/trayMemory.js): read again from its file on the next visit.
+function dropMemory() {
+  if (running) return false
+  cache = null; diskRead = false
+  return true
+}
+
+module.exports = { dropMemory, forYou, compute, playedSources, forYouItems, clearOldStoreLogin }

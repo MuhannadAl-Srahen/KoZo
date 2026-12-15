@@ -225,7 +225,7 @@ async function listRemote(folder) {
 }
 
 async function upload(folder, name, abs, existingId = null) {
-  const data = fs.readFileSync(abs)
+  const data = await fs.promises.readFile(abs)
   const meta = existingId ? {} : { name, parents: [folder], appProperties: { kozo: '1' } }
   if (data.length < 5 * 1024 * 1024) {
     const boundary = 'kozo' + crypto.randomBytes(8).toString('hex')
@@ -286,23 +286,38 @@ function readState() { try { return JSON.parse(fs.readFileSync(statePath(), 'utf
 function writeState(st) { try { fs.writeFileSync(statePath(), JSON.stringify(st)) } catch {} }
 
 // Local backups as { name -> abs } plus per-game snapshot info for the plan.
-function localPlan() {
+// Without blocking: it read every restore point and looked at every blob on the main
+// process, about 55 s after each start and after every after-play backup (the maker's logs:
+// an unnamed 0.6 to 1.2 s freeze right before "googleDrive: uploaded", issue #55).
+async function localPlan() {
+  const fsp = fs.promises
+  const breathe = require('../lib/yieldEvery').yieldEvery()
   const savesRoot = require('./saveBackup').rootPath()
   const games = [], big = []
-  for (const g of fs.readdirSync(savesRoot, { withFileTypes: true })) {
+  let dirs = []
+  try { dirs = await fsp.readdir(savesRoot, { withFileTypes: true }) } catch {}
+  for (const g of dirs) {
     if (!g.isDirectory()) continue
     const vault = path.join(savesRoot, g.name, 'vault')
-    if (!fs.existsSync(path.join(vault, 'snapshots'))) continue
+    let names
+    try { names = await fsp.readdir(path.join(vault, 'snapshots')) } catch { continue }
+    const sizes = new Map()   // a blob is in many restore points: looked at once
+    const sizeOf = async (h) => {
+      if (!sizes.has(h)) sizes.set(h, await fsp.stat(path.join(vault, 'blobs', `${h}.gz`)).then(st => st.size, () => null))
+      return sizes.get(h)
+    }
     const snaps = []
-    for (const n of fs.readdirSync(path.join(vault, 'snapshots'))) {
+    for (const n of names) {
       if (!n.endsWith('.json')) continue
       try {
-        const s = JSON.parse(fs.readFileSync(path.join(vault, 'snapshots', n), 'utf8'))
+        const s = JSON.parse(await fsp.readFile(path.join(vault, 'snapshots', n), 'utf8'))
         const hashes = [...new Set(s.files.map(f => f.h))]
-        const blobs = hashes.map(h => { try { return [h, fs.statSync(path.join(vault, 'blobs', `${h}.gz`)).size] } catch { return null } }).filter(Boolean)
+        const blobs = []
+        for (const h of hashes) { const size = await sizeOf(h); if (size != null) blobs.push([h, size]) }
         if (blobs.length !== hashes.length) continue   // incomplete: never upload
         snaps.push({ id: s.id, createdAt: s.createdAt, reason: s.reason, bytes: s.bytes, file: n, blobs })
       } catch {}
+      await breathe()
     }
     if (!snaps.length) continue
     const newest = [...snaps].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0]
@@ -314,6 +329,7 @@ function localPlan() {
 
 // ── Sync ────────────────────────────────────────────────────────────────────
 let syncing = null
+let syncAgain = null
 let soonTimer = null
 function connected() { return !!loadToken()?.refresh_token }
 
@@ -338,7 +354,12 @@ function busy() { try { return require('./processWatcher').isSessionActive() } c
 
 async function sync() {
   if (!configured() || !connected()) return { skipped: 'not_connected' }
-  if (syncing) return syncing
+  // Asked while one runs: once more after it, so what changed meanwhile goes up too (it
+  // reads the backups without blocking now, so a run lasts longer).
+  if (syncing) {
+    if (!syncAgain) syncAgain = syncing.then(() => { syncAgain = null; return sync() })
+    return syncAgain
+  }
   syncing = (async () => {
     const s = settings()
     try {
@@ -353,7 +374,7 @@ async function sync() {
         const room = remoteBytes + (Number(q.limit) - Number(q.usage || 0)) - 512 * 1024 * 1024
         budget = budget ? Math.min(budget, room) : room
       }
-      const { games, big } = localPlan()
+      const { games, big } = await localPlan()
       const plan = cloudPrunePlan(games.map(g => ({ key: g.key, snaps: g.snaps })), Math.max(budget, 1))
 
       // Wanted on Drive: name -> abs
@@ -361,7 +382,7 @@ async function sync() {
       for (const g of games) {
         const rel = (p) => ['Saves', g.key, 'vault', ...p].join('/')
         const meta = path.join(g.vault, 'meta.json')
-        if (fs.existsSync(meta)) want.set(rel(['meta.json']), meta)
+        if (await fs.promises.access(meta).then(() => true, () => false)) want.set(rel(['meta.json']), meta)
         for (const sn of g.snaps) {
           if (!plan.keep.has(`${g.key}|${sn.id}`)) continue
           for (const [h] of sn.blobs) want.set(rel(['blobs', `${h}.gz`]), path.join(g.vault, 'blobs', `${h}.gz`))
@@ -383,7 +404,7 @@ async function sync() {
           if (remote.has(name)) continue
           const id = await upload(folder, name, abs)
           state.up[name] = { id }
-          up++; upBytes += fs.statSync(abs).size
+          up++; upBytes += await fs.promises.stat(abs).then(st => st.size, () => 0)
           if (up % 25 === 0) writeState(state)
         }
       }
@@ -431,6 +452,8 @@ async function sync() {
       broadcastStatus()
     }
   })()
+  // Named while it runs, so a freeze during it says so (lib/slowJob.js).
+  require('../lib/slowJob').track('google drive sync', syncing)
   return syncing
 }
 
@@ -554,4 +577,4 @@ function status() {
   }
 }
 
-module.exports = { configured, connected, connect, disconnect, sync, syncSoon, restoreDown, status, cloudPrunePlan, whatIsThere, otherLibraries, remoteStamp, pickLibraries, missingSaves }
+module.exports = { configured, connected, connect, disconnect, sync, syncSoon, restoreDown, status, cloudPrunePlan, localPlan, whatIsThere, otherLibraries, remoteStamp, pickLibraries, missingSaves }
