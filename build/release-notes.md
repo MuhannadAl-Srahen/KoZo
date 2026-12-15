@@ -11,4 +11,4 @@ Fixed in 1.17.4
 • Freezes at start: finding each game's saves, reading Steam's achievement files and looking for Epic, GOG and Xbox games no longer hold KoZo still right after it starts.
 • Restoring a backup: putting a big save back no longer freezes KoZo while it copies.
 • Overlay memory: the overlay lets go of the pictures it showed once its messages are gone.
-• Updated parts: Electron and other parts KoZo is built on are updated, with their security fixes.
+• Updated parts: parts KoZo is built on are updated, with their fixes.
