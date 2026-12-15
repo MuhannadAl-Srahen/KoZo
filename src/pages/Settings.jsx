@@ -354,8 +354,8 @@ function GameStartSection() {
       </div>
       <div className={s.toggleList}>
         <ToggleRow
-          label="Minimize KoZo when a game starts"
-          desc="KoZo moves to the taskbar a moment after the game opens, wherever you started it from."
+          label="Hide KoZo in the tray when a game starts"
+          desc="KoZo goes to the tray a moment after the game opens, wherever you started it from, and uses less memory while you play. Open it again from the tray icon."
           checked={on}
           onChange={toggle}
         />

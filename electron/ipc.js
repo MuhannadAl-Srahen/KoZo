@@ -4,7 +4,6 @@ const gamesQ = require('./db/queries/games')
 const sessionsQ = require('./db/queries/sessions')
 const achievementsQ = require('./db/queries/achievements')
 const gameListQ = require('./db/queries/gameList')
-const customListsQ = require('./db/queries/customLists')
 const settingsQ = require('./db/queries/settings')
 const logger = require('./logger')
 
@@ -525,9 +524,9 @@ handle('saves:compare', (gameId, id) => require('./services/saveVault').compare(
 // A game whose crack changed (an update): its progress from the old crack's folder,
 // offered on its page and at Play (services/crackSaves.js).
 handle('saves:progressOffer', (gameId) => require('./services/crackSaves').progressOffer(saveGame(gameId)))
-handle('saves:bringProgress', (gameId, id) => {
+handle('saves:bringProgress', async (gameId, id) => {
   const game = saveGame(gameId)
-  const r = require('./services/saveVault').restore(game, id)   // lands in the current crack's folder
+  const r = await require('./services/saveVault').restore(game, id)   // lands in the current crack's folder
   try { require('./services/saveDetect').confirmFor(game) } catch {}
   return r
 })
@@ -673,7 +672,7 @@ handle('saves:restoreMany', async (items) => {
   const results = []
   for (const it of items || []) {
     await new Promise(r => setImmediate(r))
-    try { vault.restore(saveGame(it.id), it.snapshot); results.push({ id: it.id, ok: true }) }
+    try { await vault.restore(saveGame(it.id), it.snapshot); results.push({ id: it.id, ok: true }) }
     catch (e) { results.push({ id: it.id, ok: false, error: e.message }) }
   }
   return results
@@ -1524,14 +1523,6 @@ handle('gameList:reorderPage', (filters, offset, pageIds) => {
   return true
 })
 
-// ── Custom lists (Spotify-playlist-style game lists) ─────────────────────────
-handle('customLists:list', () => customListsQ.listLists())
-handle('customLists:create', (data) => { const r = customListsQ.createList(data); bk(); return r })
-handle('customLists:update', (id, data) => { const r = customListsQ.updateList(id, data); bk(); return r })
-handle('customLists:delete', (id) => { customListsQ.deleteList(id); bk(); return true })
-handle('customLists:addGame', (listId, itemId) => { customListsQ.addGameToList(listId, itemId); bk(); return true })
-handle('customLists:removeGame', (listId, itemId) => { customListsQ.removeGameFromList(listId, itemId); bk(); return true })
-handle('customLists:listsForItem', (itemId) => customListsQ.listIdsForItem(itemId))
 
 // ── Genres ────────────────────────────────────────────────────────────────────
 handle('genres:distinct', () => gameListQ.distinctGenres())
@@ -2203,11 +2194,28 @@ handle('launchers:dismiss', (keys) => {
 // "Found automatically": on each launch, once nothing is playing, look for
 // new launcher games and tell the Library. Local reads only (no Steam
 // lookups; the review dialog does those). Nothing is added without the user.
+// Once a day: each look starts reg.exe twice and a PowerShell (Xbox), which held KoZo still at a
+// start. In between, the last answer (setting launcher_found, this PC only) is used.
+const LAUNCHER_SCAN_EVERY_MS = 24 * 3600000
 setTimeout(() => {
   require('./services/processWatcher').runWhenIdle('launcherScan', async () => {
     try {
       const seen = launcherSeen()
-      const found = await scanLaunchers({ match: false })
+      let found = null
+      const at = Number(settingsQ.getSetting('launcher_scan_at') || 0)
+      if (Date.now() - at < LAUNCHER_SCAN_EVERY_MS) {
+        try { found = JSON.parse(settingsQ.getSetting('launcher_found') || 'null') } catch {}
+        // Added to the Library since: not new any more.
+        if (Array.isArray(found)) {
+          const inLib = new Set(require('./db/database').getDb().prepare('SELECT install_path FROM games WHERE install_path IS NOT NULL').all().map(r => r.install_path.toLowerCase().replace(/[\\/]+$/, '')))
+          found = found.filter(g => !inLib.has(String(g.install_path || '').toLowerCase().replace(/[\\/]+$/, '')))
+        }
+      }
+      if (!Array.isArray(found)) {
+        found = (await scanLaunchers({ match: false })).filter(g => !g.alreadyInLibrary)
+        settingsQ.setSetting('launcher_found', JSON.stringify(found))
+        settingsQ.setSetting('launcher_scan_at', String(Date.now()))
+      }
       launcherPending = found.filter(g => !g.alreadyInLibrary && !seen.has(g.key))
       if (launcherPending.length) {
         logger.info(`launchers: ${launcherPending.length} new game(s) found`)

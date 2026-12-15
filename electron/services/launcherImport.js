@@ -195,11 +195,15 @@ function readXbox() {
 
 // Every launcher at once; one failing never hides the others.
 async function readAll() {
-  const [epic, gog, xbox] = await Promise.all([
-    Promise.resolve().then(readEpic).catch(() => []),
-    readGog().catch(() => []),
-    readXbox().catch(() => []),
-  ])
+  // One launcher at a time, with a turn for the window between them: started together, Epic's
+  // files, two reg.exe and a PowerShell were all begun in one go, 1.2 s of KoZo held still on a
+  // start (the freeze catcher's first catch, 2026-12-15: regQuery in readGog).
+  const turn = () => new Promise(r => setImmediate(r))
+  const epic = await Promise.resolve().then(readEpic).catch(() => [])
+  await turn()
+  const gog = await readGog().catch(() => [])
+  await turn()
+  const xbox = await readXbox().catch(() => [])
   const seen = new Set()
   return [...epic, ...gog, ...xbox].filter(g => {
     const k = g.install_path.toLowerCase()

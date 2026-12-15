@@ -334,7 +334,7 @@ async function scanAllSteamGames({ quiet = false } = {}) {
   let games = []
   try {
     games = require('../db/database').getDb()
-      .prepare('SELECT id FROM games WHERE steam_app_id IS NOT NULL AND IFNULL(is_cracked,0) != 1')
+      .prepare('SELECT id, steam_app_id FROM games WHERE steam_app_id IS NOT NULL AND IFNULL(is_cracked,0) != 1')
       .all()
   } catch { return { totalAdded: 0, gamesScanned: 0 } }
 
@@ -347,6 +347,13 @@ async function scanAllSteamGames({ quiet = false } = {}) {
   for (const g of games) {
     const hush = quiet && !watchers.has(g.id)
     if (hush) sync.silenceGame(g.id)
+    // The game's files read once without waiting first, so the read below (which holds the main
+    // process) finds them in memory: right after Windows starts the disk is slow (440 ms for
+    // this sweep in a player's log, issue #55; 3 to 16 ms a game once warm).
+    try {
+      const files = statsFilesFor(g.steam_app_id)
+      if (files) await Promise.all([files.schemaFile, ...files.accounts.flatMap(a => [a.statsFile, a.libraryFile])].filter(Boolean).map(f => fs.promises.readFile(f).catch(() => null)))
+    } catch {}
     try { totalAdded += (await scanGameOnce(g.id))?.added || 0 } catch {}
     finally { if (hush) sync.unsilenceGame(g.id) }
     await breathe()

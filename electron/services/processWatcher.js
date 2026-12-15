@@ -671,13 +671,16 @@ async function tick() {
         // launch that never becomes a session can't leak the renderer. `show`
         // moves the window's first appearance to the loading screens too.
         try { require('../overlayWindow').warm({ show: true }) } catch {}
-        // Settings > Tracking > "Minimize KoZo when a game starts" (off by default). A Play
-        // from KoZo nudges the scan, so this lands a couple of seconds after the press; a
+        // Settings > General > "Hide KoZo in the tray when a game starts" (off by default). A
+        // Play from KoZo nudges the scan, so this lands a couple of seconds after the press; a
         // game started anywhere else counts too. Big Picture minimizes after its own Play.
+        // To the tray, not the taskbar (the maker's ask, 2026-12-15): a minimized window stays
+        // loaded the whole game (its page about 90 MB during Path of Exile 2 in Task Manager),
+        // a hidden one is unloaded 60 s later (main.js) and opens again from the tray.
         if (settingsQ.getSetting('minimize_on_play') === '1') {
           try {
             const win = require('../main').getMainWindow()
-            if (win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()) win.minimize()
+            if (win && !win.isDestroyed() && win.isVisible()) win.hide()
           } catch {}
         }
         // Cracked game → attach the live achievement file watcher NOW (~one poll
@@ -703,6 +706,7 @@ async function tick() {
         detectionBuffer.delete(game.id)
         detectingGames.delete(game.id)
         logger.info('Session started', { gameId: game.id, name: game.name })
+        try { require('../lib/memoryLog').afterGameStart() } catch {}
         sendToRenderer('session:started', enriched)
         try { require('./notifications').notifySessionStarted({ gameName: game.name }) } catch {}
         // Save backup before playing, for games started outside KoZo (one

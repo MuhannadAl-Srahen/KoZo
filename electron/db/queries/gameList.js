@@ -23,12 +23,6 @@ function listGameListItems(filters = {}) {
     query += ` AND gl.id IN (${ids.join(',')})`
   }
 
-  // Custom-list filter — only items that belong to the given list.
-  if (filters.listId) {
-    query += ' AND gl.id IN (SELECT item_id FROM custom_list_games WHERE list_id = ?)'
-    params.push(filters.listId)
-  }
-
   if (filters.status) {
     query += ' AND gl.status = ?'
     params.push(filters.status)

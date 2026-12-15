@@ -323,21 +323,36 @@ function confirmFor(game, extra = []) {
 // Every game, a few at a time: one pass over 500 games held the window still (it runs at
 // start and each time the Backups page opens). Callers that don't wait get a promise that
 // never rejects.
+// `onlyDue` (each start): a game whose saves are already known is looked at again once a day,
+// not at every start. One game's look reads many folders with calls that hold the main
+// process, and right after Windows starts the disk is slow: 110 to 662 ms for one game in the
+// maker's log, where all 42 of his games take 113 ms once the disk is warm (issue #55).
+const CONFIRM_EVERY_MS = 24 * 3600000
 let confirmingAll = null
-function confirmAll() {
+function confirmAll({ onlyDue = false } = {}) {
   if (confirmingAll) return confirmingAll
   confirmingAll = (async () => {
     const breathe = require('../lib/yieldEvery').yieldEvery()
     const slow = require('../lib/slowJob')
+    const settings = require('../db/queries/settings')
     const db = require('../db/database').getDb()
     const games = db.prepare('SELECT * FROM games WHERE is_archived = 0').all()
-    let n = 0
+    let marks = {}
+    try { marks = JSON.parse(settings.getSetting('save_confirm_at') || '{}') } catch {}
+    const now = Date.now()
+    let n = 0, looked = 0
     for (const g of games) {
+      const known = require('./autoSaveBackup').getSavePaths(g).length > 0
+      if (onlyDue && known && now - (marks[g.id] || 0) < CONFIRM_EVERY_MS) { n++; continue }
       try { if (slow.time('save finder: one game', () => confirmFor(g)).length) n++ } catch {}
+      marks[g.id] = Date.now(); looked++
       await breathe()
     }
-    return { games: games.length, withSaves: n }
-  })().catch(() => ({ games: 0, withSaves: 0 })).finally(() => { confirmingAll = null })
+    const ids = new Set(games.map(g => String(g.id)))
+    for (const k of Object.keys(marks)) if (!ids.has(k)) delete marks[k]
+    try { settings.setSetting('save_confirm_at', JSON.stringify(marks)) } catch {}
+    return { games: games.length, withSaves: n, looked }
+  })().catch(() => ({ games: 0, withSaves: 0, looked: 0 })).finally(() => { confirmingAll = null })
   return confirmingAll
 }
 

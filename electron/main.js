@@ -498,6 +498,8 @@ Close any program that may be using it and start KoZo again.`)
 
   // Periodic safety-net for automatic backup (no-op unless the user enabled it)
   require('./services/autoBackup').startPeriodic()
+  // Memory in the log every 30 minutes (lib/memoryLog.js).
+  try { require('./lib/memoryLog').start() } catch {}
 
   // The network library, loaded a package at a time before the first job goes online
   // (lib/warmUp.js): loaded by that job in one go, it froze KoZo for up to 0.6 s at each start.
@@ -582,7 +584,7 @@ Close any program that may be using it and start KoZo again.`)
       try { await step('save manifest', () => require('./services/saveManifest').refresh()) } catch (e) { require('./logger').warn('saveManifest refresh failed', { message: e.message }) }
       try { step('empty folders', () => require('./services/saveVault').cleanEmpty()) } catch {}
       // Every game's saves, found on their own (saveDetect).
-      try { await require('./services/saveDetect').confirmAll() } catch {}
+      try { await require('./services/saveDetect').confirmAll({ onlyDue: true }) } catch {}
       try {
         const settingsQ = require('./db/queries/settings')
         if (settingsQ.getSetting('save_vault_migrated') !== '1') {

@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('kozo', {
   // Bumped with every preload/IPC change. The renderer compares it to its own
   // copy (src/components/UpdateBanner.jsx) to spot a main process that is
   // older than the UI it is showing (a dev session that was never restarted).
-  rev: 47,
+  rev: 48,
   // Settings → Appearance → UI scale.
   ui: {
     // The saved look ({ appearance, accent }), read at once before the first render, so
@@ -89,15 +89,6 @@ contextBridge.exposeInMainWorld('kozo', {
       planMonth: (ids, month) => ipcRenderer.invoke('gameList:planMonth', ids, month),
       wishlistPreview: () => ipcRenderer.invoke('gameList:wishlistPreview'),
       wishlistImport: (appids) => ipcRenderer.invoke('gameList:wishlistImport', appids),
-    },
-    customLists: {
-      list: () => ipcRenderer.invoke('customLists:list'),
-      create: (data) => ipcRenderer.invoke('customLists:create', data),
-      update: (id, data) => ipcRenderer.invoke('customLists:update', id, data),
-      delete: (id) => ipcRenderer.invoke('customLists:delete', id),
-      addGame: (listId, itemId) => ipcRenderer.invoke('customLists:addGame', listId, itemId),
-      removeGame: (listId, itemId) => ipcRenderer.invoke('customLists:removeGame', listId, itemId),
-      listsForItem: (itemId) => ipcRenderer.invoke('customLists:listsForItem', itemId),
     },
     genres: {
       distinct: () => ipcRenderer.invoke('genres:distinct'),

@@ -261,11 +261,9 @@ export default function GameList() {
   const [planIds, setPlanIds]           = useState(null)   // ids for the Plan-for-month modal
   const [searchText, setSearchText]     = useState('')
   const [genreOptions, setGenreOptions] = useState([])
-  const [customLists, setCustomLists]   = useState([])
   const [counts, setCounts]             = useState(null)   // per status, for the header and chips
   const loadCounts = () => window.kozo?.api?.gameList?.statusCounts?.().then(r => { if (r?.ok) setCounts(r.data) })
   useEffect(() => { loadCounts() }, [allTotal, items])
-  const [activeListId, setActiveListId] = useState(null)   // null = All
   // Big grid or list (Small grid is gone: Ctrl + mouse wheel sizes the cards).
   const [view, setView]         = useState(() => (localStorage.getItem('kozo:view:gamelist') === 'list' ? 'list' : 'big'))
   const zoomStyle = useCardZoom('gamelist', view, { big: 220 }, { min: 140, max: 380 })   // Ctrl + mouse wheel card size
@@ -348,7 +346,6 @@ export default function GameList() {
     if (statusFilter) filters.status = statusFilter
     if (genreFilter)  filters.genre = genreFilter
     if (monthFilter)  filters.month = monthFilter
-    if (activeListId) filters.listId = activeListId
     if (searchText?.trim()) filters.search = searchText.trim()
     await window.kozo?.api?.gameList?.reorderPage?.(filters, 0, pageItems.map(i => i.id))
     pageCache.clear()
@@ -423,19 +420,13 @@ export default function GameList() {
     pageCache.clear()
     await loadItems(1)
     setPage(1)
-    // Same refresh the single-item delete does — without these the custom-list
-    // chips and genre dropdown keep counting rows that no longer exist.
-    loadLists()
+    // Same refresh the single-item delete does — without these the genre
+    // dropdown keeps counting rows that no longer exist.
     loadGenres()
     loadAllTotal()
     setDeleting(false)
     exitSelection()
   }
-
-  const loadLists = useCallback(async () => {
-    const res = await window.kozo?.api?.customLists?.list()
-    if (res?.ok) setCustomLists(res.data ?? [])
-  }, [])
 
   const loadGenres = useCallback(async () => {
     const res = await window.kozo?.api?.genres?.distinct()
@@ -449,9 +440,9 @@ export default function GameList() {
     if (res?.ok) setAllTotal(res.data?.total ?? 0)
   }, [])
 
-  const loadItems = useCallback(async (pg = 1, { silent = false, status = statusFilter, genre = genreFilter, month = monthFilter, listId = activeListId, search = searchText } = {}) => {
+  const loadItems = useCallback(async (pg = 1, { silent = false, status = statusFilter, genre = genreFilter, month = monthFilter, search = searchText } = {}) => {
     if (!window.kozo?.api) return
-    const cacheKey = JSON.stringify([pg, status, genre, month, listId, (search || '').trim()])
+    const cacheKey = JSON.stringify([pg, status, genre, month, (search || '').trim()])
     // A silent reload is always a post-mutation reconcile (favorite toggled,
     // status changed, item dropped). Serving the cache there re-applied the
     // PRE-mutation rows on top of the optimistic update, so the star visibly
@@ -473,7 +464,6 @@ export default function GameList() {
     if (status) filters.status = status
     if (genre)  filters.genre = genre
     if (month)  filters.month = month
-    if (listId) filters.listId = listId
     if (search?.trim()) filters.search = search.trim()
     const res = await window.kozo.api.gameList.list(filters)
     if (res?.ok) {
@@ -485,14 +475,13 @@ export default function GameList() {
     }
     setLoading(false)
     setSwitching(false)
-  }, [statusFilter, genreFilter, monthFilter, activeListId, searchText])
+  }, [statusFilter, genreFilter, monthFilter, searchText])
 
   function currentFilters() {
     const f = {}
     if (statusFilter) f.status = statusFilter
     if (genreFilter)  f.genre = genreFilter
     if (monthFilter)  f.month = monthFilter
-    if (activeListId) f.listId = activeListId
     if (searchText?.trim()) f.search = searchText.trim()
     return f
   }
@@ -513,11 +502,11 @@ export default function GameList() {
       setItems(next)
       setTotal(res.data?.total ?? total)
       setPage(pg)
-      pageCache.set(JSON.stringify([pg, statusFilter, genreFilter, monthFilter, activeListId, (searchText || '').trim()]), { items: next, total: res.data?.total ?? total })
+      pageCache.set(JSON.stringify([pg, statusFilter, genreFilter, monthFilter, (searchText || '').trim()]), { items: next, total: res.data?.total ?? total })
     }
     setLoadingMore(false)
     moreBusy.current = false
-  }, [loading, switching, total, statusFilter, genreFilter, monthFilter, activeListId, searchText])
+  }, [loading, switching, total, statusFilter, genreFilter, monthFilter, searchText])
 
   // The sentinel under the cards: near the bottom of the scroll panel, load more. Watched
   // against the panel itself, so the 600 px head start isn't cut off by its edges.
@@ -540,10 +529,9 @@ export default function GameList() {
   }, [hasMore, items.length])
 
   useEffect(() => {
-    loadLists()
     loadGenres()
     loadAllTotal()
-    loadItems(1, { status: '', genre: '', month: '', listId: null })
+    loadItems(1, { status: '', genre: '', month: '' })
   }, [])
 
   // Debounced server-side search — skips the initial mount (loadItems above).
@@ -575,17 +563,10 @@ export default function GameList() {
     if (selectionMode) exitSelection()
   }
 
-  function handleListChange(listId) {
-    setActiveListId(listId)
-    setPage(1)
-    loadItems(1, { listId })
-  }
-
   function afterSave() {
     setShowAdd(false)
     setEditItem(null)
     loadItems(page)
-    loadLists()
     loadGenres()
     loadAllTotal()
   }
@@ -594,12 +575,9 @@ export default function GameList() {
     setEditItem(null)
     pageCache.clear()
     await loadItems(page, { silent: true })
-    loadLists()
     loadGenres()
     loadAllTotal()
   }
-
-  const activeList = customLists.find(l => l.id === activeListId)
 
   return (
     <div className={s.page}>
