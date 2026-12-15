@@ -59,9 +59,10 @@ function VideoPlayer({ video, poster, className, big = false }) {
       // A trailer with no HLS keeps its file: changing it would load again (the lightbox, `big`,
       // starts on the biggest one instead).
       if (!hls) return
-      // nextLevel, never currentLevel: currentLevel throws away what is loaded and starts again,
-      // and the trailer showed loading both going full screen and coming back (the maker). The
-      // switch happens at the next piece of video, with no pause, and leaving full screen changes
+      // Never currentLevel (it throws away what is loaded: the trailer showed loading both going
+      // full screen and coming back, the maker) nor nextLevel (it pins one level, and on a slower
+      // line the video stalled while the audio played on, PR #59). The cap and one forced
+      // piece switch at the next piece of video, with no pause, and leaving full screen changes
       // nothing (a sharper picture in a small player costs nothing to keep).
       if (on) {
         hls.capLevelToPlayerSize = false

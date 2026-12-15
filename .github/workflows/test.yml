@@ -3,7 +3,8 @@ name: Test
 # The same tests the release build runs, on every pull request to main, before it is merged.
 # The release build of 1.17.3 failed one check on GitHub's machine after the merge (it passed
 # on the maker's PC), so that version was never published. Now a pull request shows it first.
-# Builds and publishes nothing.
+# Builds and publishes nothing. The run's summary lists how many checks passed and every one
+# that failed.
 
 on:
   pull_request:
@@ -36,21 +37,35 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Does fs.watch see a written file on this machine (1.17.3's build saw nothing in Steam's
-      # stats folder)? Electron as installed (41.7.1), the 41.10.7 that failed, and plain Node. Fails nothing.
-      - name: Folder watch check
-        shell: bash
-        run: |
-          bunx electron scripts/fswatch-check.js || true
-          npx -y electron@41.10.7 scripts/fswatch-check.js || true
-          node scripts/fswatch-check.js || true
-
-      # Bash, so it stops at the first failed command, like the release build.
+      # Bash, so it stops at the first failed command, like the release build. Each part's output
+      # is kept for the summary below.
       - name: Test
         shell: bash
         run: |
-          node scripts/test-parsers.js
-          node scripts/test-backup-copy.js
+          mkdir -p test-out
+          node scripts/test-parsers.js | tee test-out/parsers.txt
+          node scripts/test-backup-copy.js | tee test-out/backups.txt
           bunx electron-builder install-app-deps
           bunx vite build
-          bunx electron scripts/smoke-test.js
+          bunx electron scripts/smoke-test.js | tee test-out/smoke.txt
+
+      # On the pull request's Checks page: how many passed in each part, and every failed check
+      # with its detail, so nobody has to dig through the log.
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Tests"
+            for f in parsers backups smoke; do
+              [ -f "test-out/$f.txt" ] || { echo "- **$f**: did not run"; continue; }
+              echo "- **$f**: $(grep -E '[0-9]+ passed, [0-9]+ failed' "test-out/$f.txt" | tail -1 || echo 'stopped before the end')"
+            done
+            if grep -hq '^ *FAIL ' test-out/*.txt 2>/dev/null; then
+              echo ""
+              echo "### Failed"
+              echo '```'
+              grep -h '^ *FAIL ' test-out/*.txt | cut -c1-600
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
