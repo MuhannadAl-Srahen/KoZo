@@ -968,7 +968,13 @@ app.whenReady().then(async () => {
     const again = await ev('window.kozo.api.drive.offer()')
     check('Google: asked again, nothing is left to add', again?.ok && again.data.anything === false, JSON.stringify(again?.data)?.slice(0, 200))
 
-    // This PC's own file goes up beside the other PC's, which stays as it was.
+    // This PC's own file goes up beside the other PC's, which stays as it was. The library
+    // backup is turned on by the start's saveVaultStartup (45 s in), which a run of only a few
+    // parts doesn't reach: then writeNow wrote nothing and this check failed.
+    if (settings.getSetting('auto_backup_enabled') !== '1' || !settings.getSetting('auto_backup_dir')) {
+      settings.setSetting('auto_backup_enabled', '1')
+      if (!settings.getSetting('auto_backup_dir')) settings.setSetting('auto_backup_dir', path.join(app.getPath('userData'), 'smoke-library-backup'))
+    }
     await autoBackup.writeNow({ force: true })
     const synced = await googleDrive.sync()
     const me = settings.getSetting('install_id')
@@ -3290,6 +3296,27 @@ app.whenReady().then(async () => {
     // Pause tracking, Jump back in and "Nothing played today" were taken out (the maker's call).
     check('tray: no Pause tracking, Jump back in or Nothing played today', !labels(menu).some(l => /Pause tracking|Resume tracking|Jump back in|Nothing played today/.test(l)), labels(menu).join(' | '))
     check('tray: Big Picture and Statistics are there', labels(menu).includes('Big Picture') && labels(menu).includes('Statistics'), labels(menu).join(' | '))
+  }
+  // In the tray KoZo lets go of what only the window's pages use (lib/trayMemory.js); each comes
+  // back from its file when asked, and the pages still show.
+  {
+    const before = errors.length
+    const deals = require(path.join(root, 'electron', 'services', 'deals.js'))
+    const manifest = require(path.join(root, 'electron', 'services', 'saveManifest.js'))
+    await ev(`location.hash = '#/upcoming'; true`); await sleep(2500)
+    await ev(`location.hash = '#/deals'; true`); await sleep(2500)
+    const was = { deals: JSON.stringify(deals.stored()?.data ?? null), games: manifest.status().games }
+    const r = require(path.join(root, 'electron', 'lib', 'trayMemory.js')).release()
+    // Discounts keeps its answer while it is asking Steam (here, offline, it can still be asking).
+    check('tray memory: what only the window uses is let go', r.dropped.includes('steamApi') && r.dropped.includes('steamCalendar') && r.after <= r.before, JSON.stringify(r))
+    check('tray memory: Discounts come back from their file, the same', JSON.stringify(deals.stored()?.data ?? null) === was.deals)
+    check('tray memory: the save list comes back, the same', manifest.status().games === was.games, `${manifest.status().games} vs ${was.games}`)
+    for (const [hash, sel] of [['#/upcoming', '[data-upcoming-tab]'], ['#/deals', '[data-deals-search]']]) {
+      await ev(`location.hash = ${JSON.stringify(hash)}; true`); await sleep(3000)
+      check(`tray memory: ${hash} still shows`, await ev(`!!document.querySelector(${JSON.stringify(sel)}) && (document.querySelector('.app-main')?.innerText || '').trim().length > 20`))
+    }
+    check('tray memory: no errors after it', errors.length === before, errors.slice(before).join(' | '))
+    await ev(`location.hash = '#/'; true`); await sleep(1000)
   }
   }
 

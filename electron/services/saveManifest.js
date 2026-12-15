@@ -53,6 +53,16 @@ function load() {
   return index
 }
 
+// The same without making the main process wait for the disk: read at every start by the
+// weekly check (saveVaultStartup: save manifest, 0.4 to 0.5 s in the maker's logs, issue #55).
+async function loadAsync() {
+  if (index) return index
+  const text = await fs.promises.readFile(userDataPath('save-manifest.json'), 'utf8').catch(() => null)
+  if (index || !text) return index
+  try { index = buildIndex(JSON.parse(text).games || []) } catch { index = null }
+  return index
+}
+
 function status() {
   const settings = require('../db/queries/settings')
   const idx = load()
@@ -64,7 +74,7 @@ function status() {
 async function refresh({ force = false } = {}) {
   const settings = require('../db/queries/settings')
   const last = Date.parse(settings.getSetting('save_manifest_at') || '') || 0
-  if (!force && Date.now() - last < REFRESH_MS && load()) return status()
+  if (!force && Date.now() - last < REFRESH_MS && await loadAsync()) return status()
   const axios = require('axios')
   const file = userDataPath('save-manifest.yaml.part')
   let games, skipped
@@ -199,4 +209,8 @@ function pathsFor(game) {
   return result.map(p => ({ path: p, name: entry.n }))
 }
 
-module.exports = { refresh, status, pathsFor, entryFor, compactManifest, fillPattern, normName }
+// In the tray (lib/trayMemory.js): 12,800 games' save places. Read again (about 50 ms, or
+// loadAsync) when a game's saves are looked for.
+function dropMemory() { index = null; return true }
+
+module.exports = { dropMemory, refresh, status, pathsFor, entryFor, compactManifest, fillPattern, normName }

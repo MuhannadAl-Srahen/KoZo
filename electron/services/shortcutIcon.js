@@ -26,6 +26,11 @@ function shortcutDirs(env = process.env, desktop = null) {
 const norm = (p) => String(p || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
 
 // Pure: does this shortcut open KoZo's own exe?
+// Pure: a shortcut file whose name says KoZo ("KoZo.lnk", "KoZo - Game Tracker.lnk").
+function mightBeOurs(file) {
+  return /kozo/i.test(path.basename(String(file || '')))
+}
+
 function isOurs(link, exePath) {
   return !!link && !!exePath && norm(link.target) === norm(exePath)
 }
@@ -76,7 +81,13 @@ async function update(hex, opts = {}) {
     dirs = shortcutDirs(process.env, desktop)
   }
   const changed = []
-  for (const p of await findLinks(dirs)) {
+  // Only shortcuts named for KoZo are opened: each is read with a Windows call that holds the
+  // main process, and the Start menu holds every program's (126 on the maker's PC: 1.04 s on the
+  // first read after a start, every start and every accent change; issue #55). The installer
+  // names them KoZo (package.json nsis.shortcutName).
+  const breathe = require('../lib/yieldEvery').yieldEvery()
+  for (const p of (await findLinks(dirs)).filter(mightBeOurs)) {
+    await breathe()
     let link
     try { link = shell.readShortcutLink(p) } catch { continue }
     if (!isOurs(link, exe) || hasIcon(link, want)) continue
@@ -88,4 +99,4 @@ async function update(hex, opts = {}) {
   return changed
 }
 
-module.exports = { update, shortcutDirs, isOurs, wantIcon, hasIcon }
+module.exports = { update, shortcutDirs, mightBeOurs, isOurs, wantIcon, hasIcon }

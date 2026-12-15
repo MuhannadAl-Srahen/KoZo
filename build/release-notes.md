@@ -1,14 +1,13 @@
-KoZo 1.17.1
+KoZo 1.17.2
 
-Big Picture shows only the games you can play, and achievements get their real names without a key.
+KoZo no longer freezes while it backs up your saves, and it uses less memory in the tray.
 
-New in 1.17.1
-• Big Picture library: Installed shows what you can play now, and All shows every game you have, with the ones that aren't installed dimmed.
-• Big Picture top bar: Customize has a Clear choice that takes away the dark strip behind it.
+New in 1.17.2
+• Less memory in the tray: once KoZo's window is closed, it lets go of what only its pages need, and the graphics memory it kept is freed more often. Tracking and achievements work as before.
+• Freezes in Report a problem: when KoZo stops answering for more than 0.7 seconds, its log now says exactly where, so a report points straight at the cause.
 
-Fixed in 1.17.1
-• Big Picture and uninstalled games: games that aren't on your PC no longer show on Home or Up next, and there is no Play button for them.
-• Big Picture banner: on Home the banner stays in place and only the rows move under it, so the game's name and hours never scroll away.
-• Achievement names: some games showed names like ACH01 with no picture when no Steam key was saved. They get their real names and pictures now, and lists already saved that way are repaired.
-• Installed games on Steam: some games you had uninstalled still counted as installed. KoZo checks them with Steam now.
-• What's new: the window no longer opens with an old version's notes while a newer one is on its way.
+Fixed in 1.17.2
+• Freezes around a game: the save backup before a game starts and after it closes, and the search for where a game saved, could hold KoZo still for up to 4 seconds. They run in the background now.
+• Freeze a minute after KoZo starts: Google Drive backups and KoZo's shortcuts are checked without holding KoZo still.
+• Changing the color: picking another accent color no longer freezes KoZo for a moment.
+• Faster start: Upcoming, Discounts and the list of where games keep their saves are read without holding KoZo still.

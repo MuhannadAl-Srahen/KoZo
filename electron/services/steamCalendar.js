@@ -162,10 +162,12 @@ function save() {
   saveTimer = setTimeout(writeNow, 500)
 }
 async function writeNow() {
+  saveTimer = null
   if (writing) { writeAgain = true; return }
   writing = true
   try {
     const now = Date.now()
+    if (!mem) return
     for (const [k, v] of Object.entries(mem.spans)) if (now - v.at > STALE_MS) delete mem.spans[k]
     const text = require('../lib/slowJob').time('calendar cache: save', () => JSON.stringify(mem))
     await fs.promises.writeFile(file(), text)
@@ -287,4 +289,12 @@ async function get({ from, to } = {}) {
 // After start, when idle: the first 8 weeks, so Upcoming opens at once.
 function warm() { return get().catch(() => {}) }
 
-module.exports = { calendarRanges, calendarItem, rankCalendar, startMonday, get, warm }
+// In the tray (lib/trayMemory.js): the parsed calendar (a 6 MB file) only serves the window. It is
+// read again from its file on the next visit. Kept while a save is pending or being written.
+function dropMemory() {
+  if (saveTimer || writing || loading) return false
+  mem = null
+  return true
+}
+
+module.exports = { calendarRanges, calendarItem, rankCalendar, startMonday, get, warm, dropMemory }

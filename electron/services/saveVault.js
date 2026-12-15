@@ -35,6 +35,9 @@ const BIG_FILE = 256 * 1024 ** 2
 const AUTO_REASONS = new Set(['before-play', 'after-play', 'auto', 'before-restore'])
 const DAY = 86400000
 const MAX_FILES = 20000
+// A blob written in the last 10 minutes is never cleaned up: a backup running in a worker
+// (vaultWorker.js) may have stored it without its restore point being written yet.
+const FRESH_BLOB_MS = 10 * 60000
 
 function settings() { return require('../db/queries/settings') }
 function backupRoot() { return require('./saveBackup').rootPath() }
@@ -386,6 +389,266 @@ function snapshot(game, sources, reason = 'manual', opts = {}) {
   return { id: snap.id, createdAt: snap.createdAt, reason, files: entries.length, bytes }
 }
 
+// ── The same, without holding the main process (issue #55) ─────────────────
+// `snapshot` above read, hashed, gzipped and checked every changed file on the main process,
+// which also draws KoZo's window: the maker's Path of Exile 2 (40 MB) froze KoZo 4.75 s after
+// a session, and a player saw about 4 s at a game's start (the before-play budget was only
+// checked between files). Measured on 40 MB that had changed: 8.1 s frozen. Here the files
+// are listed with fs.promises, the blobs are stored in a worker (vaultWorker.js) and the
+// restore point is written here, as before. `snapshot` stays for the flush on quit.
+// Backups of one game run one after another (`inChain`), and so does removing its old ones,
+// so a clean-up never meets blobs a backup has stored but not yet listed.
+const breatheEvery = () => require('../lib/yieldEvery').yieldEvery()
+const chains = new Map()
+function inChain(game, fn) {
+  const key = String(game?.id ?? game?.name ?? '')
+  const run = (chains.get(key) || Promise.resolve()).catch(() => {}).then(fn)
+  chains.set(key, run)
+  const clear = () => { if (chains.get(key) === run) chains.delete(key) }
+  run.then(clear, clear)
+  return run
+}
+
+async function freeSpaceAsync(p) {
+  try { const st = await fs.promises.statfs(path.parse(path.resolve(p)).root); return st.bavail * st.bsize } catch { return null }
+}
+
+// listSourceFiles, without blocking.
+async function listSourceFilesAsync(sources) {
+  const out = []
+  const breathe = breatheEvery()
+  for (let s = 0; s < sources.length; s++) {
+    let st
+    try { st = await fs.promises.stat(sources[s]) } catch { continue }
+    if (st.isFile()) { out.push({ s, p: '', abs: sources[s], n: st.size, m: Math.round(st.mtimeMs) }); continue }
+    const walk = async (dir, rel) => {
+      if (out.length > MAX_FILES) return
+      let entries = []
+      try { entries = await fs.promises.readdir(dir, { withFileTypes: true }) } catch { return }
+      for (const e of entries) {
+        const abs = path.join(dir, e.name)
+        const r = rel ? `${rel}/${e.name}` : e.name
+        if (e.isDirectory()) { if (!e.name.endsWith('.kozo-restore') && !e.name.endsWith('.kozo-old')) await walk(abs, r) }
+        else if (e.isFile() && !isJunk(r)) {
+          try {
+            const fst = await fs.promises.stat(abs)
+            if (fst.size > BIG_FILE) { logger.debug(`saveVault: skipped ${abs} (${Math.round(fst.size / 1048576)} MB)`); continue }
+            out.push({ s, p: r, abs, n: fst.size, m: Math.round(fst.mtimeMs) })
+          } catch {}
+        }
+        await breathe()
+      }
+    }
+    await walk(sources[s], '')
+  }
+  return out
+}
+
+// Every restore point of a vault, whole, newest first, and how many could not be read.
+async function loadSnapshots(vault) {
+  const dir = path.join(vault, 'snapshots')
+  let names = []
+  try { names = (await fs.promises.readdir(dir)).filter(n => n.endsWith('.json')) } catch {}
+  const snaps = []
+  let bad = 0
+  const breathe = breatheEvery()
+  for (const n of names) {
+    try {
+      const snap = JSON.parse(await fs.promises.readFile(path.join(dir, n), 'utf8'))
+      if (!snap?.id || !Array.isArray(snap.files)) bad++
+      else snaps.push(snap)
+    } catch { bad++ }
+    await breathe()
+  }
+  snaps.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+  return { snaps, bad }
+}
+
+async function mirrorWriteAsync(abs) {
+  const dest = mirrorPathOf(abs)
+  if (!dest || gameBusy()) return
+  try {
+    await fs.promises.mkdir(path.dirname(dest), { recursive: true })
+    await fs.promises.copyFile(abs, `${dest}.tmp`)
+    await fs.promises.rename(`${dest}.tmp`, dest)
+    settings().setSetting('save_mirror_last', new Date().toISOString())
+  } catch (e) {
+    logger.warn('saveVault: second copy failed', { message: e.message })
+  }
+}
+async function mirrorDeleteAsync(abs) {
+  const dest = mirrorPathOf(abs)
+  if (dest) await fs.promises.rm(dest, { force: true }).catch(() => {})
+}
+
+// Back up `sources` for `game` like `snapshot`, without holding the main process.
+// `opts.maxMs` counts from this call; once it has passed the backup gives up ('too_slow',
+// nothing half-written) at the next file.
+function snapshotAsync(game, sources, reason = 'manual', opts = {}) {
+  const startedAt = Date.now()
+  const run = inChain(game, () => takeSnapshot(game, sources, reason, { ...opts, startedAt }))
+  return require('../lib/slowJob').track(`save backup: ${reason}`, run)
+}
+
+async function takeSnapshot(game, sources, reason, opts) {
+  sources = (sources || []).filter(Boolean)
+  if (!sources.length) return { skipped: 'no_source' }
+  const deadline = opts.maxMs ? opts.startedAt + opts.maxMs : null
+  const late = () => deadline && Date.now() > deadline
+  const free = await freeSpaceAsync(backupRoot())
+  if (free != null && free < MIN_FREE) {
+    try { settings().setSetting('save_low_space', new Date().toISOString()) } catch {}
+    logger.warn(`saveVault: under 2 GB free on the backup drive, skipped "${game.name}"`)
+    return { skipped: 'low_space' }
+  }
+  const vault = vaultDir(game)
+  const files = await listSourceFilesAsync(sources)
+  if (!files.length) return { skipped: 'empty' }
+  if (late()) return { skipped: 'too_slow' }
+
+  // Only changed files are read: a file whose size and modified time match the newest restore
+  // point keeps its hash.
+  const { snaps } = await loadSnapshots(vault)
+  const prev = snaps[0] ? { ...snaps[0], sources: sourcesHere(snaps[0].sources) } : null
+  const known = new Map()
+  if (prev) for (const f of prev.files) known.set(`${prev.sources[f.s]}|${f.p}`.toLowerCase(), f)
+  const exists = (p) => fs.promises.access(p).then(() => true, () => false)
+  const hashes = new Array(files.length).fill(null)
+  const todo = []
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i]
+    const k = known.get(`${sources[f.s]}|${f.p}`.toLowerCase())
+    if (k && k.n === f.n && k.m === f.m && await exists(blobPath(vault, k.h))) hashes[i] = k.h
+    else todo.push({ i, abs: f.abs })
+  }
+  if (late()) return { skipped: 'too_slow' }
+  if (todo.length) {
+    // The folder may be a slow synced drive, and nothing heavy runs while a game does:
+    // backupCopy.syncSoon() picks these files up after the session.
+    const mirrorBlobs = gameBusy() ? null : mirrorPathOf(path.join(vault, 'blobs'))
+    const r = await require('./vaultWorker').storeInWorker({ vault, files: todo, fast: !!opts.fast, deadline, mirrorBlobs })
+    if (r.tooSlow) return { skipped: 'too_slow' }
+    for (const [i, h] of Object.entries(r.hashes || {})) hashes[i] = h
+    // A file the game holds locked (rare for saves): skipped, and said.
+    for (const [i, message] of Object.entries(r.errors || {})) logger.warn(`saveVault: could not read ${files[i].abs}`, { message })
+    if (r.mirrored) { try { settings().setSetting('save_mirror_last', new Date().toISOString()) } catch {} }
+  }
+  const entries = []
+  let bytes = 0
+  files.forEach((f, i) => {
+    if (!hashes[i]) return
+    entries.push({ s: f.s, p: f.p, h: hashes[i], n: f.n, m: f.m })
+    bytes += f.n
+  })
+  if (!entries.length) return { skipped: 'unreadable' }
+
+  const snap = {
+    id: `${new Date().toISOString().replace(/[:.]/g, '-')}_${reason}`,
+    gameId: game.id ?? null, gameName: game.name || '',
+    createdAt: new Date().toISOString(), reason, label: opts.label || null,
+    sources, files: entries, bytes,
+  }
+  // An automatic backup identical to the newest one adds nothing.
+  if (reason !== 'manual' && prev && sameContent(prev, snap)) return { skipped: 'unchanged' }
+
+  const file = path.join(vault, 'snapshots', `${snap.id}.json`)
+  await fs.promises.writeFile(file + '.tmp', JSON.stringify(snap))
+  await fs.promises.rename(file + '.tmp', file)
+  await mirrorWriteAsync(file)
+  logger.info(`saveVault: ${reason} backup of "${game.name}" (${entries.length} files, ${Math.round(bytes / 1024)} KB)`)
+  try { await pruneLoaded(game, vault) } catch (e) { logger.warn('saveVault: prune failed', { message: e.message }) }
+  return { id: snap.id, createdAt: snap.createdAt, reason, files: entries.length, bytes }
+}
+
+// prune + gc without blocking. Inside the game's chain (takeSnapshot, removeAsync).
+async function pruneLoaded(game, vault) {
+  const { snaps, bad } = await loadSnapshots(vault)
+  const drop = new Set(prunePolicy(snaps))
+  for (const id of drop) {
+    const file = path.join(vault, 'snapshots', `${safeId(id)}.json`)
+    await fs.promises.rm(file, { force: true }).catch(() => {})
+    await mirrorDeleteAsync(file)
+  }
+  // An unreadable restore point: keep every blob.
+  if (drop.size && !bad) await gcAsync(vault, snaps.filter(s => !drop.has(s.id)))
+  return drop.size
+}
+
+async function gcAsync(vault, snaps) {
+  const used = new Set()
+  for (const s of snaps) for (const f of s.files) used.add(f.h)
+  let names = []
+  try { names = await fs.promises.readdir(path.join(vault, 'blobs')) } catch { return 0 }
+  const breathe = breatheEvery()
+  let removed = 0
+  for (const n of names) {
+    const h = n.replace(/\.gz(\.tmp)?$/, '')
+    if (used.has(h)) continue
+    const file = path.join(vault, 'blobs', n)
+    try {
+      if (Date.now() - (await fs.promises.stat(file)).mtimeMs < FRESH_BLOB_MS) continue
+      await fs.promises.rm(file, { force: true })
+      await mirrorDeleteAsync(file)
+      removed++
+    } catch {}
+    await breathe()
+  }
+  return removed
+}
+
+function removeAsync(game, id) {
+  return inChain(game, async () => {
+    const vault = existingVault(game)
+    if (!vault) return false
+    const file = path.join(vault, 'snapshots', `${safeId(id)}.json`)
+    await fs.promises.rm(file, { force: true })
+    await mirrorDeleteAsync(file)
+    const { snaps, bad } = await loadSnapshots(vault)
+    if (!bad) await gcAsync(vault, snaps)
+    return true
+  })
+}
+
+async function dirSizeAsync(dir) {
+  let bytes = 0
+  const breathe = breatheEvery()
+  let names = []
+  try { names = await fs.promises.readdir(dir) } catch { return 0 }
+  for (const n of names) {
+    try { bytes += (await fs.promises.stat(path.join(dir, n))).size } catch {}
+    await breathe()
+  }
+  return bytes
+}
+
+// enforceCap without blocking: after every after-play backup it walked every game's backups
+// on the main process, several times over when the cap was reached.
+async function enforceCapAsync(games) {
+  const cap = capGb() * 1024 ** 3
+  if (!cap) return 0
+  const vaults = games.map(g => ({ g, v: existingVault(g) })).filter(x => x.v)
+  const total = async () => {
+    let t = 0
+    for (const x of vaults) t += await dirSizeAsync(path.join(x.v, 'blobs')) + await dirSizeAsync(path.join(x.v, 'snapshots'))
+    return t
+  }
+  let dropped = 0
+  for (let size = await total(); size > cap; size = await total()) {
+    let oldest = null
+    for (const x of vaults) {
+      const { snaps } = await loadSnapshots(x.v)
+      for (const s of snaps.slice(1)) {
+        if (!AUTO_REASONS.has(s.reason)) continue
+        if (!oldest || String(s.createdAt) < String(oldest.s.createdAt)) oldest = { g: x.g, s }
+      }
+    }
+    if (!oldest) break
+    await removeAsync(oldest.g, oldest.s.id)
+    dropped++
+  }
+  return dropped
+}
+
 // What restoring would change: files that differ, are new, or would be removed.
 function compare(game, id) {
   const vault = vaultDir(game)
@@ -552,7 +815,10 @@ function gc(game) {
     const h = n.replace(/\.gz(\.tmp)?$/, '')
     if (!used.has(h)) {
       const file = path.join(vault, 'blobs', n)
-      try { fs.rmSync(file, { force: true }); mirrorDelete(file); removed++ } catch {}
+      try {
+        if (Date.now() - fs.statSync(file).mtimeMs < FRESH_BLOB_MS) continue
+        fs.rmSync(file, { force: true }); mirrorDelete(file); removed++
+      } catch {}
     }
   }
   return removed
@@ -726,6 +992,6 @@ function migrateLegacy(game) {
 }
 
 module.exports = {
-  snapshot, listSnapshots, readSnapshotFor, readSnapshotsAsync, targetsFor, restore, compare, exportSnapshot, remove, mapSource, restorePlan,
+  snapshot, snapshotAsync, removeAsync, enforceCapAsync, listSnapshots, readSnapshotFor, readSnapshotsAsync, targetsFor, restore, compare, exportSnapshot, remove, mapSource, restorePlan,
   prune, prunePolicy, gc, usage, enforceCap, capGb, syncMirror, migrateLegacy, mirrorRoot, cleanEmpty,
 }

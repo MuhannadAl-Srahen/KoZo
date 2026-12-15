@@ -40,20 +40,22 @@ function resolvePaths(game) {
 
 const pending = new Map()
 
-function take(game, reason, opts = {}) {
+// The backup runs off the main process (saveVault.snapshotAsync): it used to hold KoZo still
+// for as long as it took (issue #55). `sync` only for the flush on quit.
+function take(game, reason, opts = {}, sync = false) {
   // Backups are being moved to another folder: nothing is written into the one on its way out.
-  if (require('./saveBackup').isMoving()) { logger.info(`autoSaveBackup: "${game?.name}" ${reason} skipped while backups are being moved`); return null }
+  if (require('./saveBackup').isMoving()) { logger.info(`autoSaveBackup: "${game?.name}" ${reason} skipped while backups are being moved`); return sync ? null : Promise.resolve(null) }
+  const failed = (e) => { logger.warn(`autoSaveBackup ${reason} failed for "${game?.name}"`, { message: e.message }); return null }
+  let fresh, paths
   try {
-    const fresh = require('../db/queries/games').getGame(game.id) || game
-    const paths = opts.confirmedOnly ? getSavePaths(fresh) : resolvePaths(fresh)
-    if (!paths.length) { logger.debug(`autoSaveBackup: "${fresh.name}" has no confirmed save location`); return null }
-    const r = require('./saveVault').snapshot(fresh, paths, reason, opts)
-    if (r?.skipped) logger.debug(`autoSaveBackup: "${fresh.name}" ${reason}: ${r.skipped}`)
-    return r
-  } catch (e) {
-    logger.warn(`autoSaveBackup ${reason} failed for "${game?.name}"`, { message: e.message })
-    return null
-  }
+    fresh = require('../db/queries/games').getGame(game.id) || game
+    paths = opts.confirmedOnly ? getSavePaths(fresh) : resolvePaths(fresh)
+  } catch (e) { const r = failed(e); return sync ? r : Promise.resolve(r) }
+  if (!paths.length) { logger.debug(`autoSaveBackup: "${fresh.name}" has no confirmed save location`); return sync ? null : Promise.resolve(null) }
+  const done = (r) => { if (r?.skipped) logger.debug(`autoSaveBackup: "${fresh.name}" ${reason}: ${r.skipped}`); return r }
+  const vault = require('./saveVault')
+  if (sync) { try { return done(vault.snapshot(fresh, paths, reason, opts)) } catch (e) { return failed(e) } }
+  return vault.snapshotAsync(fresh, paths, reason, opts).then(done, failed)
 }
 
 // Right before a launch (and at session start): quick, never blocks long.
@@ -69,26 +71,35 @@ function beforePlay(game, { confirmedOnly = false } = {}) {
   return take(game, 'before-play', { maxMs: 4000, fast: true, confirmedOnly })
 }
 
+// doLaunch: the before-play backup, waited for at most `ms` (its own budget), so the game
+// never starts late. KoZo keeps answering meanwhile; a backup past the budget gives up.
+function beforePlayWithin(game, ms = 4500) {
+  const r = beforePlay(game)
+  if (!r) return Promise.resolve(null)
+  return Promise.race([r, new Promise(res => setTimeout(() => res({ skipped: 'too_slow' }), ms))])
+}
+
 // After a session: learn where the game saved (folders it wrote to while it
 // ran), then back up. `session` = { started_at, ended_at }.
 function backupGameAfterSession(game, session = null) {
   if (!isEnabled() || !game) return
   pending.set(game.id, game)
-  const run = () => setImmediate(() => {
+  const run = () => new Promise(resolve => setImmediate(resolve)).then(async () => {
     if (!pending.delete(game.id)) return
+    const slowJob = require('../lib/slowJob')
     try {
       const fresh = require('../db/queries/games').getGame(game.id) || game
-      const learned = session?.started_at ? require('./saveDetect').learnFromSession(fresh, session.started_at, session.ended_at) : []
-      require('./saveDetect').confirmFor(fresh, learned)
+      const learned = session?.started_at ? await slowJob.track('after-play: folders the game wrote to', require('./saveDetect').learnFromSession(fresh, session.started_at, session.ended_at)) : []
+      slowJob.time('after-play: confirm save folders', () => require('./saveDetect').confirmFor(fresh, learned))
     } catch (e) { logger.warn('autoSaveBackup: detection failed', { message: e.message }) }
-    take(game, 'after-play')
+    await take(game, 'after-play')
     try { require('./googleDrive').syncSoon() } catch {}
     try { require('./backupCopy').syncSoon() } catch {}
     try {
       const games = require('../db/database').getDb().prepare('SELECT id, name FROM games WHERE save_paths IS NOT NULL').all()
-      require('./saveVault').enforceCap(games)
+      await require('./saveVault').enforceCapAsync(games)
     } catch {}
-  })
+  }).catch(e => logger.warn('autoSaveBackup: after-play failed', { message: e.message }))
   // Never in the moment the game closes (it is still writing its saves, and
   // Windows is busy unloading it): queue it for the quiet drain afterwards.
   try {
@@ -104,8 +115,8 @@ function flushPending() {
   const games = [...pending.values()]
   pending.clear()
   logger.info(`autoSaveBackup: taking ${games.length} pending save backup(s) before quit`)
-  for (const g of games) take(g, 'after-play')
+  for (const g of games) take(g, 'after-play', {}, true)
   return games.length
 }
 
-module.exports = { isEnabled, beforePlay, backupGameAfterSession, flushPending, getSavePaths, setSavePaths, resolvePaths }
+module.exports = { isEnabled, beforePlay, beforePlayWithin, backupGameAfterSession, flushPending, getSavePaths, setSavePaths, resolvePaths }

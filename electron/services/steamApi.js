@@ -573,14 +573,25 @@ const moreLikeCache = new Map()   // appid -> { at, ids }
 // "Picked for you" at once after a restart instead of asking Steam ~16 times.
 let picksDiskLoaded = false
 function picksFile() { return path.join(require('electron').app.getPath('userData'), 'picks-cache.json') }
-function loadPicksDisk() {
-  if (picksDiskLoaded) return
-  picksDiskLoaded = true
+function usePicksText(text) {
   try {
-    const d = JSON.parse(fs.readFileSync(picksFile(), 'utf8'))
+    const d = JSON.parse(text)
     if (d?.picks?.data) picksCache = d.picks
     for (const [k, v] of Object.entries(d?.moreLike || {})) moreLikeCache.set(Number(k), v)
   } catch {}
+}
+function loadPicksDisk() {
+  if (picksDiskLoaded) return
+  picksDiskLoaded = true
+  try { usePicksText(fs.readFileSync(picksFile(), 'utf8')) } catch {}
+}
+// The same without waiting on the disk (upcomingWarm, issue #55).
+async function loadPicksDiskAsync() {
+  if (picksDiskLoaded) return
+  const text = await fs.promises.readFile(picksFile(), 'utf8').catch(() => null)
+  if (picksDiskLoaded) return
+  picksDiskLoaded = true
+  if (text) usePicksText(text)
 }
 function savePicksDisk() {
   try {
@@ -1609,26 +1620,42 @@ const comingSoonCache = new Map()   // `${feed}:${page}` → { at, items, total 
 const UPCOMING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 let upcomingDiskLoaded = false
 let upcomingSaveTimer = null
+let upcomingSavePending = false   // a write is waiting (it may wait for a game to end): the caches stay
 function upcomingFile() { return path.join(require('electron').app.getPath('userData'), 'upcoming-cache.json') }
-function loadUpcomingDisk() {
-  if (upcomingDiskLoaded) return
-  upcomingDiskLoaded = true
+function useUpcomingText(text) {
   try {
-    const d = JSON.parse(fs.readFileSync(upcomingFile(), 'utf8'))
+    const d = JSON.parse(text)
     const fresh = (e) => e && Date.now() - e.at < UPCOMING_MAX_AGE_MS
     for (const [k, v] of Object.entries(d.feeds || {})) if (fresh(v)) comingSoonCache.set(k, v)
     for (const [k, v] of Object.entries(d.assets || {})) if (fresh(v)) assetCache.set(Number(k), v)
   } catch {}
 }
+function loadUpcomingDisk() {
+  if (upcomingDiskLoaded) return
+  upcomingDiskLoaded = true
+  try { useUpcomingText(fs.readFileSync(upcomingFile(), 'utf8')) } catch {}
+}
+// The same without waiting on the disk: upcomingWarm read it (1.5 MB) on the main process
+// at every start, 0.4 to 1.1 s in the maker's logs (issue #55).
+async function loadUpcomingDiskAsync() {
+  if (upcomingDiskLoaded) return
+  const text = await fs.promises.readFile(upcomingFile(), 'utf8').catch(() => null)
+  if (upcomingDiskLoaded) return
+  upcomingDiskLoaded = true
+  if (text) useUpcomingText(text)
+}
 function saveUpcomingSoon() {
   clearTimeout(upcomingSaveTimer)
+  upcomingSavePending = true
   upcomingSaveTimer = setTimeout(() => {
+    upcomingSaveTimer = null
     const write = () => {
       const file = upcomingFile()
       const json = JSON.stringify({ feeds: Object.fromEntries(comingSoonCache), assets: Object.fromEntries(assetCache) })
       fs.promises.writeFile(`${file}.tmp`, json)
         .then(() => fs.promises.rename(`${file}.tmp`, file))
         .catch(e => logger.warn('upcoming cache not saved', { message: e.message }))
+        .finally(() => { if (!upcomingSaveTimer) upcomingSavePending = false })
     }
     try { require('./processWatcher').runWhenIdle('upcomingCacheSave', write) } catch { write() }
   }, 5000)
@@ -1645,6 +1672,7 @@ async function queryStore(input) {
 }
 
 async function warmUpcoming() {
+  await Promise.all([loadUpcomingDiskAsync(), loadPicksDiskAsync()])
   require('./steamCalendar').warm()
   const pages = [['soon', 0], ['soon', 1], ['wishlist', 0], ['wishlist', 1], ['wishlist', 2]]
   const results = await Promise.all(pages.map(([f, p]) => getComingSoon(f, p).catch(() => null)))
@@ -1710,7 +1738,17 @@ async function getComingSoon(feed = 'soon', page = 0) {
   return answer(await fetchComingSoon(key, filter, p, cc))
 }
 
+// In the tray (lib/trayMemory.js): what only the window's pages use. The disk-backed ones are
+// read again from their files on the next visit; the rest is asked of Steam again.
+function dropMemory() {
+  if (!upcomingSavePending) { comingSoonCache.clear(); assetCache.clear(); upcomingDiskLoaded = false }
+  picksCache = null; moreLikeCache.clear(); picksDiskLoaded = false
+  for (const m of [reviewsCache, genreCache, factsCache, similarCache]) m.clear()
+  return true
+}
+
 module.exports = {
+  dropMemory,
   accountPrivacy, privacyFromProfileXml, privacyFromOwnedGames,
   warmUpcoming,
   shrinkCover, getTasteProfile, clearTasteProfile, getPicks, scorePicks, pickSources, moreLikeComingSoon, getReviews,

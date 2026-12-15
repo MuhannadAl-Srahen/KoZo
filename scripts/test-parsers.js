@@ -2222,6 +2222,26 @@ function storageTests() {
   check("storage: a game on a drive that isn't listed still shows", !!out.find(d => d.drive === 'E:' && d.games.length === 1))
 }
 
+// The stall catcher's "where" (electron/lib/stallCatcher.js): KoZo's own files first, file
+// names only, never a folder (the line goes into problem reports).
+function stallCatcherTests() {
+  console.log('\nstall catcher')
+  const { describe } = require(path.join(__dirname, '..', 'electron', 'lib', 'stallCatcher.js'))
+  const app = 'file:///C:/Users/Someone/AppData/Local/Programs/KoZo/resources/app.asar/electron'
+  const frames = [
+    { fn: 'processChunkSync', url: 'node:zlib', line: 442 },
+    { fn: 'storeBlob', url: `${app}/services/saveVault.js`, line: 160 },
+    { fn: 'take', url: `${app}/services/autoSaveBackup.js`, line: 50 },
+    { fn: 'get', url: 'file:///C:/Users/Someone/x/node_modules/axios/index.js', line: 3 },
+  ]
+  const w = describe(frames)
+  check('KoZo\'s own frames, in order', JSON.stringify(w) === JSON.stringify(['saveVault.js:160 storeBlob', 'autoSaveBackup.js:50 take']), JSON.stringify(w))
+  check('no folder or user name in it', !/Someone|Users|[\\/]/.test(w.join(' ')), w.join(' '))
+  const other = describe([{ fn: 'slice', url: 'node:buffer', line: 9 }, { fn: '', url: 'file:///C:/Users/Someone/x/node_modules/a/b.js', line: 2 }, { fn: 'nope', url: '', line: 1 }])
+  check('none of KoZo\'s own: the first frames with a file', JSON.stringify(other) === JSON.stringify(['node:buffer:9 slice', 'b.js:2']), JSON.stringify(other))
+  check('nothing to name: empty', describe([]).length === 0 && describe(null).length === 0)
+}
+
 function gpuTrimTests() {
   const { shouldTrim, MIN_GAP_MS } = require(path.join(__dirname, '..', 'electron', 'services', 'gpuTrim.js'))
   const base = { now: 10 * MIN_GAP_MS, lastAt: 0, windowShown: false, sessionActive: false, compositing: 'enabled', mb: 300 }
@@ -2229,7 +2249,7 @@ function gpuTrimTests() {
   check('gpuTrim: never with a window on screen', shouldTrim({ ...base, windowShown: true }) === false)
   check('gpuTrim: never during a game', shouldTrim({ ...base, sessionActive: true }) === false)
   check('gpuTrim: at most once every 2 hours', shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS + 60000 }) === false && shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS }) === true)
-  check('gpuTrim: leaves a small process alone', shouldTrim({ ...base, mb: 80 }) === false)
+  check('gpuTrim: leaves a small process alone (a fresh one holds 20 to 30 MB)', shouldTrim({ ...base, mb: 40 }) === false && shouldTrim({ ...base, mb: 77 }) === true)
   check('gpuTrim: frees what a first evening leaves (141 MB stayed in the tray)', shouldTrim({ ...base, mb: 128 }) === true)
   check('gpuTrim: never when drawing without the graphics card', shouldTrim({ ...base, compositing: 'disabled_software' }) === false && shouldTrim({ ...base, compositing: undefined }) === false)
 }
@@ -2634,6 +2654,7 @@ function accentIconTests() {
   const sc = require(path.join(__dirname, '..', 'electron', 'services', 'shortcutIcon.js'))
   check('icon color: nothing, or a broken value, is purple', ic.iconColor(null).hex === '#a78bfa' && ic.iconColor('green').hex === '#a78bfa' && ic.iconColor(null).isDefault)
   check('icon color: a preset is drawn as it is', JSON.stringify(ic.iconColor('#4ADE80').rgb) === JSON.stringify([74, 222, 128]) && !ic.iconColor('#4ade80').rim)
+  check('shortcuts: only files named for KoZo are opened (each read holds the main process)', sc.mightBeOurs('C:\\Users\\x\\Desktop\\KoZo.lnk') && sc.mightBeOurs('Start Menu\\Programs\\kozo - beta.lnk') && !sc.mightBeOurs('C:\\Users\\x\\Desktop\\Steam.lnk') && !sc.mightBeOurs(''))
   const dark = ic.iconColor('#101030')
   check('icon color: a very dark color is lifted so it shows on a dark taskbar', Math.max(...dark.rgb) > 120, JSON.stringify(dark.rgb))
   check('icon color: white gets a rim for a light taskbar, a strong color none', ic.iconColor('#ffffff').rim && ic.iconColor('#fff').hex === '#ffffff' && !ic.iconColor('#f87171').rim)
@@ -3024,6 +3045,7 @@ function siteCounterTests() {
   xpRuleTests()
   settingsPathTests()
   gpuTrimTests()
+  stallCatcherTests()
   storageTests()
   crackSaveTests()
   steamCopyTests()
