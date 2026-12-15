@@ -1216,8 +1216,21 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(stats, `UserGameStats_${acct(OWN)}_${APP}.bin`),
       kv.encodeBinaryKV({ cache: { 1: { data: 0b100011, AchievementTimes: { 0: sec(t0 - 90 * 86400000), 1: sec(t0 - 80 * 86400000), 5: sec(Date.now()) } } } }))
     let late = null
-    for (let i = 0; i < 20 && !late; i++) { await sleep(300); late = db.prepare(`SELECT au.source FROM achievement_unlocks au JOIN achievements a ON a.id = au.achievement_id WHERE a.game_id = ? AND a.steam_api_name = 'own_late'`).get(gameId) }
-    check('Steam: an unlock Steam writes while no game is running counts within seconds', late?.source === 'steam_stats', JSON.stringify(stored()))
+    const lateFile = path.join(stats, `UserGameStats_${acct(OWN)}_${APP}.bin`)
+    const wrote = Date.now()
+    const findLate = () => db.prepare(`SELECT au.source FROM achievement_unlocks au JOIN achievements a ON a.id = au.achievement_id WHERE a.game_id = ? AND a.steam_api_name = 'own_late'`).get(gameId)
+    for (let i = 0; i < 20 && !late; i++) { await sleep(300); late = findLate() }
+    // The release build of 1.17.3 failed here once (2026-12-15) where every run before took 2.5 s:
+    // when it fails, say what the watch held and whether the read came late or never.
+    let why = ''
+    if (!late) {
+      const pw = require(path.join(root, 'electron', 'services', 'processWatcher.js'))
+      const state = { ...ssw.backgroundState(lateFile), session: pw.isSessionActive(), detecting: [...pw.getDetectingGames().keys()], deferred: pw.deferredKeys(), watched: ssw.isWatching?.(gameId) }
+      for (let i = 0; i < 50 && !late; i++) { await sleep(300); late = findLate() }
+      why = ` | ${JSON.stringify(state)} | ${late ? `came after ${Date.now() - wrote} ms` : 'never came in 21 s'}`
+      late = null
+    }
+    check('Steam: an unlock Steam writes while no game is running counts within seconds', late?.source === 'steam_stats', JSON.stringify(stored()) + why)
     ssw.stopBackground()
 
     // A game with no launcher, played a while, and nothing from its emulator (Dead Space's saves
