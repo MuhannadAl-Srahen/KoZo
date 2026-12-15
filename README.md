@@ -62,24 +62,26 @@ KoZo is **local-first**. All your data lives in a local SQLite database on your 
 
 ### Prerequisites
 - **Windows 10/11**
-- **Node.js 18+**
+- **Node.js 20+** and **[Bun](https://bun.sh/)**
 
 ### Setup
 ```bash
-git clone <your-repo-url> kozo
-cd kozo
-npm install
+git clone https://github.com/MuhannadAl-Srahen/KoZo.git
+cd KoZo
+bun install
 
 # Rebuild the native SQLite module against Electron's ABI
-npm run rebuild
+bun run rebuild
 
 # Start the app (Vite dev server + Electron)
-npm run dev
+bun run dev
 ```
+
+Want to help? [CONTRIBUTING.md](CONTRIBUTING.md) explains the tests to run and how a pull request is checked.
 
 ### Build a Windows installer
 ```bash
-npm run build
+bun run build
 ```
 This regenerates the app icon, builds the renderer with Vite, and packages a Windows installer with `electron-builder`. The output lands in `release/`. The packaged app runs as `KoZo.exe`.
 
