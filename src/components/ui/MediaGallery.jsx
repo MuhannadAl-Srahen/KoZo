@@ -34,7 +34,10 @@ function remember(el) {
 // (500 kbps by default, so 360p) and climbs slowly, and a trailer in full screen stayed blurry for
 // most of its length (the maker). It now guesses 5 Mbps, and a big player (the lightbox, or full
 // screen) asks for the sharpest picture that fits the screen at once; a small one stays capped at
-// its own size. A trailer with no HLS uses Steam's biggest file when big.
+// its own size. Never hls.nextLevel / currentLevel: both pin a manual level, so on a line slower
+// than that level the video stalled while the audio (a separate, tiny track) kept playing.
+// nextAutoLevel forces just the next piece at the sharpest level, then ABR takes over and drops
+// back if the line can't keep up. A trailer with no HLS uses Steam's biggest file when big.
 function sharpestFor(levels) {
   const h = Math.round((window.screen?.height || 1080) * (window.devicePixelRatio || 1))
   let best = -1
@@ -62,9 +65,10 @@ function VideoPlayer({ video, poster, className, big = false }) {
       // nothing (a sharper picture in a small player costs nothing to keep).
       if (on) {
         hls.capLevelToPlayerSize = false
-        hls.autoLevelCapping = -1
         const i = sharpestFor(hls.levels)
-        if (i >= 0 && i !== hls.currentLevel) hls.nextLevel = i
+        hls.autoLevelCapping = i
+        // One piece at the sharpest level that fits, then auto mode again (never a pinned level).
+        if (i >= 0) hls.nextAutoLevel = i
       }
     }
     const onFull = () => sharp(document.fullscreenElement === el || !!document.fullscreenElement?.contains?.(el))
