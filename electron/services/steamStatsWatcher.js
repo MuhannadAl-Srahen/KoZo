@@ -444,6 +444,16 @@ function startBackground() {
   logger.info('steamStatsWatcher: watching Steam\'s stats folders for unlocks written outside a session', { folders: bg.watchers.size })
 }
 
+// For a test that failed: what the folder watch holds (folders watched, reads waiting, the
+// last change seen for `file`).
+function backgroundState(file = null) {
+  return {
+    watching: [...bg.watchers.keys()].map(d => d.split(/[\\/]/).slice(-2).join('/')),
+    waiting: [...bg.timers.keys()],
+    seen: file ? bg.sigs.get(file) || null : null,
+  }
+}
+
 function stopBackground() {
   clearInterval(bg.recheck)
   bg.recheck = null
@@ -492,7 +502,7 @@ function isWatching(gameId) { return watchers.has(gameId) }
 
 module.exports = {
   isWatching,
-  watchGame, unwatchGame, unwatchAll, rewatchActive, scanGame, scanGameOnce, scanAllSteamGames,
+  watchGame, unwatchGame, unwatchAll, rewatchActive, scanGame, scanGameOnce, scanAllSteamGames, backgroundState,
   getSteamPath, warmSteamPath, detectLoggedInUser, hasLocalStats, statsFilesFor,
   startBackground, stopBackground,
   // pure, for scripts/test-parsers.js

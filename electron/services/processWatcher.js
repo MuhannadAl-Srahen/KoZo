@@ -1392,6 +1392,8 @@ function runIdleJob(key, fn) {
   slowJob.track(`idle job: ${key}`, out)
   return out
 }
+// For a test that failed: the jobs waiting for the game to end.
+function deferredKeys() { return [...deferredJobs.keys()] }
 function runWhenIdle(key, fn) {
   if (!isSessionActive()) { runIdleJob(key, fn); return }
   deferredJobs.set(key, fn)
@@ -1486,7 +1488,7 @@ async function listRunningProcesses() {
 module.exports = {
   start, stop, pause, resume, nudge, onProcessSeen, onProcessExit, onProcessUnwatchable, nextDelay,
   getActiveSessions, getDetectingGames, isPaused,
-  isSessionActive, onIdle, onIdleTick, runWhenIdle, clearSyncParking,
+  isSessionActive, onIdle, onIdleTick, runWhenIdle, deferredKeys, clearSyncParking,
   onChange, onUnknownProcess,
   listRunningProcesses, getRunningProcesses, getProcessPathsBatch, HARD_DENY,
   looksLikeGamePath, isNonGamePath,
