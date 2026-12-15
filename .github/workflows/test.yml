@@ -36,6 +36,15 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # Does fs.watch see a written file on this machine (1.17.3's build saw nothing in Steam's
+      # stats folder)? Electron as installed, the Electron of 1.17.2, and plain Node. Fails nothing.
+      - name: Folder watch check
+        shell: bash
+        run: |
+          bunx electron scripts/fswatch-check.js || true
+          npx -y electron@41.7.1 scripts/fswatch-check.js || true
+          node scripts/fswatch-check.js || true
+
       # Bash, so it stops at the first failed command, like the release build.
       - name: Test
         shell: bash
