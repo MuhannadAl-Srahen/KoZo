@@ -253,14 +253,20 @@ async function reconcile({ quick = false } = {}) {
 
   for (const g of games) {
     const folderThere = await exists(g.install_path)
-    let there = folderThere && await hasGameFile(g)
+    const fileThere = folderThere && await hasGameFile(g)
+    let there = fileThere
     // A game coming back: not while Steam is still downloading it.
     if (there && g.is_installed !== 1 && await steamState(g) === 'installing') there = false
 
     // Gone from where we last saw it — before writing it off, look for where
     // it moved to. Without this a game you relocate stays dimmed forever, since
-    // the only path we ever check is the dead one.
-    if (!folderThere && (!quick || g.is_installed === 1)) {
+    // the only path we ever check is the dead one. A moved game can leave its old
+    // folder behind with leftovers (God of War Ragnarök moved from C:\Games to
+    // D:\Games kept _Redist, exec and a bypass folder on C:), so a folder with no
+    // game file in it is looked for too, by its game file only (a folder
+    // without one proves nothing, and could be the old folder itself).
+    const hunt = !folderThere || (!fileThere && !!g.exe_name)
+    if (hunt && (!quick || g.is_installed === 1)) {
       let dest = null
       // Only hunt for a new location when the game is genuinely gone — not when
       // its whole VOLUME is simply absent. An unplugged external drive or an
@@ -278,6 +284,7 @@ async function reconcile({ quick = false } = {}) {
           logger.warn(`installCheck: relocate failed for "${g.name}"`, { message: e.message })
         }
       }
+      if (dest && path.resolve(dest).toLowerCase() === path.resolve(g.install_path).toLowerCase()) dest = null
       if (dest) {
         try {
           setPath.run(dest, g.id)

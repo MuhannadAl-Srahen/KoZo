@@ -1740,6 +1740,19 @@ console.log('\ngame file check')
     check('plan: a game started from a launcher keeps its file', !launcher.offer.exe)
     const back = plan.planChanges(result('Smoke Tool', 'Smoke Tool', 'WorldBuilder.exe', { extra: [] }), { ...rows[3], is_installed: 0, exe_name: 'WorldBuilder.exe' }, { exists })
     check('plan: installed again in its own folder is fixed by the scan', back.auto.installed === true, JSON.stringify(back))
+    // God of War Ragnarök moved from C:\Games to D:\Games; the C: folder kept _Redist\QuickSFV.EXE.
+    there.add(G('gow').toLowerCase())
+    const gowRow = { id: 5, name: 'GoW', install_path: G('GoW'), exe_name: 'GoWR.exe', is_archived: 0, is_installed: 0 }
+    const leftover = plan.planChanges(result('Redist', 'GoW\\_Redist', 'QuickSFV.EXE', { exe_unsure: true }), gowRow, { exists })
+    check('plan: a moved game\'s leftover folder is not "installed again"', !Object.keys(leftover.auto).length && !leftover.offer.installed && !leftover.offer.folder && !leftover.offer.exe, JSON.stringify(leftover))
+    const D = 'D:\\Games\\GoW'
+    const gowMoved = plan.planChanges({ name: 'GoW', install_path: D, game_root: D, exe_name: 'GoWR.exe', detected_type: 'Cracked',
+      exe_choices: [{ exe_name: 'GoWR.exe', dir: D, rel: '', size: 1, tool: false, sure: true }] }, gowRow, { exists })
+    check('plan: a moved game is followed to its new folder though the old one has leftovers', gowMoved.auto.folder?.to === D && !gowMoved.offer.installed, JSON.stringify(gowMoved))
+    there.add(G('gow\\gowr.exe').toLowerCase())
+    const gowStill = plan.planChanges({ name: 'GoW', install_path: D, game_root: D, exe_name: 'GoWR.exe', detected_type: 'Cracked',
+      exe_choices: [{ exe_name: 'GoWR.exe', dir: D, rel: '', size: 1, tool: false, sure: true }] }, gowRow, { exists })
+    check('plan: a second copy elsewhere never moves a game whose file is still in its folder', !gowStill.auto.folder && !gowStill.offer.folder, JSON.stringify(gowStill))
     check('plan: the state of each card', plan.scanState({ library: {}, changes: { restore: true } }) === 'update' && plan.scanState({ library: {}, changes: {} }) === 'in-library' &&
       plan.scanState({ no_game_file: true }) === 'no-file' && plan.scanState({ exe_unsure: true }) === 'unsure' && plan.scanState({}) === 'new')
 
