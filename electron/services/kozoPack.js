@@ -125,7 +125,7 @@ async function exportAll(outPath, onProgress) {
   if (saves && fs.existsSync(saves)) {
     for (const rel of listFiles(saves)) entries.push({ p: `Saves/${rel}`, from: path.join(saves, rel) })
   }
-  const r = await writePack(outPath, entries, onProgress)
+  const r = await require('../lib/busyWork').around('saving everything to a file', () => writePack(outPath, entries, onProgress))
   return { ...r, games: (payload.games || []).length }
 }
 

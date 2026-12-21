@@ -245,15 +245,16 @@ function GeneralTab() {
   )
 }
 
-// Release, sale and price news (services/notifications.js). The Windows switch is the
-// setting `os_notifications` (on unless '0'); during a game the overlay is used anyway.
+// Release, sale and price news (services/notifications.js). KoZo's own toast by default; the
+// Windows switch is the setting `os_notifications` (off unless '1', the maker's call on
+// 2026-12-21); during a game KoZo's toast is used anyway.
 let osNotifyCache = null
 function NotificationsSection() {
-  const [on, setOn] = useState(osNotifyCache ?? true)
+  const [on, setOn] = useState(osNotifyCache ?? false)
   const [sent, setSent] = useState(null)   // 'os' | 'overlay' | null
   useEffect(() => {
     window.kozo?.api?.settings?.get?.('os_notifications').then(r => {
-      if (r?.ok) { osNotifyCache = r.data !== '0'; setOn(osNotifyCache) }
+      if (r?.ok) { osNotifyCache = r.data === '1'; setOn(osNotifyCache) }
     })
   }, [])
   function toggle(v) {
@@ -278,8 +279,8 @@ function NotificationsSection() {
       </p>
       <div className={s.toggleList}>
         <ToggleRow
-          label="Windows notifications"
-          desc="With no game running, news comes as a Windows notification that waits in the Action Center; click it to open KoZo there. During a game it shows as KoZo's overlay instead."
+          label="Use Windows notifications instead"
+          desc="Off: news shows as KoZo's own message in the corner, once you're at the PC, and a click opens it in KoZo. On: with no game running it comes as a Windows notification that waits in the Action Center. During a game it's always KoZo's message."
           checked={on}
           onChange={toggle}
         />
@@ -291,8 +292,8 @@ function NotificationsSection() {
         <span className={s.padToolNote} aria-live="polite">
           {sent === 'os' && 'Sent as a Windows notification.'}
           {sent === 'overlay' && (on
-            ? 'Shown as KoZo\'s overlay in the corner: Windows notifications come from the installed KoZo when no game is running.'
-            : 'Shown as KoZo\'s overlay in the corner.')}
+            ? 'Shown as KoZo\'s message in the corner: Windows notifications come from the installed KoZo when no game is running.'
+            : 'Shown as KoZo\'s message in the corner. Click it to open the page it\'s about.')}
         </span>
       </div>
     </section>

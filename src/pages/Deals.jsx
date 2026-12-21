@@ -60,8 +60,6 @@ function regionName(cc) {
   try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc } catch { return cc }
 }
 
-function scoreTone(n) { return n >= 80 ? 'great' : n >= 65 ? 'good' : 'ok' }
-function scoreWord(n) { return n >= 80 ? 'Great deal' : n >= 65 ? 'Good deal' : 'Deal' }
 // "Very Positive · 12K": Steam's own words and how many people said so. A bare "98%"
 // could be 98% of a dozen people.
 function reviewText(r) {
@@ -81,21 +79,22 @@ function endsIn(ts) {
 }
 
 // Another store's price under yours, in US dollars: shown instead of Steam's (the maker's call).
+// Why a game's window says you have it (deals.listState ownedHow).
+const OWNED_TEXT = { library: 'In your Library', steam: 'On your Steam account', marked: 'You own it' }
 const usd = (n) => `$${Number(n).toFixed(2)}`
 
-function DealCard({ g, i, us, isNew, onOpen, onMenu }) {
-  const ends = endsIn(g.price?.endsAt)
-  const taste = tasteWord(g.match)
-  const low = lowestLine(g.lowest, g.lowestDate, us)
+// A card says what people read on it: the discount, the price and what players think
+// (the maker: the ones he reads end at the price, sometimes the reviews). Everything else
+// (when the sale ends, the lowest price, the taste match, why it's here) is in the
+// game's window, under The sale (DealFacts). The score stays the sort order, unshown.
+function DealCard({ g, i, isNew, onOpen, onMenu }) {
   return (
     <button type="button" className={`${s.card} ${isNew ? s.cardNew : ''}`} data-gpnav onClick={() => onOpen(g)} style={{ '--i': Math.min(i, 18) }}
       onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(e, g) } : undefined} data-deal-card={g.appid}>
       <div className={s.art}>
         {(g.header || g.capsule) && <img src={g.header || g.capsule} alt="" loading="lazy" decoding="async" />}
         <span className={s.pct}>-{g.price.pct}%</span>
-        <span className={`${s.score} ${s['score_' + scoreTone(g.score)]}`} title="Deal score out of 100: discount, reviews and how close it is to what you play">
-          <span className={s.scoreNum}>{g.score}<i>/100</i></span><small>{scoreWord(g.score)}</small>
-        </span>
+        {isNew && <span className={s.newTag} data-deal-new>New</span>}
       </div>
       <div className={s.body}>
         <div className={s.nameRow}>
@@ -111,21 +110,42 @@ function DealCard({ g, i, us, isNew, onOpen, onMenu }) {
           </span>
         </div>
         <div className={s.meta}>
-          {g.reviews?.count > 0 && <span className={s.reviews} title={`${g.reviews.pct}% of ${g.reviews.count.toLocaleString()} reviews are positive`}><IconThumbUp size={12} /> {reviewText(g.reviews)}</span>}
-          {taste && <span className={s.matchTxt} title={`${g.match}% like the games you play most`}><IconSparkles size={12} /> {taste}</span>}
-          {ends && <span className={s.ends}><IconClock size={12} /> {ends}</span>}
+          {g.reviews?.count > 0 && <span className={s.reviews} title={`${g.reviews.pct}% of ${g.reviews.count.toLocaleString()} reviews are positive`}>{reviewText(g.reviews)}</span>}
+          {g.low === 'lowest' && <span className={s.lowTag} data-deal-lowest>Lowest ever</span>}
+          {g.elsewhere && <span className={s.storeTag} title={`${g.elsewhere.store}'s price, ${g.elsewhere.save}% under Steam`}>at {g.elsewhere.store}</span>}
         </div>
-        <div className={s.badges}>
-          {isNew && <span className={`${s.badge} ${s.badgeNew}`} data-deal-new>New</span>}
-          {g.low === 'lowest' && <span className={`${s.badge} ${s.badgeLow}`}><IconTrendingDown size={12} /> Lowest price ever</span>}
-          {g.low === 'near' && <span className={`${s.badge} ${s.badgeNear}`}><IconTrendingDown size={12} /> Near its lowest</span>}
-          {g.low === 'above' && <span className={`${s.badge} ${s.badgeAbove}`} title="This game has been cheaper before">Was cheaper before</span>}
-          {g.elsewhere && <span className={`${s.badge} ${s.badgeStore}`}><IconBuildingStore size={12} /> At {g.elsewhere.store}, {g.elsewhere.save}% under Steam</span>}
-        </div>
-        {low && <div className={s.lowLine} title="The lowest price at any store CheapShark follows, in US dollars"><IconTrendingDown size={12} /> {low}</div>}
-        {g.why?.length > 0 && <div className={s.why}>Because you play {g.why.join(', ')}</div>}
       </div>
     </button>
+  )
+}
+
+// The rest of what was on a card, at the top of the game's window: one line each, only
+// the ones that say something.
+function DealFacts({ g, us }) {
+  if (!g?.price) return null
+  const rows = []
+  const ends = endsIn(g.price.endsAt)
+  if (ends) rows.push([IconClock, ends.replace('Ends in', 'The sale ends in')])
+  if (g.low === 'lowest') rows.push([IconTrendingDown, 'This is its lowest price ever.'])
+  else if (g.low === 'near') rows.push([IconTrendingDown, 'Close to its lowest price ever.'])
+  else if (g.low === 'above') rows.push([IconTrendingDown, 'It has been cheaper before.'])
+  const low = lowestLine(g.lowest, g.lowestDate, us)
+  if (low) rows.push([IconTrendingDown, low])
+  if (g.elsewhere) rows.push([IconBuildingStore, `${usd(g.elsewhere.price)} at ${g.elsewhere.store}, ${g.elsewhere.save}% under Steam (the store's US price).`])
+  const taste = tasteWord(g.match)
+  if (g.why?.length) rows.push([IconSparkles, `Here because you play ${g.why.join(', ')}.`])
+  else if (taste) rows.push([IconSparkles, `${taste}: ${g.match}% like the games you play most.`])
+  if (g.reviews?.count > 0) rows.push([IconThumbUp, `${g.reviews.pct}% of ${g.reviews.count.toLocaleString()} reviews are positive.`])
+  if (!rows.length) return null
+  return (
+    <div className={s.dealFacts} data-deal-facts>
+      <div className={s.dealFactsHead}>
+        <b>-{g.price.pct}%</b>
+        {g.price.originalText && g.price.original > g.price.final && <s>{g.price.originalText}</s>}
+        <span>{g.price.finalText}</span>
+      </div>
+      {rows.map(([Icon, text], k) => <div key={k} className={s.dealFact}><Icon size={14} /> {text}</div>)}
+    </div>
   )
 }
 
@@ -433,6 +453,14 @@ export default function Deals() {
     if (r.error) setMenuError(r.error)
     else setUndo(r.undo)
   }
+  // "I own this": hidden from Discounts from now on, with Undo (deals:markOwned; ownedGames.js).
+  async function markOwned(g, owned = true) {
+    const r = await window.kozo?.api?.deals?.markOwned?.(g.appid, owned)
+    if (!r?.ok) { setMenuError(r?.error || "KoZo couldn't save that."); return }
+    if (open && Number(open.appid) === Number(g.appid)) setListInfo({ appid: g.appid, ...r.data })
+    load()
+    if (owned) setUndo({ text: `${g.name} won't show in Discounts again.`, run: () => markOwned(g, false) })
+  }
   // An alert's one-click fix (AlertRow): the main process sends deals:updated afterwards.
   async function fixAlert(a, cents) {
     const r = await window.kozo?.api?.deals?.setTarget?.(a.appid, cents)
@@ -558,7 +586,7 @@ export default function Deals() {
                 </p>
               ) : (
                 <div className={s.grid} style={zoomStyle}>
-                  {yours.map((g, i) => <DealCard key={g.appid} g={g} i={i} us={us} isNew={isNewSale(g)} onOpen={openWindow} onMenu={openMenu} />)}
+                  {yours.map((g, i) => <DealCard key={g.appid} g={g} i={i} isNew={isNewSale(g)} onOpen={openWindow} onMenu={openMenu} />)}
                 </div>
               )}
             </section>}
@@ -588,7 +616,7 @@ export default function Deals() {
               ) : (
                 <>
                   <div className={s.grid} style={zoomStyle} data-deals-grid>
-                    {visibleDeals.map((g, i) => <DealCard key={g.appid} g={g} i={Math.min(i % CHUNK, 8)} us={us} onOpen={openWindow} onMenu={openMenu} />)}
+                    {visibleDeals.map((g, i) => <DealCard key={g.appid} g={g} i={Math.min(i % CHUNK, 8)} onOpen={openWindow} onMenu={openMenu} />)}
                   </div>
                   {!dealsEnd && (
                     <div ref={endRef} className={s.loadMore} data-deals-more>
@@ -636,6 +664,7 @@ export default function Deals() {
           onClose={() => setOpen(null)}
           tab={openTab}
           onTab={setOpenTab}
+          overviewTop={<DealFacts g={open} us={us} />}
           extraTab={{
             key: 'prices',
             label: 'Prices',
@@ -645,7 +674,12 @@ export default function Deals() {
             {(() => {
               // Until Steam's answer about the list comes back, the card's own section says it.
               const info = listInfo?.appid === open.appid ? listInfo : null
-              if (info?.owned) return <span className={s.addedNote}><IconCheck size={14} /> In your Library</span>
+              if (info?.owned) return <>
+                <span className={s.addedNote}><IconCheck size={14} /> {OWNED_TEXT[info.ownedHow] || 'You own it'}</span>
+                {info.ownedHow === 'marked' && (
+                  <button type="button" className={s.ghostBtn} data-deals-unown onClick={() => markOwned(open, false)} title="Show it in Discounts again">I don't own it</button>
+                )}
+              </>
               if (info ? info.onList : open.mine) return <>
                 <span className={s.addedNote}><IconCheck size={14} /> On your Game List</span>
                 <button type="button" className={s.ghostBtn} data-deals-remove disabled={!!listBusy} onClick={() => removeFromList(open)} title="Take it off your Game List (and its price alert)">
@@ -683,12 +717,13 @@ export default function Deals() {
             onAlert: alertLowest,
             onUnalert: async (g) => { await window.kozo?.api?.deals?.setTarget?.(g.appid, null); load() },
             onLike: (g) => navigate(`/like?app=${g.appid}`),
+            onOwn: (g) => markOwned(g, true),
             cheaper: menu.g.elsewhere,
           })}
         />
       )}
       <UndoBar undo={undo} onDone={() => setUndo(null)} />
-      {menuError && <InfoModal variant="error" title="Couldn't set the alert" message={menuError} onClose={() => setMenuError(null)} />}
+      {menuError && <InfoModal variant="error" title="Something went wrong" message={menuError} onClose={() => setMenuError(null)} />}
     </div>
   )
 }

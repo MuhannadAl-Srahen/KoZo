@@ -7,35 +7,35 @@
 
 /* Stats row — mirrors the Library stats bar. auto-fit + minmax means the row
    re-flows on its own at any width instead of squeezing four fixed columns. */
+/* Plain numbers in a row with hairlines between, like the Activity overview: no boxes,
+   no accent on every number. */
 .statsBar {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: var(--sp-10);
-  margin-bottom: var(--sp-16);
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--sp-12);
+  margin-bottom: var(--sp-20);
   contain: layout style;
 }
 .statCard {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: var(--sp-12) var(--sp-16);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 2px;
+  flex: 1 1 150px;
+  padding: 0 var(--sp-20);
+  border-left: 1px solid var(--border-subtle);
   min-width: 0;
 }
+.statCard:first-child { padding-left: 0; border-left: 0; }
 .statLabel {
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
 }
 .statValue {
-  font-size: var(--fs-xl);
+  font-size: var(--fs-2xl);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--text-accent-bright);
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -56,21 +56,25 @@
 }
 
 /* Closest to 100% */
-.progressList { display: flex; flex-direction: column; gap: var(--sp-6); }
+/* Plain rows like Activity's Playtime by game: no box each, grey bars, the closest game's
+   bar in the accent. */
+.progressList { display: flex; flex-direction: column; gap: 2px; }
 .progressRow {
   display: flex;
   align-items: center;
   gap: var(--sp-10);
-  padding: var(--sp-8) var(--sp-10);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  padding: var(--sp-6) var(--sp-8);
+  margin: 0 calc(-1 * var(--sp-8));
+  background: transparent;
+  border: 0;
   border-radius: var(--r-input);
   cursor: pointer;
   font-family: inherit;
   text-align: left;
-  transition: var(--t-border);
+  color: inherit;
+  transition: background 0.14s ease;
 }
-.progressRow:hover { border-color: var(--ab); }
+.progressRow:hover { background: var(--neutral-bg); }
 .progressThumb {
   width: 30px;
   height: 42px;
@@ -87,9 +91,10 @@
   color: var(--text-primary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.progressBar { height: 5px; border-radius: var(--r-xs); background: var(--surface-3); overflow: hidden; }
+.progressBar { height: 4px; border-radius: var(--r-xs); background: var(--surface-3); overflow: hidden; }
 /* Same accent meter language as the Statistics bars: dim tail → full accent. */
-.progressFill { display: block; height: 100%; background: linear-gradient(90deg, var(--ab), var(--a)); border-radius: var(--r-xs); }
+.progressFill { display: block; height: 100%; background: color-mix(in srgb, var(--text-primary) 30%, transparent); border-radius: var(--r-xs); }
+.progressRow:first-child .progressFill { background: var(--a); }
 .progressPct { flex-shrink: 0; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 
 /* Rarest trophies */

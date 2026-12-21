@@ -76,16 +76,11 @@
   position: absolute; left: 8px; top: 8px; padding: 3px 9px; border-radius: var(--r-pill);
   background: #4c6b22; color: #beee11; font-size: var(--fs-sm); font-weight: 800; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
-.score {
-  position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; align-items: center; min-width: 54px;
-  padding: 4px 8px; border-radius: 10px; background: color-mix(in srgb, #0b0b12 72%, transparent);
-  font-size: var(--fs-lg); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums;
+/* New since the last look at My games, on the art opposite the discount. */
+.newTag {
+  position: absolute; right: 8px; top: 8px; padding: 2px 8px; border-radius: var(--r-pill);
+  background: var(--a); color: var(--accent-ink); font-size: var(--fs-2xs); font-weight: 800;
 }
-.scoreNum i { margin-left: 1px; font-size: 10px; font-style: normal; font-weight: 700; opacity: 0.7; }
-.score small { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin-top: 3px; opacity: 0.9; }
-.score_great { color: var(--success); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success) 55%, transparent); }
-.score_good { color: var(--a); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 50%, transparent); }
-.score_ok { color: var(--text-secondary); }
 
 .body { display: flex; flex-direction: column; gap: 7px; padding: 10px 12px 12px; min-width: 0; }
 .nameRow { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -95,9 +90,17 @@
 .now { font-size: var(--fs-md); color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--fs-xs); color: var(--text-muted); }
 .meta span { display: inline-flex; align-items: center; gap: 3px; }
-.reviews { color: var(--success); font-weight: 700; }
-.matchTxt { color: var(--a); font-weight: 600; }
-.ends { color: var(--warning); font-weight: 600; }
+.reviews { color: var(--text-secondary); font-weight: 600; }
+.lowTag { color: var(--success); font-weight: 700; }
+.storeTag { color: var(--text-muted); }
+/* The sale, at the top of a game's window: what the card no longer says. */
+.dealFacts { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin-bottom: var(--sp-12); border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--border-subtle); }
+.dealFactsHead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; font-variant-numeric: tabular-nums; }
+.dealFactsHead b { padding: 1px 8px; border-radius: var(--r-pill); background: #4c6b22; color: #beee11; font-size: var(--fs-sm); font-weight: 800; }
+.dealFactsHead s { font-size: var(--fs-xs); color: var(--text-muted); }
+.dealFactsHead span { font-size: var(--fs-md); font-weight: 700; color: var(--text-primary); }
+.dealFact { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-sm); color: var(--text-secondary); line-height: 1.4; }
+.dealFact svg { flex-shrink: 0; margin-top: 2px; color: var(--text-muted); }
 .badges { display: flex; flex-wrap: wrap; gap: 4px; }
 .badges:empty { display: none; }
 .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill); font-size: var(--fs-2xs); font-weight: 700; }

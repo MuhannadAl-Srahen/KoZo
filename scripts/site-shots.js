@@ -15,7 +15,7 @@ const fs = require('fs')
 const os = require('os')
 
 const root = path.join(__dirname, '..')
-const OUT = path.join(root, 'site', 'assets', 'shots')
+const OUT = process.env.SHOTS_OUT || path.join(root, 'site', 'assets', 'shots')   // SHOTS_OUT: somewhere else, to look without touching the site
 fs.mkdirSync(OUT, { recursive: true })
 const ONLY = process.env.SHOTS_ONLY ? process.env.SHOTS_ONLY.split(',') : null
 // The site's 9 colors (site/js/game.js COLORS and SHOT_DIRS), folder '' = Lime.

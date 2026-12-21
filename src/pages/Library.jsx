@@ -21,6 +21,7 @@ import BulkEditModal from '../components/modals/BulkEditModal'
 import UndoBar from '../components/ui/UndoBar'
 import useCardZoom from '../lib/useCardZoom'
 import useCardCover from '../lib/useCardCover'
+import { useScanJob, startScan, takeScanResults, scanLabel } from '../lib/scanJob'
 import { LIBRARY_TABS, tabOf, countTabs, shownTabs, settleTab, startTab } from '../lib/libraryTabs'
 import { useAppearance } from '../context/AppearanceContext'
 import { CardSkeletonGrid } from '../components/ui/Skeleton'
@@ -107,9 +108,12 @@ export default function Library() {
   const [showAddModal, setAddModal] = useState(false)
   const [prefillExe, setPrefillExe]                 = useState('')
   const [prefillInstallPath, setPrefillInstallPath] = useState('')
-  const [scanning, setScanning]     = useState(false)
-  const [scanProgress, setScanProgress] = useState(null)   // { stage, done, total }
+  // Scan PC runs for the whole window (lib/scanJob.js): leaving the page doesn't lose it.
+  const scanJob = useScanJob()
+  const scanning = scanJob.running
+  const scanProgress = scanJob.progress
   const [scanModal, setScanModal]   = useState(null)  // null | scan results[]
+  const [scanEmpty, setScanEmpty]   = useState(null)  // nothing found: { paths } | { error }
   // Launcher games (Epic, GOG, Xbox) found in the background: "N new games found".
   const [launcherNew, setLauncherNew] = useState(0)
 
@@ -329,28 +333,16 @@ export default function Library() {
   // Scan the PC for installed games right from the Library (the folder list is
   // still configured in Settings → Scan PC). Uses the saved scan paths, or the
   // platform defaults on first run, then opens the shared scan-result picker.
-  const runScan = useCallback(async () => {
-    if (!window.kozo?.api || scanning) return
-    setScanning(true)
-    setScanProgress(null)
-    const off = window.kozo.events?.onScanProgress?.(setScanProgress)
-    try {
-      let paths = []
-      const saved = await window.kozo.api.settings.get('scan_paths')
-      if (saved?.ok && saved.data) {
-        try { const arr = JSON.parse(saved.data); if (Array.isArray(arr)) paths = arr } catch {}
-      }
-      if (paths.length === 0) {
-        const def = await window.kozo.api.scanner?.getDefaultPaths?.()
-        if (def?.ok) paths = def.data || []
-      }
-      const res = await window.kozo.api.scanner?.scan?.(paths)
-      if (res?.ok) setScanModal(res.data || [])
-    } finally {
-      off?.()
-      setScanning(false)
-    }
-  }, [scanning])
+  const runScan = useCallback(() => { startScan() }, [])
+  // The answer, whenever it comes: also after a trip to another page. Nothing found says so,
+  // with the folders it looked in, instead of an empty window (it looked like it kept going).
+  useEffect(() => {
+    if (scanJob.running || (scanJob.results == null && !scanJob.error)) return
+    const { results, error, paths } = takeScanResults()
+    if (error) setScanEmpty({ error })
+    else if (!results?.length) setScanEmpty({ paths })
+    else setScanModal(results)
+  }, [scanJob.running, scanJob.results, scanJob.error])
 
   useEffect(() => {
     // Warm cache → refresh silently (no loading flash); cold → show the spinner.
@@ -532,9 +524,7 @@ export default function Library() {
             {scanning
               ? <IconLoader2 size={15} stroke={1.6} className="spin" />
               : <IconScan size={15} stroke={1.6} />}
-            {!scanning ? <span className={s.btnLabel}>Scan PC</span>
-              : scanProgress?.stage === 'matching' ? `Matching ${scanProgress.done}/${scanProgress.total}`
-              : 'Scanning…'}
+            {!scanning ? <span className={s.btnLabel}>Scan PC</span> : scanLabel(scanProgress)}
           </button>
 
           {games.length > 0 && (
@@ -864,6 +854,16 @@ export default function Library() {
         />
       )}
       {launchMsg && <InfoModal {...launchMsg} onClose={() => setLaunchMsg(null)} />}
+      {scanEmpty && (
+        <InfoModal
+          variant={scanEmpty.error ? 'error' : 'info'}
+          title={scanEmpty.error ? "Scan PC couldn't finish" : 'No new games found'}
+          message={scanEmpty.error
+            ? scanEmpty.error
+            : `Scan PC looked in ${scanEmpty.paths?.length ? scanEmpty.paths.join(', ') : 'the usual game folders'} and found no games to add. If your games are somewhere else, add that folder in Settings, Tracking, Scan PC folders, or add a game by hand with Add Game.`}
+          onClose={() => setScanEmpty(null)}
+        />
+      )}
 
       {planIds && (
         <PlanMonthModal

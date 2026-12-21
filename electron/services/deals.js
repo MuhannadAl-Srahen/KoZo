@@ -148,7 +148,7 @@ function freshIds(ids, seen) {
 }
 
 // GetItems with prices (in this PC's currency), tags, reviews and art.
-async function priced(appIds) {
+async function priced(appIds, cc = country()) {
   const ids = [...new Set(appIds.map(Number).filter(n => n > 0))]
   const out = new Map()
   const batches = []
@@ -157,7 +157,7 @@ async function priced(appIds) {
     try {
       const input = {
         ids: batch.map(appid => ({ appid })),
-        context: { language: 'english', country_code: country() },
+        context: { language: 'english', country_code: cc },
         data_request: { include_assets: true, include_tag_count: 20, include_reviews: true, include_release: true, include_all_purchase_options: true, include_basic_info: true },
       }
       const r = await axios().get('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/', { timeout: 15000, params: { input_json: JSON.stringify(input) } })
@@ -189,6 +189,8 @@ async function priced(appIds) {
       }
     } catch (e) { logger.warn('deals: GetItems failed', { message: e.message }) }
   }))
+  // KoZo's own record of the prices here, for the price chart (priceHistory.js, issue #62).
+  try { require('./priceHistory').record(cc, out) } catch {}
   return out
 }
 
@@ -398,8 +400,11 @@ function targetRows() {
     FROM game_list WHERE price_target_cents IS NOT NULL AND steam_app_id IS NOT NULL
   `).all()
 }
+// What you already have (services/ownedGames.js): the Library, the games on your own Steam
+// accounts and the ones you marked "I own this". Only the Library counted before, so a game bought
+// on Steam and never added to KoZo was still offered on sale.
 function ownedIds() {
-  return new Set(require('../db/database').getDb().prepare('SELECT steam_app_id AS id FROM games WHERE steam_app_id IS NOT NULL').all().map(r => Number(r.id)))
+  return require('./ownedGames').ownedSet()
 }
 
 function buildAlerts(rows, facts, owned, names = new Map()) {
@@ -441,7 +446,7 @@ function applyAlerts(alerts) {
       title: one ? `${one.name} is at your price` : `${games.length} games reached your price`,
       body: one ? (one.priceText ? `Now ${one.priceText} on Steam. Your alert was ${one.targetText}.` : 'See it under Discounts.') : listNames(games),
       artUrl: games[0].artUrl, open: '/deals?tab=mine',
-      overlay: () => require('../overlayWindow').sendPriceFlash({ games }),
+      overlay: (extra) => require('../overlayWindow').sendPriceFlash({ games, ...extra }),
     }).catch(e => logger.warn('deals: price notice failed', { message: e.message }))
   }
 }
@@ -655,7 +660,7 @@ async function gamePrices(appid) {
   const lowCents = lowestTarget(price, info)
   const offer = (label, cents) => ({ label, cents, text: moneyText(cents, price?.finalText) })
   return {
-    cc, us, price, owned: ownedIds().has(id), onList: !!row,
+    cc, us, price, owned: ownedIds().has(id), ownedHow: require('./ownedGames').ownedHow(id), onList: !!row,
     lowest: info?.lowest ?? null, lowestDate: info?.lowestDate ?? null,
     stores: (info?.stores || []).filter(s => s.storeID !== '1'),
     cheaper: price && isUsd(price.finalText) ? cheaperStore(info?.stores, price.final) : null,
@@ -676,7 +681,8 @@ async function priceHistory(appid) {
   await storeCountry()
   const id = Number(appid)
   const live = (await priced([id])).get(id)?.price || null
-  return require('./priceHistory').history(id, { cc: country(), live })
+  const liveIn = async (cc) => (await priced([id], cc)).get(id)?.price || null
+  return require('./priceHistory').history(id, { cc: country(), live, liveIn })
 }
 
 function shape(f, extra) {
@@ -863,6 +869,8 @@ async function getDeals({ force = false } = {}) {
     return running
   }
   if (!fresh && !running) running = compute().catch(e => logger.warn('deals: refresh failed', { message: e.message })).finally(() => { running = null })
+  // What your Steam accounts own, read again when due (once a day, at most), never during a game.
+  if (!fresh) require('./ownedGames').refreshWhenIdle()
   // As the Game List is now; and a list saved before the review floor existed loses its small games.
   return view(cache.data)
 }
@@ -888,7 +896,8 @@ function currentView(data, want, owned = new Set(), alertIds = null) {
     yours: yours.sort((a, b) => b.score - a.score),
     deals,
     wantedCount: want.size,
-    alerts: alertIds ? (data.alerts || []).filter(a => alertIds.has(a.listId)) : (data.alerts || []),
+    // A game you have now (bought since the last refresh, or marked "I own this") leaves the alerts too.
+    alerts: (alertIds ? (data.alerts || []).filter(a => alertIds.has(a.listId)) : (data.alerts || [])).filter(a => keep(a)),
   }
 }
 function view(data) {
@@ -921,7 +930,8 @@ function listState(appid) {
   const id = Number(appid)
   const row = require('../db/database').getDb()
     .prepare('SELECT id, status, game_id FROM game_list WHERE steam_app_id = ? ORDER BY game_id IS NOT NULL LIMIT 1').get(id)
-  return { onList: !!row, listId: row?.id ?? null, status: row?.status ?? null, owned: ownedIds().has(id) }
+  const how = require('./ownedGames').ownedHow(id)
+  return { onList: !!row, listId: row?.id ?? null, status: row?.status ?? null, owned: !!how, ownedHow: how }
 }
 
 // Takes a Steam game off the Game List from the Discounts window (its price alert with it).

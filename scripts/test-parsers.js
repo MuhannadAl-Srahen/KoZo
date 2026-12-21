@@ -154,6 +154,55 @@ console.log('\nparseCodexIni')
   check('State=01011 excluded', !r7.some(u => u.name === 'ACH_T4'))
 
   check('empty text → []', cw.parseCodexIni('').length === 0)
+
+  // RUNE's own layout (a player's real file, AnotherSava/achievement-overlay issue 11): a section
+  // per unlock plus the [SteamAchievements] index.
+  const runeReal = '[SteamAchievements]\r\n00000=CarStorage\r\nCount=1\r\n\r\n[CarStorage]\r\nAchieved=1\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=1710018873\r\n'
+  const r8 = cw.parseCodexIni(runeReal)
+  check('RUNE: a real file gives its unlock and time', r8.length === 1 && r8[0].name === 'CarStorage' && r8[0].unlocktime === 1710018873, JSON.stringify(r8))
+
+  // Layouts with one line per achievement, which read as 0 unlocks before.
+  const hoodlum = '[Achievements]\nACH_A=1\nACH_B=0\nCount=1\n[AchievementsUnlockTimes]\nACH_A=1700000100\n'
+  const r9 = cw.parseCodexIni(hoodlum)
+  check('Hoodlum: [Achievements] NAME=1 with its time', r9.length === 1 && r9[0].name === 'ACH_A' && r9[0].unlocktime === 1700000100, JSON.stringify(r9))
+  const skidList = '[Achievements]\nACH_S=1@0@1700000200\nACH_T=0@0@0\n'
+  const r10 = cw.parseCodexIni(skidList)
+  check('SKIDROW: NAME=1@x@time', r10.length === 1 && r10[0].name === 'ACH_S' && r10[0].unlocktime === 1700000200, JSON.stringify(r10))
+  const eos = '[Achievements]\nTROPHY_1 = unlocked\n'
+  check("RUNE's Epic build: NAME = unlocked", cw.parseCodexIni(eos).some(u => u.name === 'TROPHY_1'))
+  const tdm = '[State]\nACH_X=0101\nACH_Y=0000\n[Time]\nACH_X=64656565\n'
+  const r11 = cw.parseCodexIni(tdm)
+  check('3DM: [State] 0101 with a little-endian hex time', r11.length === 1 && r11[0].name === 'ACH_X' && r11[0].unlocktime === 0x65656564, JSON.stringify(r11))
+  const rld = '[Steam]\nAppID=123\n[ACH_R]\nState=01000000\nTime=64656565\n[ACH_L]\nState=00000000\nTime=00000000\n'
+  const r12 = cw.parseCodexIni(rld)
+  check('RLD!: State=01000000 unlocked, hex time, [Steam] not an achievement', r12.length === 1 && r12[0].name === 'ACH_R' && r12[0].unlocktime === 0x65656564, JSON.stringify(r12))
+  check('a list never turns Count into an achievement', !cw.parseCodexIni('[Achievements]\nCount=1\n').length)
+}
+
+// ── What an emulator file holds (Check achievements) ──────────────────────────
+console.log('\nemulator file kinds')
+{
+  const runeEmpty = '[SteamAchievements]\r\nCount=0\r\n'
+  check('RUNE before its first unlock: empty', cw.holdsNoEntries(runeEmpty) && cw.fileKind({ text: runeEmpty, parse: cw.parseCodexIni, path: 'C:\\x\\achievements.ini', empty: true }) === 'empty')
+  // The player's report: achievements.ini empty, stats.ini written by the game, and KoZo said
+  // "KoZo can't read this emulator's achievement file yet". A stats file is not an achievement file.
+  const stats = '[SteamStats]\r\n00000=STAT_KILLS\r\nCount=1\r\n[STAT_KILLS]\r\nValue=1520\r\n'
+  check("RUNE's stats.ini is a stats file, not a format KoZo can't read", cw.fileKind({ text: stats, parse: cw.parseCodexIni, path: 'C:\\Users\\Public\\Documents\\Steam\\RUNE\\2172010\\stats.ini', empty: cw.holdsNoEntries(stats) }) === 'stats')
+  const locked = '[ACH_A]\nAchieved=0\nCurProgress=0\nMaxProgress=0\nUnlockTime=0\n[SteamAchievements]\n00000=ACH_A\nCount=1\n'
+  check('a list with every achievement locked: locked', cw.fileKind({ text: locked, parse: cw.parseCodexIni, path: 'a.ini' }) === 'locked' && cw.iniAchievementRecords(locked) === 1)
+  check('something KoZo does not know: unknown', cw.fileKind({ text: 'garbage=1\nmore', parse: cw.parseCodexIni, path: 'achievements.ini' }) === 'unknown')
+  check('Goldberg JSON with every one locked: locked', cw.fileKind({ text: '{"A":{"earned":false,"earned_time":0}}', parse: cw.parseGoldbergJson, path: 'achievements.json' }) === 'locked')
+
+  // Filling in RUNE's empty list (Achievement-Watcher-Next issue 246): RUNE's own layout, all
+  // locked, the index and Count; never over a file that holds entries already.
+  const filled = cw.runeListText(runeEmpty, ['00_ALL_MASTER', '01_URAKAZE', '01_URAKAZE', 'bad]name'])
+  check('RUNE fill: one locked section per achievement', /\[00_ALL_MASTER\]\r\nAchieved=0\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=0/.test(filled || '') && (filled.match(/^\[01_URAKAZE\]/gm) || []).length === 1, filled)
+  check('RUNE fill: the index and the count', /\[SteamAchievements\]\r\n00000=00_ALL_MASTER\r\n00001=01_URAKAZE\r\nCount=2/.test(filled || ''), filled)
+  check('RUNE fill: a name that would break the file is left out', !/bad\]name/.test(filled || ''))
+  check('RUNE fill: reads back as 0 unlocks, 2 locked records', cw.parseCodexIni(filled).length === 0 && cw.iniAchievementRecords(filled) === 2)
+  check('RUNE fill: an unlock RUNE writes into it later is read', cw.parseCodexIni(filled.replace('[01_URAKAZE]\r\nAchieved=0\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=0', '[01_URAKAZE]\r\nAchieved=1\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=1766000000')).some(u => u.name === '01_URAKAZE' && u.unlocktime === 1766000000))
+  check('RUNE fill: never over a file with entries', cw.runeListText(locked, ['ACH_A', 'ACH_B']) === null && cw.runeListText('[ACH_A]\nAchieved=1\n', ['ACH_A']) === null)
+  check('RUNE fill: nothing without the list', cw.runeListText(runeEmpty, []) === null)
 }
 
 // ── parseSseBinary ────────────────────────────────────────────────────────────
@@ -1315,6 +1364,7 @@ check('name key: other alphabets', nameKey('黒い砂漠') !== '' && nameKey('�
 check('colliding ids: their game 4 becomes our game 5, by Steam id', !byName('Different Name, Same Id'))
 check('same Steam id: no second game', plan.newGames.filter(g => g.steam_app_id === 200).length === 0)
 check('new game added with a new id', byName('PC Only')?.id < 0)
+check('the questions can name what comes in', plan.counts.library.names.includes('PC Only') && plan.counts.library.names.length <= 3 && plan.counts.list.names.length <= 3, JSON.stringify(plan.counts))
 check('another spelling is the same game', !byName('Red-Alert-2'))
 check('no Steam id here, one there: filled in', plan.gameChanges.get(6)?.steam_app_id === 2229830)
 check('new game: pictures and save folders of that PC dropped', byName('PC Only').banner_local_path === null && byName('PC Only').hero_local_path === null && byName('PC Only').save_paths === null)
@@ -1856,6 +1906,51 @@ console.log('\nsteam privacy')
   check('owned games: no answer', steam.privacyFromOwnedGames(null) === null && steam.privacyFromOwnedGames({}) === null)
 }
 
+// ── Games you already have (Discounts hides them) ────────────────────────────
+console.log('\nowned games')
+{
+  const og = require(path.join(__dirname, '..', 'electron', 'services', 'ownedGames.js'))
+  const vdf = `"UserLocalConfigStore"
+{
+  "Software"
+  {
+    "Valve"
+    {
+      "Steam"
+      {
+        "apps"
+        {
+          "1245620" { "LastPlayed" "1734000000" "Playtime" "3120" }
+          "990080" { "LastPlayed" "1700000000" "Playtime" "0" }
+          "413150" { "Playtime2wks" "40" "Playtime" "95" "cloud" { "last_sync_state" "synchronized" } }
+        }
+        "LastPlayedTimesSyncTime" "1"
+      }
+    }
+  }
+  "apps"
+  {
+    "730" { "Playtime" "500" }
+  }
+  "friends" { "1245621" { "Playtime" "9" } }
+}`
+  const played = og.playedApps(vdf).sort((a, b) => a - b)
+  check('played: only games with time, under Software > Valve > Steam > apps', JSON.stringify(played) === JSON.stringify([413150, 1245620]), JSON.stringify(played))
+  check('played: nothing from an empty file', og.playedApps('').length === 0 && og.playedApps(null).length === 0)
+  check('played: escaped quotes in a value', og.playedApps('"UserLocalConfigStore"{"Software"{"Valve"{"Steam"{"apps"{"10"{"name" "a \\"b\\"" "Playtime" "1"}}}}}}').join() === '10')
+  const acf = '"AppState"\n{\n\t"appid"\t\t"1245620"\n\t"name"\t\t"ELDEN RING"\n\t"LastOwner"\t\t"76561198000000001"\n}'
+  const m = og.manifestOwner(acf)
+  check('manifest: app and owner', m?.appid === 1245620 && m?.owner === '76561198000000001', JSON.stringify(m))
+  check('manifest: no owner (0 or missing) is no answer', og.manifestOwner(acf.replace('76561198000000001', '0')) === null && og.manifestOwner('"appid" "5"') === null)
+  check('marked: a list from the setting, bad values dropped', og.markedFrom('[10, "20", 0, -3, "x", 10]').join() === '10,20')
+  check('marked: a broken setting is none', og.markedFrom('{').length === 0 && og.markedFrom(null).length === 0 && og.markedFrom('{"a":1}').length === 0)
+  const me = '1', lender = '2'
+  const inst = { [me]: [100, 101], [lender]: [200] }
+  const local = og.localOwned(me, inst, [101, 200, 300]).sort((a, b) => a - b)
+  check('local: installed under my license + played, a family-shared game stays out', JSON.stringify(local) === JSON.stringify([100, 101, 300]), JSON.stringify(local))
+  check('local: no files, nothing', og.localOwned(me, {}, []).length === 0)
+}
+
 // ── The version of a game's files ─────────────────────────────────────────────
 console.log('\ngame version')
 {
@@ -2392,6 +2487,18 @@ function roundFiveTests() {
   const way = (o) => notes.route({ packaged: true, supported: true, enabled: true, sessionActive: false, ...o })
   check('notify: a Windows notification with no game running', way({}) === 'os')
   check('notify: the overlay during a game, in a dev build, or with it off', way({ sessionActive: true }) === 'overlay' && way({ packaged: false }) === 'overlay' && way({ enabled: false }) === 'overlay' && way({ supported: false }) === 'overlay' && way({ packaged: false, devOverride: true }) === 'os')
+  {
+    const bw = require('../electron/lib/busyWork')
+    let ran = 0
+    const endA = bw.start('downloading your game saves'), endB = bw.start('moving your backups')
+    bw.whenFree(() => ran++)
+    const during = bw.current()
+    endA(); const afterOne = ran
+    endB(); endB()
+    let now = 0; bw.whenFree(() => now++)
+    check('busy work: an update waits until every job is done, then runs once', during === 'downloading your game saves' && afterOne === 0 && ran === 1 && now === 1 && bw.current() === null)
+  }
+  check("notify: KoZo's own message unless Windows' is switched on", !notes.osWanted(null) && !notes.osWanted('') && !notes.osWanted('0') && notes.osWanted('1'))
 
   // Release dates (services/releaseWatch.js).
   const rw = fresh('services/releaseWatch.js')
@@ -2589,6 +2696,9 @@ async function listRoundTests() {
   const { pickPending } = require('../electron/services/uninstalled')
   const gone = [{ id: 1, install_path: 'C:\\A', completion_status: 'finished' }, { id: 2, install_path: 'C:\\B', completion_status: 'playing' }, { id: 3, install_path: 'C:\\C', completion_status: null, list_status: 'finished' }, { id: 4, install_path: 'C:\\D', completion_status: 'dropped' }, { id: 5, install_path: 'C:\\E', completion_status: 'playing', list_status: 'finished' }]
   check('uninstalled: a finished game is never asked about', pickPending(gone, {}, () => false).map(r => r.id).join() === '2,4,5', pickPending(gone, {}, () => false).map(r => r.id).join())
+  const seenHere = new Set([2, 5])
+  const notHere = pickPending(gone, {}, () => false, seenHere).map(r => r.id).join()
+  check("uninstalled: a game never installed on this PC (brought from another) isn't asked about", notHere === '2,5', notHere)
 }
 
 async function moveTogetherTests() {
@@ -2949,6 +3059,7 @@ function reportTests() {
 // and steps that end where the price changed.
 async function priceHistoryTests() {
   const ph = require('../electron/services/priceHistory')
+  const DAY0 = 86400000
   const { pathToFileURL } = require('url')
   const lib = (f) => import(pathToFileURL(path.join(__dirname, '..', 'src', 'lib', f)).href)
   // Your year's numbers and its wall of posters.
@@ -2991,11 +3102,39 @@ async function priceHistoryTests() {
     const other = await ph.history(12, { cc: 'JO', live: { final: 500, original: 500, pct: 0, finalText: '$5.00' } })
     check('price history: else the US prices, and it says so', other.usPrices && other.points.map(p => p.cents).join() === '1999,999,1999,499', JSON.stringify(other))
     check('price history: a game they do not have', (await ph.history(404, { cc: 'US', live })).state === 'none')
+    // Issue #62: the US fallback is brought up to today and says what Steam asks here.
+    const usSale = { final: 999, original: 1999, pct: 50, finalText: '$9.99' }
+    const jo2 = await ph.history(15, { cc: 'JO', live: { final: 359, original: 599, pct: 40, finalText: '$3.59' }, liveIn: async (c) => c === 'US' ? usSale : null })
+    check('price history: US prices end with the US price today, beside the price here', jo2.usPrices && jo2.points.at(-1).cents === 999 && jo2.sample === '$9.99' && jo2.here?.finalText === '$3.59' && jo2.here.pct === 40, JSON.stringify(jo2))
+    // A sale Steam shows that the kept answer doesn't have: asked again once that answer is an hour old.
+    const before = asked.filter(a => a[0] === 'history').length
+    await ph.history(10, { cc: 'US', live: { ...live, final: 999, pct: 50 } })
+    check('price history: a fresh answer is not asked again for a new price', asked.filter(a => a[0] === 'history').length === before)
+    // KoZo's own record: two weeks of it is the chart where IsThereAnyDeal has nothing.
+    const t0 = Date.now() - 20 * DAY0
+    ph.record('JO', new Map([[16, { price: { final: 599, original: 599, pct: 0, finalText: '$5.99' } }]]), t0)
+    ph.record('JO', new Map([[16, { price: { final: 359, original: 599, pct: 40, finalText: '$3.59' } }]]), Date.now() - DAY0)
+    const ownJo = await ph.history(16, { cc: 'JO', live: { final: 359, original: 599, pct: 40, finalText: '$3.59' } })
+    check("price history: KoZo's own prices here once they cover two weeks", ownJo.own && !ownJo.usPrices && ownJo.points.map(x => x.cents).join() === '599,359' && ownJo.since === t0 && ownJo.source === null, JSON.stringify(ownJo))
+    defaults.ITAD_KEY = ''
+    check("price history: and with no key at all", (await ph.history(16, { cc: 'JO', live: null })).own === true && (await ph.history(17, { cc: 'JO', live: null })).state === 'nokey')
+    defaults.ITAD_KEY = 'k1'
     answer = 'down'
     check('price history: no answer is a failure, a refused key says so', (await ph.history(13, { cc: 'US', live })).state === 'failed' && (answer = 'refused') && (await ph.history(14, { cc: 'US', live })).badKey === true && (await ph.testKey('bad')).rejected === true && (await ph.testKey('')).valid === true)
   } finally { Object.assign(axios, real); defaults.ITAD_KEY = keyWas }
 
   const DAY = 86400000
+  // KoZo's own record (priceHistory.addSeen / mergeSeen).
+  const p1 = { final: 1999, original: 1999, pct: 0, finalText: '$19.99' }, p2 = { final: 799, original: 1999, pct: 60, finalText: '$7.99' }
+  let rec = ph.addSeen(null, p1, 1000)
+  rec = ph.addSeen(rec, p1, 2000)
+  check('own prices: a point only when the price changes, seen moves anyway', rec.points.length === 1 && rec.seen === 2000)
+  rec = ph.addSeen(rec, p2, 3000)
+  check('own prices: a sale is a new point', rec.points.map(x => x.cents).join() === '1999,799' && rec.points[1].pct === 60 && rec.sample === '$7.99')
+  check('own prices: no price (not sold, no answer) changes nothing', ph.addSeen(rec, null, 4000) === rec && ph.addSeen(null, null, 1) === null)
+  const merged = ph.mergeSeen([{ at: 10, cents: 1999, regular: 1999 }, { at: 20, cents: 999, regular: 1999 }], [{ at: 15, cents: 5, regular: 5 }, { at: 25, cents: 999, regular: 1999 }, { at: 30, cents: 799, regular: 1999 }])
+  check("own prices: only after IsThereAnyDeal's last change, no repeats", merged.map(x => x.cents).join() === '1999,999,799', JSON.stringify(merged))
+  check('own prices: two weeks before it is a chart', !ph.ownIsLong([{ at: now - 3 * DAY }], now) && ph.ownIsLong([{ at: now - 15 * DAY }], now) && !ph.ownIsLong([], now))
   const w = pc.windowFor(points, '6m', now)
   const spans = pc.spansIn(points, w.from, w.to)
   check('price chart: the price in force at the left edge, then each change', spans[0].from === points[0].at && spans.map(x => x.cents).join() === '1999,999,1999,499' && spans[3].to === now, JSON.stringify(spans))

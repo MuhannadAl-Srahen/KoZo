@@ -543,6 +543,7 @@ async function migrateRootAsync(oldDir, newDir, onProgress = () => {}) {
   if (from.toLowerCase() === to.toLowerCase() || !fs.existsSync(from)) return { moved: 0 }
   const fsp = fs.promises
   moving = true
+  const endBusy = require('../lib/busyWork').start('moving your backups')
   try {
     await fsp.mkdir(to, { recursive: true })
     // Everything to copy, for the progress.
@@ -599,6 +600,7 @@ async function migrateRootAsync(oldDir, newDir, onProgress = () => {}) {
     return { moved, bytes: total }
   } finally {
     moving = false
+    endBusy()
   }
 }
 

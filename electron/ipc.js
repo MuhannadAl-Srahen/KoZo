@@ -147,6 +147,8 @@ async function addLibraryGame(data, { quick = false } = {}) {
   // "Not on Steam" results; its cover is applied as-is instead of a name guess.
   const { capsule_fallback, sgdb_id, sgdb_cover, ...gameData } = data || {}
   const game = gamesQ.addGame(gameData)
+  // Added on this PC: if its folder goes, that's an uninstall worth asking about.
+  try { require('./services/uninstalled').noteInstalled([game.id]) } catch {}
 
   if (game?.steam_app_id) {
     // Download the banner NOW so it shows immediately when Library refreshes after add.
@@ -416,6 +418,14 @@ handle('games:setWatchedExe', async (id, proc) => {
   broadcast('game:updated', Number(id))
   bk()
   return g
+})
+// A news toast clicked (a release, a price, a sale): KoZo opens on that page. Only KoZo's
+// own pages, never an address from outside.
+handle('overlay:openNotice', (where) => {
+  const route = String(where || '')
+  if (!/^\/[\w\-/?=&.%]*$/.test(route)) return false
+  require('./services/notifications').openInApp(route)
+  return true
 })
 // The overlay's toast about that, for when another window was in front.
 handle('overlay:openLaunchMiss', () => {
@@ -702,16 +712,29 @@ handle('drive:disconnect', () => require('./services/googleDrive').disconnect())
 handle('drive:sync', () => require('./services/googleDrive').sync())
 handle('drive:setBudget', (gb) => { settingsQ.setSetting('gdrive_budget_gb', String(Number(gb) || 0)); require('./services/googleDrive').syncSoon(3000); return true })
 // What this Google account holds that this PC doesn't, for the three questions.
+// The other PCs' library files, kept from the questions for their answers: each Yes used to
+// download them all again before adding anything (the maker: "it takes so much time to add").
+let offeredLibraries = null   // { at, list }
+const OFFER_KEEP_MS = 15 * 60 * 1000
+async function libraryFiles() {
+  if (offeredLibraries && Date.now() - offeredLibraries.at < OFFER_KEEP_MS) return offeredLibraries.list
+  const list = await require('./services/googleDrive').otherLibraries()
+  offeredLibraries = { at: Date.now(), list }
+  return list
+}
 async function driveOffer() {
   const merge = require('./services/libraryMerge')
   const { libraries, saves } = await require('./services/googleDrive').whatIsThere()
-  const none = { list: { total: 0, fresh: 0 }, library: { total: 0, fresh: 0, sessions: 0, seconds: 0, unlocks: 0 } }
+  offeredLibraries = { at: Date.now(), list: libraries }
+  const none = { list: { total: 0, fresh: 0, names: [] }, library: { total: 0, fresh: 0, sessions: 0, seconds: 0, unlocks: 0, names: [] } }
   const c = libraries.length ? merge.counts(libraries.map(l => l.data)) : none
   return {
     pcs: libraries.map(l => ({ name: l.pc, at: l.at })),
     list: c.list, library: c.library, saves,
     emptyHere: merge.isEmptyHere(),
-    anything: c.list.fresh > 0 || c.library.fresh > 0 || c.library.sessions > 0 || c.library.unlocks > 0 || saves.games > 0,
+    // A download already running (closed window, or started before a restart) isn't asked again.
+    downloading: !!(driveRestore && driveRestore.running),
+    anything: c.list.fresh > 0 || c.library.fresh > 0 || c.library.sessions > 0 || c.library.unlocks > 0 || (saves.games > 0 && !driveRestore?.running),
   }
 }
 handle('drive:offer', async () => {
@@ -765,24 +788,72 @@ handle('drive:checkNews', () => { driveNewsStamp = null; return checkDriveNews()
 // One question's yes. `restoreLook`: this PC had nothing when the questions started, so its
 // profile and look come along with the library, as a restore on a new Windows always did.
 handle('drive:applyOffer', async ({ step, restoreLook = false } = {}) => {
-  const drive = require('./services/googleDrive')
-  if (step === 'saves') {
-    const r = await drive.restoreDown((done, total) => broadcast('drive:restoreProgress', { done, total }))
-    const libraries = r.adopt.length ? await drive.otherLibraries().catch(() => []) : []
-    adoptSaveFolders(r.adopt, libraries.map(l => l.data))
-    try { await require('./services/saveDetect').confirmAll() } catch {}
-    return r
-  }
+  if (step === 'saves') return startDriveRestore()
   if (step !== 'list' && step !== 'library') throw new Error('Unknown question')
-  const backups = (await drive.otherLibraries()).map(l => l.data)
+  const backups = (await libraryFiles()).map(l => l.data)
   const r = require('./services/libraryMerge').merge(backups, { list: step === 'list', library: step === 'library' })
   if (step === 'library' && restoreLook && backups[0]) importSettings(backups[0].settings)
   try { require('./services/xpTracker').rebase() } catch {}
   broadcast('game:updated', null)
   repairAfterImport(r.newGameIds)
-  try { await require('./services/saveDetect').confirmAll() } catch {}
+  // Looking for the new games' saves reads their folders, up to a second a game on a cold
+  // disk: later, never while the answer waits.
+  if (r.newGameIds?.length) require('./services/processWatcher').runWhenIdle('driveSavesLookup', () => require('./services/saveDetect').confirmAll().catch(() => {}))
   return r
 })
+
+// The save backups come down in the background (the maker: 1.5 GB held the window open with
+// no way to hide it). A bar at the top shows how far it is and hides; Settings > Backups
+// shows it too. An update waits for it (lib/busyWork), and a download cut off by a restart or
+// a crash carries on at the next start: what's already here is never downloaded again.
+let driveRestore = null   // { running, done, total, bytesDone, bytes, games, error, finished }
+let restoreSentAt = 0
+function sendRestore(force = false) {
+  const now = Date.now()
+  if (!force && now - restoreSentAt < 400) return
+  restoreSentAt = now
+  broadcast('drive:restoreProgress', driveRestore)
+}
+function startDriveRestore() {
+  if (driveRestore?.running) return driveRestore
+  const drive = require('./services/googleDrive')
+  const end = require('./lib/busyWork').start('downloading your game saves')
+  settingsQ.setSetting('drive_restore_pending', '1')
+  driveRestore = { running: true, done: 0, total: 0, bytesDone: 0, bytes: 0, games: 0, error: null, finished: false }
+  sendRestore(true)
+  ;(async () => {
+    try {
+      const r = await drive.restoreDown((p) => { driveRestore = { ...driveRestore, ...p }; sendRestore() })
+      if (r.adopt.length) {
+        const libraries = await libraryFiles().catch(() => [])
+        adoptSaveFolders(r.adopt, libraries.map(l => l.data))
+      }
+      settingsQ.setSetting('drive_restore_pending', '')
+      driveRestore = { ...driveRestore, running: false, finished: true, games: r.games }
+      logger.info('drive: save backups downloaded', { files: r.files, games: r.games, bytes: r.bytes })
+      require('./services/processWatcher').runWhenIdle('driveSavesLookup', () => require('./services/saveDetect').confirmAll().catch(() => {}))
+    } catch (e) {
+      logger.warn('drive: save download stopped', { message: e.message })
+      driveRestore = { ...driveRestore, running: false, error: e.message === 'not_connected' || e.message === 'signed_out' ? 'Signed out of Google Drive.' : (e.message || 'The download stopped.') }
+    } finally {
+      end()
+      sendRestore(true)
+    }
+  })()
+  return driveRestore
+}
+handle('drive:restoreState', () => driveRestore)
+handle('drive:restoreRetry', () => startDriveRestore())
+handle('drive:restoreDismiss', () => { if (driveRestore && !driveRestore.running) driveRestore = null; sendRestore(true); return true })
+// Carries on after a restart (an update installed, KoZo closed, the PC turned off).
+setTimeout(() => {
+  if (settingsQ.getSetting('drive_restore_pending') !== '1') return
+  require('./services/processWatcher').runWhenIdle('driveRestoreResume', () => {
+    if (!require('./services/googleDrive').connected()) return
+    logger.info('drive: carrying on with the save download')
+    startDriveRestore()
+  })
+}, 30 * 1000).unref?.()
 // Save folders from another PC carry its game ids: give them this PC's.
 function adoptSaveFolders(names, backups = []) {
   if (!names?.length) return
@@ -1744,7 +1815,7 @@ handle('tracking:selfTest', () => require('./services/trackingSelfTest').runSelf
 handle('app:getVersion', () => require('electron').app.getVersion())
 handle('app:checkForUpdates', () => require('./services/appUpdater').checkForUpdates())
 handle('app:updateState', () => require('./services/appUpdater').getState())
-handle('app:installUpdate', () => require('./services/appUpdater').installUpdate())
+handle('app:installUpdate', (opts) => require('./services/appUpdater').installUpdate(opts || {}))
 // "What's new", shown once after an update. When, and why not: appUpdater.whatsNewPlan.
 handle('app:whatsNew', async () => {
   const settingsQ = require('./db/queries/settings')
@@ -1939,7 +2010,14 @@ handle('scanner:getDefaultPaths', () => {
 // Name → Steam match, kept for the session so a rescan doesn't look names up again.
 const scanMatchCache = new Map()
 
-handle('scanner:scan', async (paths) => {
+// One scan at a time: a press while one runs (another page, Settings, a second click) gets
+// the same answer instead of starting a second walk over every folder.
+let scanRunning = null
+handle('scanner:scan', (paths) => {
+  if (!scanRunning) scanRunning = scanNow(paths).finally(() => { scanRunning = null })
+  return scanRunning
+})
+async function scanNow(paths) {
   const { scanInWorker } = require('./services/scanWorker')
   const { findAppByName } = require('./services/steamApi')
   const fsx = require('fs')
@@ -2091,7 +2169,7 @@ handle('scanner:scan', async (paths) => {
   }
 
   return results
-})
+}
 
 // Scan PC, for games already in KoZo: the changes the user ticked (services/scanPlan.js).
 // list = [{ id, restore, installed, install_path, exe_name, launch_file, picked }]. Never while
@@ -2298,6 +2376,7 @@ handle('scanner:addGames', async (games) => {
       // Picked by hand as a .bat or a shortcut: Play starts that, the exe is what gets watched.
       if (g.launch_file) { try { gamesQ.updateGame(game.id, { launch_file: g.launch_file }) } catch {} }
       added.push(game)
+      try { require('./services/uninstalled').noteInstalled([game.id]) } catch {}
       try { gameListQ.ensureListRowForGame(game) } catch {}
       if (game.steam_app_id) existingAppIds.add(String(game.steam_app_id))
       existingRows.push({ name: game.name, install_path: game.install_path, steam_app_id: game.steam_app_id })
@@ -2421,6 +2500,8 @@ handle('suggestions:check', () => { require('./services/suggestions').check({ fo
 // The Discounts window's Add / Remove for the Game List.
 handle('deals:listState', (appid) => require('./services/deals').listState(appid))
 handle('deals:removeFromList', (appid) => require('./services/deals').removeFromList(appid))
+// "I own this" on Discounts (services/ownedGames.js): a game bought where KoZo can't see it.
+handle('deals:markOwned', (appid, owned = true) => { require('./services/ownedGames').setMarked(appid, !!owned); return require('./services/deals').listState(appid) })
 
 // Steam wishlist into the Game List (services/wishlist.js).
 handle('gameList:wishlistPreview', () => require('./services/wishlist').preview())
@@ -3186,7 +3267,7 @@ handle('overlay:test', () => {
 // the API key is never exported: keep the local values.
 const LOCAL_SETTINGS = new Set(['steam_foreign_found', 'sync_folder', 'auto_backup_dir', 'saves_backup_dir', 'backup_base', 'backup_copy_dir', 'backup_copy_error', 'steam_api_key', 'steamgriddb_key', 'itad_key',
   'gdrive_token', 'gdrive_folder_id', 'gdrive_email', 'gdrive_last_sync', 'gdrive_last_result', 'gdrive_error', 'gdrive_client_id', 'gdrive_client_secret', 'install_id', 'backup_defaults_v1', 'drive_news_seen', 'launch_miss_dismissed', 'steam_store_cc',
-  'unknown_games', 'unknown_never', 'pw_evaluated_exes_v2'])
+  'unknown_games', 'unknown_never', 'pw_evaluated_exes_v2', 'installed_seen', 'drive_restore_pending'])
 
 // The phone sign-in and Google Drive belong to this PC too. KoZo never exports them
 // (autoBackup SECRET_SETTINGS), but a restore took them from a file that had them: a crafted
@@ -3434,7 +3515,7 @@ handle('stats:get', (period, includeHidden = false) => {
   `).get(since)
 
   const topGames = db.prepare(`
-    SELECT g.id, g.name, g.banner_local_path, SUM(s.duration_seconds) AS seconds
+    SELECT g.id, g.name, g.banner_local_path, g.banner_url, SUM(s.duration_seconds) AS seconds
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL AND s.started_at >= ?
       ${includeHidden ? '' : 'AND g.is_hidden = 0'}
@@ -3461,7 +3542,7 @@ handle('stats:get', (period, includeHidden = false) => {
   `).all(new Date(now - 2 * 86400000).toISOString())   // the index finds the last two days first; every session converted to local time was 0.1 s at 30,000
 
   const longestSessions = db.prepare(`
-    SELECT s.id, s.duration_seconds, g.name AS game_name, g.banner_local_path, s.started_at
+    SELECT s.id, s.duration_seconds, g.id AS game_id, g.name AS game_name, g.banner_local_path, g.banner_url, s.started_at
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL AND s.started_at >= ?
       ${includeHidden ? '' : 'AND g.is_hidden = 0'}
@@ -3530,7 +3611,7 @@ handle('stats:dayActivity', (day, includeHidden = false) => {
 
   // Per-game playtime + session count for that day.
   const games = db.prepare(`
-    SELECT g.id, g.name, g.banner_local_path, g.source, g.is_cracked,
+    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.source, g.is_cracked,
            SUM(s.duration_seconds) AS seconds, COUNT(*) AS sessions
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL AND s.started_at >= ? AND s.started_at < ? AND DATE(s.started_at, 'localtime') = ? ${hide}
@@ -3551,7 +3632,7 @@ handle('stats:dayActivity', (day, includeHidden = false) => {
 
   // Individual sessions that day, longest first (for the Longest Sessions panel).
   const sessions = db.prepare(`
-    SELECT s.id, s.duration_seconds, g.name AS game_name, s.started_at
+    SELECT s.id, s.duration_seconds, g.id AS game_id, g.name AS game_name, g.banner_local_path, g.banner_url, s.started_at
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL AND s.started_at >= ? AND s.started_at < ? AND DATE(s.started_at, 'localtime') = ? ${hide}
     ORDER BY s.duration_seconds DESC, s.id ASC LIMIT 8
@@ -3571,7 +3652,7 @@ handle('stats:monthActivity', (month, includeHidden = false) => {
   const from = new Date(Date.UTC(+m[1], +m[2] - 1, 1) - 2 * 86400000).toISOString().slice(0, 10)
   const to = new Date(Date.UTC(+m[1], +m[2], 1) + 2 * 86400000).toISOString().slice(0, 10)
   const games = db.prepare(`
-    SELECT g.id, g.name, g.banner_local_path, g.source, g.is_cracked,
+    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.source, g.is_cracked,
            SUM(s.duration_seconds) AS seconds, COUNT(*) AS sessions
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL AND s.started_at >= ? AND s.started_at < ? AND strftime('%Y-%m', s.started_at, 'localtime') = ? ${hide}
@@ -3587,7 +3668,7 @@ handle('stats:monthActivity', (month, includeHidden = false) => {
     ORDER BY au.unlocked_at DESC LIMIT 30
   `).all(from, to, month)
   const sessions = db.prepare(`
-    SELECT s.id, s.duration_seconds, g.name AS game_name, s.started_at
+    SELECT s.id, s.duration_seconds, g.id AS game_id, g.name AS game_name, g.banner_local_path, g.banner_url, s.started_at
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL AND s.started_at >= ? AND s.started_at < ? AND strftime('%Y-%m', s.started_at, 'localtime') = ? ${hide}
     ORDER BY s.duration_seconds DESC, s.id ASC LIMIT 8
@@ -3605,7 +3686,7 @@ handle('stats:hourActivity', (hour, includeHidden = false) => {
   const hide = includeHidden ? '' : 'AND g.is_hidden = 0'
 
   const games = db.prepare(`
-    SELECT g.id, g.name, g.banner_local_path, g.source, g.is_cracked,
+    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.source, g.is_cracked,
            SUM(s.duration_seconds) AS seconds, COUNT(*) AS sessions
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL
@@ -3628,7 +3709,7 @@ handle('stats:hourActivity', (hour, includeHidden = false) => {
   `).all(h)
 
   const sessions = db.prepare(`
-    SELECT s.id, s.duration_seconds, g.name AS game_name, s.started_at
+    SELECT s.id, s.duration_seconds, g.id AS game_id, g.name AS game_name, g.banner_local_path, g.banner_url, s.started_at
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL
       AND DATE(s.started_at, 'localtime') = DATE('now', 'localtime')

@@ -100,14 +100,14 @@
 
 .navItemActive,
 .navItemActive:hover {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--a) 22%, transparent), color-mix(in srgb, var(--a) 6%, transparent));
+  background: var(--neutral-bg-hover, var(--neutral-bg));
   color: var(--text-primary);
 }
 .navItemActive .navIcon,
 .navItemActive:hover .navIcon {
   background: var(--a);
   color: var(--accent-ink);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--a) 45%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .navItemActive::before {
   content: '';
@@ -118,7 +118,6 @@
   width: 3px;
   border-radius: 0 3px 3px 0;
   background: var(--a);
-  box-shadow: 0 0 10px var(--a);
 }
 
 .navBadge {

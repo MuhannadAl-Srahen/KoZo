@@ -295,6 +295,13 @@ async function reconcile({ quick = false } = {}) {
     try { setFlag.run(want, g.id); changed.push({ id: g.id, name: g.name, want }) } catch {}
   }
 
+  // Which games this PC has seen installed: only those are asked about when they go missing
+  // (services/uninstalled.js), never a game another PC's Library brought in.
+  try {
+    const gone = new Set(missing.map(m => m.id))
+    require('./uninstalled').noteInstalled(games.filter(g => !gone.has(g.id)).map(g => g.id))
+  } catch {}
+
   // Steam games with no folder stored: nothing checked them, so one uninstalled long ago stayed
   // "installed" with a Play button (the maker's PRAGMATA).
   for (const g of steamPathless(db)) {

@@ -4,7 +4,9 @@ import {
   IconChartBar, IconEye, IconEyeOff,
 } from '@tabler/icons-react'
 import { formatDate, formatPlaytime, localDayKey, fmtDate } from '../lib/utils'
+import { useNavigate } from 'react-router-dom'
 import EmptyState from '../components/ui/EmptyState'
+import CoverThumb from '../components/ui/CoverThumb'
 import { Skeleton, PanelSkeleton, ChartSkeleton } from '../components/ui/Skeleton'
 import s from './Statistics.module.css'
 
@@ -275,6 +277,7 @@ function StatsGhost() {
 const EMPTY_DETAIL = { games: [], achievements: [], sessions: [] }
 
 export default function Statistics() {
+  const navigate = useNavigate()
   const [period, setPeriod]   = useState('7d')
   const [stats, setStats]     = useState(null)
   const [loading, setLoading] = useState(true)   // true only before first data arrives
@@ -440,19 +443,13 @@ export default function Statistics() {
       {!loading && (
         <div className={s.content}>
           <div className={s.inner}>
-            {/* Highlight row */}
+            {/* The period's numbers in one row: no boxes, no icons, no colors (the maker's
+                "made by AI" review: a tile per number, each with its own colored icon). */}
             <div className={s.highlights}>
-              {HIGHLIGHTS.map(({ Icon, label, value, color }, i) => (
-                // --hl-color lives on the CARD so the icon tile, the value and
-                // the hover border all derive from the same hue.
-                <div key={label} className={s.hlCard} data-rise="" style={{ '--hl-color': color, '--i': i }}>
-                  <div className={s.hlIcon}>
-                    <Icon size={18} stroke={1.6} />
-                  </div>
-                  <div className={s.hlBody}>
-                    <div className={s.hlValue} title={`${label}: ${value}`}>{value}</div>
-                    <div className={s.hlLabel} title={label}>{label}</div>
-                  </div>
+              {HIGHLIGHTS.map(({ label, value }, i) => (
+                <div key={label} className={s.hlCard} data-rise="" style={{ '--i': i }}>
+                  <div className={s.hlValue} title={`${label}: ${value}`}>{value}</div>
+                  <div className={s.hlLabel} title={label}>{label}</div>
                 </div>
               ))}
             </div>
@@ -518,16 +515,18 @@ export default function Statistics() {
                       return (
                         <div className={s.hbars}>
                           {topGames.map((g, i) => (
-                            <div key={g.id} className={s.hbar}>
-                              <div className={s.hbarMeta}>
-                                <span className={s.hbarRank}>{i + 1}</span>
-                                <span className={s.hbarName} title={g.name}>{g.name}</span>
-                                <span className={`${s.hbarTime} ${i === 0 ? s.hbarTimeTop : ''}`}>{formatPlaytime(g.seconds)}</span>
+                            <button type="button" key={g.id} className={s.hbar} onClick={() => navigate(`/game/${g.id}`)} title={`Open ${g.name}`}>
+                              <CoverThumb path={g.banner_local_path} url={g.banner_url} name={g.name} width={34} />
+                              <div className={s.hbarMain}>
+                                <div className={s.hbarMeta}>
+                                  <span className={s.hbarName}>{g.name}</span>
+                                  <span className={`${s.hbarTime} ${i === 0 ? s.hbarTimeTop : ''}`}>{formatPlaytime(g.seconds)}</span>
+                                </div>
+                                <div className={s.hbarTrack}>
+                                  <div className={`${s.hbarFill} ${i === 0 ? s.hbarFillTop : ''}`} data-grow="x" style={{ width: `${(g.seconds / max) * 100}%`, '--i': i }} />
+                                </div>
                               </div>
-                              <div className={s.hbarTrack}>
-                                <div className={s.hbarFill} data-grow="x" style={{ width: `${(g.seconds / max) * 100}%`, '--i': i }} />
-                              </div>
-                            </div>
+                            </button>
                           ))}
                         </div>
                       )
@@ -580,6 +579,7 @@ export default function Statistics() {
                       />
                     : longest.map(sess => (
                         <div key={sess.id} className={s.rankRow}>
+                          <CoverThumb path={sess.banner_local_path} url={sess.banner_url} name={sess.game_name} width={24} />
                           <span className={s.rankName} title={sess.game_name}>{sess.game_name}</span>
                           {sess.started_at && <span className={s.rankDate}>{formatDate(sess.started_at)}</span>}
                           <span className={s.rankVal}>{formatPlaytime(sess.duration_seconds)}</span>

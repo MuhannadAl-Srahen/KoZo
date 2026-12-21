@@ -12,10 +12,16 @@
 // it: "why would I remove it complete with all of my achievements and sessions time"): it
 // stays as it is, and counts as answered, so putting it back to Playing before it's
 // installed again doesn't bring the card up either.
+//
+// Only a game this PC has seen installed is asked about (setting `installed_seen`, this PC's
+// own, never backed up): a game the Library from another PC brought in (Google Drive's
+// questions, libraryMerge) was never here, so "its folder is gone from this PC" was wrong and
+// the card asked about every one of them on the maker's laptop.
 
 const logger = require('../logger')
 
 const SETTING = 'uninstall_asked'
+const SEEN = 'installed_seen'
 const STATUSES = new Set(['finished', 'dropped', 'on_hold'])
 
 function db() { return require('../db/database').getDb() }
@@ -28,15 +34,40 @@ function saveAsked(map) {
   try { settings().setSetting(SETTING, JSON.stringify(map)) } catch {}
 }
 
+// The games this PC has seen installed. The first time (no setting yet), every game installed
+// now counts, and nothing else: a game missing before this rule existed may have come from
+// another PC, and asking about one of those is the mistake this fixes.
+function seenSet() {
+  let raw = null
+  try { raw = settings().getSetting(SEEN) } catch {}
+  if (raw == null || raw === '') {
+    let ids = []
+    try { ids = db().prepare('SELECT id FROM games WHERE is_installed = 1').all().map(r => r.id) } catch {}
+    try { settings().setSetting(SEEN, JSON.stringify(ids)) } catch {}
+    return new Set(ids)
+  }
+  try { return new Set((JSON.parse(raw) || []).map(Number)) } catch { return new Set() }
+}
+
+// installCheck tells it which games it found installed, and Add Game / Scan PC which they added.
+function noteInstalled(ids) {
+  const seen = seenSet()
+  let grew = false
+  for (const id of ids || []) if (!seen.has(Number(id))) { seen.add(Number(id)); grew = true }
+  if (grew) try { settings().setSetting(SEEN, JSON.stringify([...seen])) } catch {}
+}
+
 // Pure: which games to ask about. `rows` are not-installed, not-archived games with a folder;
-// `asked` the setting; `gone(path)` true when the folder's whole drive is missing.
+// `asked` the setting; `gone(path)` true when the folder's whole drive is missing;
+// `wasHere` the games this PC has seen installed (left out: every game counts).
 const isFinished = (r) => (r.completion_status || r.list_status) === 'finished'
-function pickPending(rows, asked, driveGone) {
+function pickPending(rows, asked, driveGone, wasHere = null) {
   const out = []
   const seen = new Set()
   for (const r of rows) {
     if (seen.has(r.id)) continue
     seen.add(r.id)
+    if (wasHere && !wasHere.has(r.id)) continue
     if (asked[r.id] && asked[r.id] === r.install_path) continue
     if (isFinished(r)) continue
     if (driveGone(r.install_path)) continue
@@ -80,7 +111,7 @@ function pending() {
     changed = true
   }
   if (changed) saveAsked(trimmed)
-  return pickPending(rows, trimmed, driveGone)
+  return pickPending(rows, trimmed, driveGone, seenSet())
 }
 
 function markAsked(id) {
@@ -125,4 +156,4 @@ function answer(id, action, { deleteGames } = {}) {
   return { ok: true }
 }
 
-module.exports = { pending, answer, pickPending, forgetReturned, SETTING }
+module.exports = { pending, answer, pickPending, forgetReturned, noteInstalled, SETTING, SEEN }

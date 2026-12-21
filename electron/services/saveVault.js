@@ -674,7 +674,7 @@ function compare(game, id) {
 // and unpacked with fs.promises and zlib's own threads, so a 40 MB save no longer freezes
 // KoZo for seconds. Inside the game's chain (inChain), so no backup of it runs meanwhile.
 function restore(game, id) {
-  return inChain(game, () => restoreNow(game, id))
+  return require('../lib/busyWork').around('putting a save back', () => inChain(game, () => restoreNow(game, id)))
 }
 
 const gunzipAsync = require('util').promisify(zlib.gunzip)

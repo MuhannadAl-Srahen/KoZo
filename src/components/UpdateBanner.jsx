@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { IconDownload, IconRefresh, IconX, IconSparkles } from '@tabler/icons-react'
+import { IconDownload, IconRefresh, IconX, IconSparkles, IconLoader2, IconAlertTriangle } from '@tabler/icons-react'
 import WhatsNewModal from './WhatsNewModal'
 import s from './UpdateBanner.module.css'
 
@@ -8,7 +8,7 @@ import s from './UpdateBanner.module.css'
 //   • a one-time "What's new" card the first launch after an update installed.
 // State comes from electron/services/appUpdater.js (app:update / app:updateState).
 // Must match `rev` in electron/preload.js.
-const PRELOAD_REV = 48
+const PRELOAD_REV = 50
 
 export default function UpdateBanner() {
   // The UI reloaded with new code but the main process is still the old one.
@@ -42,23 +42,35 @@ export default function UpdateBanner() {
         </div>
       )}
       {visible && (
-        <div className={s.bar} role="status">
-          {update.state === 'ready'
-            ? <IconRefresh size={15} stroke={2} />
-            : <IconDownload size={15} stroke={2} />}
+        <div className={s.bar} role="status" data-update-bar={update.installing ? 'installing' : update.afterWork ? 'after-work' : update.afterGame ? 'after-game' : update.installFailed ? 'failed' : update.state}>
+          {update.installing
+            ? <IconLoader2 size={15} stroke={2} className="spin" />
+            : update.installFailed
+              ? <IconAlertTriangle size={15} stroke={2} />
+              : update.state === 'ready'
+                ? <IconRefresh size={15} stroke={2} />
+                : <IconDownload size={15} stroke={2} />}
           <span className={s.text}>
-            {update.state === 'ready'
-              ? <>KoZo {update.version} is ready to install.</>
-              : <>Downloading KoZo {update.version}{update.percent ? ` (${update.percent}%)` : '…'}</>}
+            {update.state !== 'ready'
+              ? <>Downloading KoZo {update.version}{update.percent ? ` (${update.percent}%)` : '…'}</>
+              : update.installing
+                ? <>Installing KoZo {update.version}. KoZo closes and opens again by itself in a few seconds.</>
+                : update.afterWork
+                  ? <>KoZo {update.version} installs when KoZo is done {update.afterWork}, so nothing is cut off halfway.</>
+                  : update.afterGame
+                  ? <>KoZo {update.version} installs when {update.waitingFor || 'your game'} closes.</>
+                  : update.installFailed
+                    ? <>KoZo couldn't restart to update. It installs the next time you quit KoZo, or try again.</>
+                    : <>KoZo {update.version} is ready to install.</>}
           </span>
           {update.notes && (
             <button className={s.link} onClick={() => setWhatsNew({ version: update.version, notes: update.notes, upcoming: true })}>
               What's new
             </button>
           )}
-          {update.state === 'ready' && (
-            <button className={s.primary} onClick={() => window.kozo.api.app.installUpdate()}>
-              Restart now
+          {update.state === 'ready' && !update.installing && !update.afterWork && (
+            <button className={s.primary} data-update-restart="" onClick={() => window.kozo.api.app.installUpdate({ force: !!update.afterGame })}>
+              {update.afterGame ? 'Restart anyway' : update.installFailed ? 'Try again' : 'Restart now'}
             </button>
           )}
           <button className={s.close} onClick={() => setDismissed(true)} aria-label="Hide">

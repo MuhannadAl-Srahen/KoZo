@@ -27,6 +27,7 @@ import DriveOffer from './components/DriveOffer'
 import LevelUpCelebration from './components/LevelUpCelebration'
 import UpdateBanner from './components/UpdateBanner'
 import DriveNewsBar from './components/DriveNewsBar'
+import DriveRestoreBar from './components/DriveRestoreBar'
 import LaunchMissCard from './components/LaunchMissCard'
 import UninstalledCard from './components/UninstalledCard'
 import UnknownGameCard from './components/UnknownGameCard'
@@ -80,6 +81,7 @@ function Shell() {
       <div className="app-main">
         <UpdateBanner />
         <DriveNewsBar />
+        <DriveRestoreBar />
         <Routes>
           <Route path="/" element={<Library />} />
           <Route path="/game/:id" element={<GameDetail />} />

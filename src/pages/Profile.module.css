@@ -400,26 +400,22 @@
 /* ── Stat grid ─────────────────────────────────────────────── */
 /* auto-fit + minmax: three hard columns squeezed the "Most played" game name to
    nothing at 960px and stretched each card past 500px on an ultrawide. */
+/* Plain numbers in one row, split by hairlines: no tiles, no colored icons (the maker's
+   "made by AI" review). */
 .statGrid {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: var(--sp-10);
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: var(--sp-16);
+  padding: var(--sp-4) 0;
   contain: layout style;
 }
-@container (max-width: 1000px) { .statGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (max-width: 520px)  { .statGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .statCard {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-12);
-  /* Solid, not blurred: this card scrolls, and backdrop-filter on scrolling
-     content is the documented scroll-perf killer. */
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  padding: var(--sp-12) var(--sp-14, 14px);
+  flex: 1 1 110px;
   min-width: 0;
+  padding: 0 var(--sp-20);
+  border-left: 1px solid var(--border-subtle);
 }
+.statCard:first-child { padding-left: 0; border-left: none; }
 .statIcon {
   width: 34px;
   height: 34px;
@@ -434,8 +430,9 @@
   min-width: 0;
 }
 .statValue {
-  font-size: var(--fs-lg);
+  font-size: var(--fs-2xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   white-space: nowrap;
@@ -444,8 +441,8 @@
 }
 .statLabel {
   font-size: var(--fs-xs);
-  color: var(--text-secondary);
-  margin-top: 1px;
+  color: var(--text-muted);
+  margin-top: var(--sp-4);
 }
 
 /* ── Two columns: progress on the left, your games on the right ── */
@@ -464,12 +461,10 @@
   min-width: 0;
 }
 
-/* One card language for every panel below the hero. */
+/* The panels below the hero: no box each, a hairline and room between them. */
 .card {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  padding: var(--sp-16) var(--sp-20);
+  border-top: 1px solid var(--border-subtle);
+  padding: var(--sp-16) 0 0;
   min-width: 0;
 }
 .cardHead {
@@ -489,7 +484,7 @@
   letter-spacing: 0.07em;
   color: var(--text-secondary);
 }
-.cardTitle svg { color: var(--a); }
+.cardTitle svg { color: var(--text-muted); }
 .cardNote {
   margin-left: auto;
   font-size: var(--fs-xs);
@@ -698,11 +693,14 @@
   overflow: hidden;
   min-width: 0;
 }
+/* Flat, and quiet: only the first row's bar is in the accent. */
 .barFill {
   height: 100%;
   border-radius: var(--r-pill);
-  background: linear-gradient(90deg, var(--a), var(--text-accent-bright));
+  background: color-mix(in srgb, var(--text-primary) 30%, transparent);
 }
+.topRow:first-child .barFill,
+.genreRow:first-child .barFill { background: var(--a); }
 
 /* ── Top genres ────────────────────────────────────────────── */
 .genreList {
@@ -839,10 +837,10 @@
 .xpCard {
   /* The page's headline card: accent-tinted base + radial wash. Both layers
      derive from var(--a), so a custom accent re-tints the whole hero. */
-  background:
-    radial-gradient(130% 150% at 0% 0%, var(--ad), transparent 55%),
-    var(--surface-accent);
-  border: 1px solid var(--ab);
+  /* The one box left on the page: your level is the thing to look at. Plain surface, no
+     accent wash; the ring and the bar carry the color. */
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   border-radius: var(--r-card);
   padding: var(--sp-16) var(--sp-20);
   min-height: 220px;
@@ -1008,7 +1006,7 @@
 .xpBarFill {
   height: 100%;
   border-radius: var(--r-sm);
-  background: linear-gradient(90deg, var(--a), var(--text-accent-bright));
+  background: var(--a);
   transition: width var(--dur-once) var(--ease-out);
 }
 
@@ -1112,14 +1110,11 @@
    icon + label, then the XP, then the detail line. */
 .xpSource {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--sp-6);
+  grid-template-columns: minmax(0, 1fr);
   row-gap: 2px;
-  align-items: center;
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
-  padding: var(--sp-8) var(--sp-12);
+  align-content: start;
+  padding: 0 var(--sp-12);
+  border-left: 1px solid var(--border-subtle);
   min-width: 0;
 }
 .xpSource > svg {
@@ -1128,7 +1123,7 @@
   flex-shrink: 0;
 }
 .xpSourceLabel {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   font-size: var(--fs-xs);
   color: var(--text-secondary);

@@ -48,8 +48,11 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
   const plan = {
     newGames: [], gameChanges: new Map(), newSessions: [], newAchievements: [], newUnlocks: [], unlockChanges: [],
     newList: [], listChanges: new Map(),
-    counts: { list: { total: 0, fresh: 0 }, library: { total: 0, fresh: 0, sessions: 0, seconds: 0, unlocks: 0 } },
+    counts: { list: { total: 0, fresh: 0, names: [] }, library: { total: 0, fresh: 0, sessions: 0, seconds: 0, unlocks: 0, names: [] } },
   }
+  // A few of the new names, so a question can say what it brings (the maker: "be more
+  // descriptive"), not only how many.
+  const sample = (list, name) => { if (list.length < 3 && name && !list.includes(name)) list.push(name) }
 
   const games = makeIndex()
   for (const g of local.games || []) games.add({ ...g })
@@ -103,7 +106,7 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
         games.add(mine)
         plan.newGames.push(mine)
         madeHere.add(mine.id)
-        if (!g.is_archived) shownFresh.add(mine.id)
+        if (!g.is_archived) { shownFresh.add(mine.id); sample(plan.counts.library.names, g.name) }
       } else continue
       gameIds.set(g.id, mine.id)
       if (wantLibrary) {
@@ -195,7 +198,7 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
         }
         addRow(row)
         plan.newList.push(row)
-        if (wantList) { touchedRows.add(row.id); plan.counts.list.fresh++ }
+        if (wantList) { touchedRows.add(row.id); plan.counts.list.fresh++; sample(plan.counts.list.names, r.name) }
       }
     }
   }

@@ -824,9 +824,17 @@ export default function GameDetail() {
       lines.push(`AppID in the game's own config: ${diag.configAppIds.join(', ')}`)
     }
     if (diag.crackDir)      lines.push(`Save folder KoZo watches: ${diag.crackDir}`)
+    // What each file holds, in words: "0 unlocks readable" for a stats file or an empty list read
+    // as if KoZo had failed to understand it.
+    const holds = (c) => c.kind === 'unlocks' ? `${c.parsedUnlockCount} unlock${c.parsedUnlockCount === 1 ? '' : 's'}`
+      : c.kind === 'locked' ? (c.filledByKoZo ? 'the achievement list KoZo filled in, nothing unlocked yet' : 'achievements, none unlocked yet')
+      : c.kind === 'empty' ? 'no achievements yet (only the header)'
+      : c.kind === 'stats' ? 'game stats, not achievements'
+      : `${c.parsedUnlockCount} unlocks readable`
     for (const c of (diag.candidates || [])) {
-      lines.push(`${c.source}: ${c.path}: ${c.parsedUnlockCount} unlock${c.parsedUnlockCount === 1 ? '' : 's'} readable`)
+      lines.push(`${c.source}: ${c.path}: ${holds(c)}`)
     }
+    const startPicking = { label: 'Mark the ones I got', variant: 'primary', onClick: () => { setInfo(null); setPickScope('locked'); setClaimPick(new Set()) } }
 
     if (scan.added > 0) {
       setInfo({
@@ -850,20 +858,62 @@ export default function GameDetail() {
         const emu = diag.emulator || 'This game\'s emulator'
         setInfo({
           variant: 'warning',
-          title: 'This game\'s emulator never saves achievements to disk',
-          message: `${emu} created its achievements file but has never written a single unlock to it, even though the game shows popups. KoZo can't read what the emulator doesn't save. You can mark achievements manually (click any achievement below → "Mark as Unlocked"), or replace the emulator with Goldberg/GSE, which does save unlocks.`,
+          title: 'No achievement saved yet',
+          message: `${emu} made its achievements file but hasn't written an unlock to it. If the game showed you achievements, this emulator doesn't save them, so KoZo can't see them. Tick the ones you got.`,
           lines,
+          actions: [startPicking, { label: 'Close', variant: 'secondary', onClick: () => setInfo(null) }],
         })
         break
       }
+
+      case 'nothing-yet':
+        setInfo({
+          variant: 'info',
+          title: 'No achievement unlocked yet',
+          message: 'KoZo reads this game\'s achievement file and it holds no unlock yet. The next one you earn shows up here the moment the emulator saves it.',
+          lines,
+        })
+        break
+
+      // RUNE's list was empty: some games then never save an unlock (Achievement Watcher Next issue 246).
+      case 'rune-filled': {
+        const count = diag.runeFilled?.[0]?.count
+        setInfo({
+          variant: 'success',
+          title: 'Achievement tracking fixed for this game',
+          message: `RUNE's achievement list for this game was empty, and some games then never save a single unlock. KoZo filled it in${count ? ` (${count} achievements, all locked)` : ''} and kept the old file beside it. From your next play, every unlock is saved and shows here. Achievements you earned before this weren't saved by the game: tick the ones you got.`,
+          lines,
+          actions: [startPicking, { label: 'Close', variant: 'secondary', onClick: () => setInfo(null) }],
+        })
+        break
+      }
+
+      case 'rune-empty-running':
+        setInfo({
+          variant: 'warning',
+          title: 'Close the game, then check again',
+          message: 'RUNE\'s achievement list for this game is empty, and some games then never save an unlock. KoZo fills it in while the game is closed, because RUNE writes the file again when the game exits. It does this by itself after your session.',
+          lines,
+        })
+        break
+
+      case 'rune-empty-no-list':
+        setInfo({
+          variant: 'warning',
+          title: 'KoZo needs this game\'s achievement list first',
+          message: 'RUNE\'s achievement list for this game is empty, and some games then never save an unlock. KoZo fills it in from the game\'s achievement list on Steam, which it couldn\'t get yet. Check the AppID (Edit game), then check again.',
+          lines,
+        })
+        break
 
       case 'unreadable-format': {
         const emu = diag.emulator || 'This game\'s emulator'
         setInfo({
           variant: 'warning',
-          title: 'KoZo can\'t read this emulator\'s achievement file yet',
-          message: `${emu} IS saving to its achievements file, it's been modified since it was created, but in a layout KoZo's parser doesn't recognize. This isn't "never saves to disk"; it's a format gap on KoZo's end. You can mark achievements manually below for now while this gets sorted out.`,
+          title: 'KoZo can\'t read this emulator\'s file yet',
+          message: `${emu} is saving to a file KoZo doesn't know how to read yet. Use Report a problem in Settings > About so it can be added, and tick the achievements you got meanwhile.`,
           lines,
+          actions: [startPicking, { label: 'Close', variant: 'secondary', onClick: () => setInfo(null) }],
         })
         break
       }
@@ -1643,13 +1693,15 @@ export default function GameDetail() {
                             <div className={s.achGrid}>{cards('others', otherAchs)}</div>
                           </div>
                         )}
-                        {emuSilent && lockedAchs.length > 0 ? (
-                          <div className={s.achSection} data-ach-silent>
+                        {(emuSilent || picking('locked')) && lockedAchs.length > 0 ? (
+                          <div className={s.achSection} data-ach-silent={emuSilent ? '' : undefined} data-ach-picking={picking('locked') ? '' : undefined}>
                             <div className={s.achSectionHead}>Locked<span className={s.achSectionCount}>{lockedAchs.length}</span></div>
                             <div className={s.othersNote}>
                               <IconInfoCircle size={15} stroke={1.8} className={s.othersNoteIcon} />
                               <span>
-                                {`In ${formatPlaytime(game.total_playtime_seconds)} of play, this game's emulator hasn't saved a single achievement to this PC. If the game showed you some, its emulator doesn't save them, so KoZo can't see them. Tick the ones you've earned.`}
+                                {emuSilent
+                                  ? `In ${formatPlaytime(game.total_playtime_seconds)} of play, this game's emulator hasn't saved a single achievement to this PC. If the game showed you some, its emulator doesn't save them, so KoZo can't see them. Tick the ones you've earned.`
+                                  : 'Tick the ones you earned that the emulator never saved. They count as yours from today.'}
                               </span>
                               {pickActions('locked', 'Mark the ones I got', (
                                 <button type="button" className={s.othersBtn} onClick={handleCrackFiles} disabled={crackScanning}>

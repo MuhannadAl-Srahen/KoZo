@@ -161,15 +161,18 @@
   --elev-1: 0 2px 8px  rgba(0, 0, 0, 0.30);   /* raised control */
   --elev-2: 0 8px 24px rgba(0, 0, 0, 0.45);   /* popover, dropdown, lifted card */
   --elev-3: 0 8px 40px rgba(0, 0, 0, 0.70);   /* modal */
-  --elev-accent: 0 4px 14px var(--ab);        /* accent glow — follows the accent */
+  --elev-accent: 0 0 0 1px var(--border-accent-soft), 0 4px 12px -6px rgba(0, 0, 0, 0.6);
 
   /* ── Ambient / glow (the "launcher" atmosphere) ──────────────────────── */
   /* All derived from var(--a) via color-mix so a custom accent re-themes the
      entire atmosphere — this is what makes the look user-customisable rather
      than baked-in. Use sparingly: glow marks the ONE live/active thing on a
-     surface, never decoration on everything. */
-  --glow-1: 0 0 20px -6px color-mix(in srgb, var(--a) 45%, transparent);
-  --glow-2: 0 0 34px -6px color-mix(in srgb, var(--a) 62%, transparent);
+     surface, never decoration on everything.
+     Normal is no haze at all (the maker found the colored glow under buttons cheap): a
+     crisp accent edge and a short dark shadow, so the lit thing sits a step above the
+     page. Appearance > Glow > Strong keeps the old soft halo for whoever wants it. */
+  --glow-1: 0 0 0 1px color-mix(in srgb, var(--a) 45%, transparent), 0 4px 10px -6px rgba(0, 0, 0, 0.65);
+  --glow-2: 0 0 0 1px color-mix(in srgb, var(--a) 60%, transparent), 0 8px 18px -10px rgba(0, 0, 0, 0.75);
   --glow-live: 0 0 18px -4px color-mix(in srgb, var(--green) 55%, transparent);
   /* How far --glow-1 reaches past its element at its strongest (Appearance > Glow >
      Strong: 30px blur - 4px spread). A sideways scroller holding a glowing control
