@@ -25,27 +25,44 @@
 .periodBtnActive:hover { background: var(--ab); }
 
 /* ── The period's numbers ──────────────────────────────────── */
-/* One row of plain numbers with quiet labels, split by hairlines. It was five boxes, each
-   with its own colored icon tile: the most generic dashboard there is (the maker's review). */
+/* A box per number: the label with a quiet icon on top, the number under it. No color per
+   tile (the maker's "made by AI" review), but boxes, so the page doesn't read as plain text. */
 .highlights {
-  display: flex;
-  flex-wrap: wrap;
-  row-gap: var(--sp-16);
-  margin: var(--sp-4) 0 var(--sp-24);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--sp-10);
+  margin-bottom: var(--sp-12);
   contain: layout style;
 }
 
 .hlCard {
-  flex: 1 1 120px;
   min-width: 0;
-  padding: 0 var(--sp-20);
-  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  padding: var(--sp-12) var(--sp-16);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  transition: var(--t-border);
 }
-.hlCard:first-child { padding-left: 0; border-left: none; }
+.hlCard:hover { border-color: var(--neutral-border); }
+
+.hlLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hlLabel svg { flex-shrink: 0; color: var(--text-muted); }
 
 .hlValue {
-  font-size: clamp(var(--fs-xl), 2.1vw, var(--fs-3xl));
-  font-weight: 600;
+  font-size: clamp(var(--fs-lg), 1.6vw, var(--fs-2xl));
+  font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
@@ -55,21 +72,14 @@
   white-space: nowrap;
 }
 
-.hlLabel {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  margin-top: var(--sp-4);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ── Sections ──────────────────────────────────────────────── */
-/* No box around each one: a hairline and room between them. Boxes stay for things you click. */
+/* One box per section, like every other page's panels. */
 .section {
-  padding: var(--sp-20) 0 0;
-  margin-bottom: var(--sp-24);
-  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: var(--sp-16);
+  margin-bottom: var(--sp-12);
 }
 
 .sectionTitle {
@@ -196,85 +206,6 @@
 .chartLabelToday { color: var(--a); font-weight: 500; }
 .chartLabelSel   { color: var(--text-secondary); font-weight: 500; }
 
-/* ── Playtime by game: cover, name, time and a flat bar ───── */
-.hbars {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-
-.hbar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-12);
-  width: calc(100% + var(--sp-16));
-  margin: 0 calc(var(--sp-8) * -1);
-  padding: var(--sp-6) var(--sp-8);
-  border: none;
-  border-radius: var(--r-md);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease);
-}
-.hbar:hover { background: var(--neutral-bg-hover); }
-
-.hbarMain {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-}
-
-.hbarMeta {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-8);
-}
-
-.hbarName {
-  font-size: var(--fs-md);
-  font-weight: 500;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-  min-width: 0;
-}
-
-.hbarTime {
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-
-.hbarTimeTop {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.hbarTrack {
-  height: 4px;
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  border-radius: var(--r-pill);
-  overflow: hidden;
-}
-
-.hbarFill {
-  height: 100%;
-  background: color-mix(in srgb, var(--text-primary) 30%, transparent);
-  border-radius: var(--r-pill);
-  min-width: 3px;
-  transition: width var(--dur-slower) var(--ease);
-}
-/* Only the most played game's bar is in the accent. */
-.hbarFillTop { background: var(--a); }
-
 /* ── Achievement list ──────────────────────────────────────── */
 .achList {
   display: flex;
@@ -331,7 +262,7 @@
 .bottomGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  gap: 0 var(--sp-32);
+  gap: var(--sp-12);
   margin-top: 0;
   contain: layout style;
 }
@@ -379,11 +310,3 @@
 /* A full ghost of the real layout, not a lone spinner: the page has a fixed
    shape, so nothing moves when the data lands. */
 .ghostHead { margin-bottom: var(--sp-12); }
-
-.ghostBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-6);
-  flex: 1;
-  min-width: 0;
-}

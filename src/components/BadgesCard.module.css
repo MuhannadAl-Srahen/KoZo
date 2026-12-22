@@ -1,13 +1,24 @@
-/* Sits among the Profile's cards: a hairline above, no box (Profile.module.css .card). */
-.card { display: flex; flex-direction: column; gap: var(--sp-16); border-top: 1px solid var(--border-subtle); padding-top: var(--sp-16); min-width: 0; }
+/* A box like the Profile's other cards (Profile.module.css .card), the whole width under the columns. */
+.card {
+  display: flex; flex-direction: column; gap: var(--sp-16); min-width: 0;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-card);
+  padding: var(--sp-16) var(--sp-20);
+}
 .head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-8); }
 .title { font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary); }
 .note { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .group { display: flex; flex-direction: column; gap: var(--sp-10); }
 .groupName { font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: var(--sp-16) var(--sp-8); }
+/* auto-fit: every row full, never a row of tiles with empty slots after them (the maker's screenshot). */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-8); }
 
-.badge { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; }
+/* Each badge on a tile of its own, so a row of them reads as a collection, not loose text. */
+.badge {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center;
+  padding: var(--sp-12) var(--sp-8) var(--sp-10);
+  background: var(--surface-1); border: 1px solid var(--border-subtle); border-radius: var(--r-md);
+}
+.badge.earned { background: color-mix(in srgb, var(--m1) 5%, var(--surface-1)); border-color: color-mix(in srgb, var(--m2) 28%, var(--border-subtle)); }
 
 /* Each metal: a light and a dark tone for the face, an edge, and the ink of the icon. Fixed
    colors, not the accent: a gold medal is gold in every theme. */

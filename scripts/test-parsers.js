@@ -84,11 +84,12 @@ console.log('\nparseGoldbergJson')
     mk('ProgramData/Steam/3DMGAME/777/stats/achievements.ini', '[A]\nAchieved=1\n')
     mk('ProgramData/Steam/777/achievements.ini', '')
     mk('Game/steam_settings/configs.user.ini', '[user::saves]\nlocal_save_path=./mysaves\n')
-    const env = { PUBLIC: process.env.PUBLIC, PROGRAMDATA: process.env.PROGRAMDATA }
-    process.env.PUBLIC = path.join(tmp, 'Public'); process.env.PROGRAMDATA = path.join(tmp, 'ProgramData')
+    mk('AppData/Steam/RUNE/777/achievements.ini', '[A]\nAchieved=1\n')
+    const env = { PUBLIC: process.env.PUBLIC, PROGRAMDATA: process.env.PROGRAMDATA, APPDATA: process.env.APPDATA }
+    process.env.PUBLIC = path.join(tmp, 'Public'); process.env.PROGRAMDATA = path.join(tmp, 'ProgramData'); process.env.APPDATA = path.join(tmp, 'AppData')
     let paths = []
     try { paths = cw.buildCandidates({ steam_app_id: 777, install_path: path.join(tmp, 'Game') }).map(c => c.path.toLowerCase()) } finally {
-      process.env.PUBLIC = env.PUBLIC; process.env.PROGRAMDATA = env.PROGRAMDATA
+      process.env.PUBLIC = env.PUBLIC; process.env.PROGRAMDATA = env.PROGRAMDATA; process.env.APPDATA = env.APPDATA
       fsx.rmSync(tmp, { recursive: true, force: true })
     }
     const has = (rel) => paths.includes(path.join(tmp, rel).toLowerCase())
@@ -97,7 +98,21 @@ console.log('\nparseGoldbergJson')
     check('emulators: an app id folder is not taken for a group', !paths.some(p => p.includes(path.join('steam', '777', '777').toLowerCase())))
     check('emulators: GSE local_save_path from the game\'s own settings', has('Game/mysaves/777/achievements.json'))
     check('emulators: every path once', new Set(paths).size === paths.length)
+    // Achievement Watcher Next's save roots (emuSaveRoots.js), read 2026-12-22.
+    check('emulators: RUNE under AppData\\Steam too', has('AppData/Steam/RUNE/777/achievements.ini'))
+    check("emulators: RLD!'s achiev.ini", has('Public/Documents/Steam/NEWGROUP/777/achiev.ini'))
+    check('emulators: EMPRESS achievements.json, with and without the app id in front', has('Public/Documents/EMPRESS/777/remote/777/achievements.json') && has('AppData/EMPRESS/remote/777/achievements.json'))
+    check('emulators: online-fix achievements.ini in its own folder', has('Public/Documents/OnlineFix/777/achievements.ini'))
+    check('emulators: RAZOR1911', has('AppData/.1911/777/achievement'))
   }
+  // Unlocks written without a flag (Achievement Watcher Next, emuSave.js normalizeSaveEntry).
+  const done = cw.parseCodexIni('[ACH_P]\nCurProgress=10\nMaxProgress=10\nUnlockTime=1700000300\n[ACH_Q]\nCurProgress=4\nMaxProgress=10\n')
+  check('a counter at its target with no flag is unlocked (Gears 5, Death Stranding 2)', done.length === 1 && done[0].name === 'ACH_P' && done[0].unlocktime === 1700000300, JSON.stringify(done))
+  check('an explicit Achieved=0 still wins over a full counter', !cw.parseCodexIni('[ACH_P]\nAchieved=0\nCurProgress=10\nMaxProgress=10\n').length)
+  const timed = cw.parseCodexIni('[ACH_T]\nUnlockTime=1700000400\n[ACH_Z]\nUnlockTime=0\n')
+  check('a time and no state key is the unlock (RLD! without State, Steamworks Fix)', timed.length === 1 && timed[0].name === 'ACH_T', JSON.stringify(timed))
+  const razor = cw.parseRazorText('ACH_A 1 1700000500\r\nACH_B 0 0\nnot a line\n')
+  check('RAZOR1911: "<name> <0|1> <time>" lines', razor.length === 1 && razor[0].name === 'ACH_A' && razor[0].unlocktime === 1700000500, JSON.stringify(razor))
 }
 
 // ── parseCodexIni ─────────────────────────────────────────────────────────────
@@ -766,6 +781,24 @@ console.log('\nendless lists')
   const { cursorDone, freshIds } = require(path.join(__dirname, '..', 'electron', 'services', 'deals.js'))
   check('deals more: twelve pages at most, or the end of the list', cursorDone(12, 5000) && cursorDone(3, 250) && !cursorDone(1, 3887) && !cursorDone(1, 0))
   check('deals more: only ids not seen yet', freshIds([1, 2, 2, 3, 0], new Set([2])).join() === '1,3')
+}
+
+// Activity's Playtime by game blocks (src/lib/treemap.js).
+console.log('\ntreemap')
+{
+  const src = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'lib', 'treemap.js'), 'utf8').replace(/export function/g, 'function')
+  const { squarify } = new Function(src + '; return { squarify }')()
+  const vals = [309, 241, 142, 17, 7]
+  const r = squarify(vals, 900, 240)
+  const total = vals.reduce((a, v) => a + v, 0)
+  const near = (a, b) => Math.abs(a - b) < 0.01
+  check('treemap: each block\'s area is its share', r.every((b, i) => near(b.w * b.h, vals[i] / total * 900 * 240)), JSON.stringify(r))
+  check('treemap: the blocks stay inside and fill it', r.every(b => b.x >= -0.01 && b.y >= -0.01 && b.x + b.w <= 900.01 && b.y + b.h <= 240.01) &&
+    near(r.reduce((a, b) => a + b.w * b.h, 0), 900 * 240))
+  const overlap = (a, b) => a.x + a.w > b.x + 0.01 && b.x + b.w > a.x + 0.01 && a.y + a.h > b.y + 0.01 && b.y + b.h > a.y + 0.01
+  check('treemap: no two blocks overlap', r.every((a, i) => r.every((b, j) => i === j || !overlap(a, b))))
+  const one = squarify([50], 300, 200)[0]
+  check('treemap: one game fills the map, nothing breaks on empty', one.w === 300 && one.h === 200 && squarify([], 300, 200).length === 0 && squarify([0, 0], 300, 200).every(b => !b.w))
 }
 
 // Smart suggestions (electron/services/suggestions.js): the rules behind the corner card.
@@ -1949,6 +1982,23 @@ console.log('\nowned games')
   const local = og.localOwned(me, inst, [101, 200, 300]).sort((a, b) => a - b)
   check('local: installed under my license + played, a family-shared game stays out', JSON.stringify(local) === JSON.stringify([100, 101, 300]), JSON.stringify(local))
   check('local: no files, nothing', og.localOwned(me, {}, []).length === 0)
+  // Mortal Kombat 1: bought, never installed or played here, the key refused (401). Steam's Library cache knew it.
+  check('library cache: one game per <appid>.json, nothing else', og.cacheApps(['1971870.json', '730.json', '730.json', 'collections.json', '1971870.json.tmp', 'notes.txt']).sort((x, y) => x - y).join() === '730,1971870' && og.cacheApps(null).length === 0)
+}
+
+// Reading an exe's version off the main thread (gameVersion.readExeVersion is asynchronous:
+// opening Khazan's file waited on Windows Defender and froze KoZo 6.6 s).
+async function exeReadTests() {
+  console.log('\ngame version: reading a real file')
+  const v = require(path.join(__dirname, '..', 'electron', 'services', 'gameVersion.js'))
+  if (process.platform === 'win32') {
+    const ping = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'PING.EXE')
+    const real = await v.readExeVersion(ping)
+    check('exe version: read from a real Windows file', /^\d+\.\d+/.test(v.cleanVersion(real?.strings?.FileVersion) || ''), real?.strings?.FileVersion)
+  }
+  check('exe version: a file that is not an exe', (await v.readExeVersion(__filename)) === null)
+  check('exe version: a missing file', (await v.readExeVersion('C:\\no\\such\\file.exe')) === null)
+  check('exe version: it never holds the caller', v.readExeVersion(__filename) instanceof Promise)
 }
 
 // ── The version of a game's files ─────────────────────────────────────────────
@@ -1985,13 +2035,6 @@ console.log('\ngame version')
   check('exe version: the text wins over the numbers', v.exeVersion(parsed) === '2.5.0.1', v.exeVersion(parsed))
   check('exe version: numbers when there is no text', v.exeVersion({ fixed: '3.4.5.6', strings: {} }) === '3.4.5.6')
 
-  if (process.platform === 'win32') {
-    const ping = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'PING.EXE')
-    const real = v.readExeVersion(ping)
-    check('exe version: read from a real Windows file', /^\d+\.\d+/.test(v.cleanVersion(real?.strings?.FileVersion) || ''), real?.strings?.FileVersion)
-  }
-  check('exe version: a file that is not an exe', v.readExeVersion(__filename) === null)
-  check('exe version: a missing file', v.readExeVersion('C:\\no\\such\\file.exe') === null)
 
   check('clean: commas', v.cleanVersion('2, 5, 0, 1') === '2.5.0.1')
   check('clean: trailing zeros go', v.cleanVersion('1.2.0.0') === '1.2')
@@ -3079,6 +3122,15 @@ async function priceHistoryTests() {
   check('price history: off sale is a gap, junk is nothing', ph.toPoints([ev('2026-01-01', null), ev('2026-01-02', 5, 5, 0), ev('2026-01-03', null), { x: 1 }, null]).points.map(p => p.cents).join() === '500,' && ph.toPoints(null).points.length === 0 && ph.toPoints('x').points.length === 0)
   const live = { final: 1999, original: 1999, pct: 0, finalText: '$19.99' }
   check("price history: another country's prices are never called yours", ph.isYours(points, live) && !ph.isYours(points, { ...live, original: 899 }) && !ph.isYours([], live) && !ph.isYours(points, null))
+  // Khazan in Jordan (2026-12-22): IsThereAnyDeal answered with US prices ($59.99, -40% $35.99) while Steam asked $34.99, -40% $20.99.
+  {
+    const us = [{ at: 1, cents: 5999, regular: 5999, pct: 0 }, { at: 2, cents: 3599, regular: 5999, pct: 40 }, { at: 3, cents: 4199, regular: 5999, pct: 30 }]
+    const jo = ph.atLocalPrices(us, { final: 2099, original: 3499, pct: 40 }, 5999)
+    check('price history: the US sales at the prices here match what Steam asks', jo.map(x => x.cents).join() === '3499,2099,2449' && jo.every(x => x.regular === 3499), JSON.stringify(jo))
+    const mk = ph.atLocalPrices([{ at: 1, cents: 6999, regular: 6999, pct: 0 }, { at: 2, cents: 749, regular: 4999, pct: 85 }], { final: 749, original: 4999, pct: 85 }, 4999)
+    check('price history: a full price cut in the US follows here too', mk[0].regular === 6999 && mk[1].cents === 749, JSON.stringify(mk))
+    check('price history: nothing to scale by gives nothing', ph.atLocalPrices(us, null, 5999) === null && ph.atLocalPrices(us, { original: 3499 }, 0) === null)
+  }
   const now = Date.parse('2026-07-20T12:00:00Z')
   check('price history: the price Steam asks now goes last, only when it changed', ph.withLive(points, live, now).length === 5 && ph.withLive(points, { ...live, final: 499 }, now).length === 4)
 
@@ -3100,12 +3152,12 @@ async function priceHistoryTests() {
     const jo = await ph.history(11, { cc: 'JO', live: { final: 449, original: 899, pct: 50, finalText: '$4.49' } })
     check("price history: your own country's when they have it", jo.state === 'ok' && !jo.usPrices && jo.points.map(p => p.cents).join() === '899,449', JSON.stringify(jo))
     const other = await ph.history(12, { cc: 'JO', live: { final: 500, original: 500, pct: 0, finalText: '$5.00' } })
-    check('price history: else the US prices, and it says so', other.usPrices && other.points.map(p => p.cents).join() === '1999,999,1999,499', JSON.stringify(other))
+    check('price history: else the US sales, at the prices here, and it says so', other.fromUs && !other.usPrices && other.points.map(p => p.cents).join() === '500,250,500,125,500', JSON.stringify(other))
     check('price history: a game they do not have', (await ph.history(404, { cc: 'US', live })).state === 'none')
     // Issue #62: the US fallback is brought up to today and says what Steam asks here.
     const usSale = { final: 999, original: 1999, pct: 50, finalText: '$9.99' }
     const jo2 = await ph.history(15, { cc: 'JO', live: { final: 359, original: 599, pct: 40, finalText: '$3.59' }, liveIn: async (c) => c === 'US' ? usSale : null })
-    check('price history: US prices end with the US price today, beside the price here', jo2.usPrices && jo2.points.at(-1).cents === 999 && jo2.sample === '$9.99' && jo2.here?.finalText === '$3.59' && jo2.here.pct === 40, JSON.stringify(jo2))
+    check('price history: the US sales end with the price here today', jo2.fromUs && jo2.points.map(p => p.cents).join() === '599,299,599,149,359' && jo2.sample === '$3.59', JSON.stringify(jo2))
     // A sale Steam shows that the kept answer doesn't have: asked again once that answer is an hour old.
     const before = asked.filter(a => a[0] === 'history').length
     await ph.history(10, { cc: 'US', live: { ...live, final: 999, pct: 50 } })
@@ -3190,6 +3242,7 @@ function siteCounterTests() {
   crackSaveTests()
   steamCopyTests()
   await installCheckTests()
+  await exeReadTests()
   try { await updaterTests() } catch (e) { check('updater tests ran', false, e.message) }
   try { await discordTests() } catch (e) { check('discord tests ran', false, e.message) }
   console.log(`\n${pass} passed, ${fail} failed`)

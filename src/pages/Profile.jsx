@@ -147,6 +147,10 @@ function buildHeatmap(daily) {
     }
     weeks.push({ month, days })
   }
+  // The first column's month when the next month starts within three weeks: both labels
+  // drew over each other.
+  const next = weeks.findIndex((w, i) => i > 0 && w.month)
+  if (weeks[0]?.month && next > 0 && next < 3) weeks[0].month = null
   return { weeks, total, daysPlayed }
 }
 
@@ -530,10 +534,8 @@ export default function Profile() {
             <div className={s.statGrid}>
               {Array.from({ length: 6 }, (_, i) => (
                 <div key={i} className={s.statCard}>
-                  <div className={s.statBody}>
-                    <Skeleton w={70} h={20} />
-                    <Skeleton w={90} h={11} style={{ marginTop: 6 }} />
-                  </div>
+                  <Skeleton w={90} h={11} />
+                  <Skeleton w={70} h={20} style={{ marginTop: 6 }} />
                 </div>
               ))}
             </div>
@@ -776,12 +778,10 @@ export default function Profile() {
 
           {/* Stat strip: one even row */}
           <div className={s.statGrid}>
-            {STAT_CARDS.map(({ label, value }, i) => (
+            {STAT_CARDS.map(({ Icon, label, value }, i) => (
               <div key={label} className={s.statCard} data-rise="" style={{ '--i': i }}>
-                <div className={s.statBody}>
-                  <div className={s.statValue} title={String(value)}>{value}</div>
-                  <div className={s.statLabel}>{label}</div>
-                </div>
+                <div className={s.statLabel}><Icon size={14} stroke={1.8} /> {label}</div>
+                <div className={s.statValue} title={String(value)}>{value}</div>
               </div>
             ))}
           </div>
@@ -879,8 +879,6 @@ export default function Profile() {
                 )
               })()}
 
-              <BadgesCard />
-
               {/* Play heatmap: the last 52 weeks, one square per day */}
               <div className={s.card} data-rise="panel" style={{ '--i': 3 }}>
                 <div className={s.cardHead}>
@@ -914,22 +912,6 @@ export default function Profile() {
                 </div>
               </div>
 
-              {/* Recent XP: same-day sessions merged per game */}
-              {entries.length > 0 && (
-                <div className={s.card} data-rise="panel" style={{ '--i': 4 }}>
-                  <div className={s.cardHead}>
-                    <span className={s.cardTitle}><IconHistory size={14} stroke={1.8} /> Recent XP</span>
-                    {entries.length > 6 && (
-                      <button className={s.cardLink} onClick={() => setXpModalOpen(true)}>Show all ({entries.length})</button>
-                    )}
-                  </div>
-                  <div className={s.xpHistoryGrid}>
-                    {entries.slice(0, 6).map((e, i) => (
-                      <XpEntryCard key={`${e.type}-${e.ts}-${i}`} entry={e} />
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
 
             <div className={s.colSide}>
@@ -1020,8 +1002,28 @@ export default function Profile() {
                   </div>
                 </div>
               )}
+
+              {/* Recent XP: same-day sessions merged per game. In the right column, which stood
+                  empty beside the heatmap and this list (the maker's screenshot). */}
+              {entries.length > 0 && (
+                <div className={s.card} data-rise="panel" style={{ '--i': 4 }}>
+                  <div className={s.cardHead}>
+                    <span className={s.cardTitle}><IconHistory size={14} stroke={1.8} /> Recent XP</span>
+                    {entries.length > 6 && (
+                      <button className={s.cardLink} onClick={() => setXpModalOpen(true)}>Show all ({entries.length})</button>
+                    )}
+                  </div>
+                  <div className={s.xpHistoryGrid}>
+                    {entries.slice(0, 6).map((e, i) => (
+                      <XpEntryCard key={`${e.type}-${e.ts}-${i}`} entry={e} />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
+
+          <BadgesCard />
         </div>
       </div>
 

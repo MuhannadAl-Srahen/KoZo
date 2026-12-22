@@ -62,12 +62,15 @@
 .segOn { background: color-mix(in srgb, var(--a) 18%, transparent); color: var(--a); }
 
 .grid { display: grid; gap: var(--sp-12); grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 260px), 1fr)); }
+/* The same card as the Library's (GameCard): its surface, the border and hover glow the
+   Appearance card settings choose. On the darker surface-1 with a faint border it barely showed
+   (the maker: "barely visible, not matching the other cards"). */
 .card, .skelCard {
   display: flex; flex-direction: column; min-width: 0; padding: 0; border-radius: var(--r-card); overflow: hidden;
-  border: 1px solid var(--border); background: var(--surface-1); color: inherit; font: inherit; text-align: left;
+  border: 1px solid var(--card-border, var(--border)); background: var(--surface-2); color: inherit; font: inherit; text-align: left;
 }
 .card { cursor: pointer; transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.card:hover { border-color: color-mix(in srgb, var(--a) 45%, var(--border)); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }
+.card:hover { border-color: var(--border-accent-soft); box-shadow: var(--elev-2), var(--card-hover-glow, var(--glow-1)); }
 /* New since the last look at My games: its edge in the accent, beside the New pill. */
 .cardNew { border-color: color-mix(in srgb, var(--a) 70%, var(--border)); }
 .art, .skelArt { position: relative; aspect-ratio: 460 / 215; background: var(--surface-3); overflow: hidden; }
@@ -82,17 +85,43 @@
   background: var(--a); color: var(--accent-ink); font-size: var(--fs-2xs); font-weight: 800;
 }
 
-.body { display: flex; flex-direction: column; gap: 7px; padding: 10px 12px 12px; min-width: 0; }
-.nameRow { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
-.name { font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.prices { display: inline-flex; align-items: baseline; gap: 6px; flex-shrink: 0; }
+/* The card's text holds its own (the maker: the cut-down card was "just a pic"): name and
+   genres, then what players think beside the price, then when it ends or why it suits you. */
+.body { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; min-width: 0; flex: 1; }
+.head { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.name {
+  font-size: var(--fs-md); font-weight: 700; line-height: 1.3; color: var(--text-primary); min-width: 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.tags { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; max-height: 22px; overflow: hidden; }
+.tag {
+  padding: 2px 8px; border-radius: var(--r-pill); background: var(--surface-3); border: 1px solid var(--border-subtle);
+  font-size: var(--fs-2xs); font-weight: 600; color: var(--text-secondary); white-space: nowrap;
+}
+.deal { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-top: auto; min-width: 0; }
+.reviews { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; max-width: 220px; }
+.reviews b { font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reviews small { font-size: var(--fs-2xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.reviews[data-tone="good"] b { color: var(--success); }
+.reviews[data-tone="mixed"] b { color: var(--warning); }
+.prices { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .was { font-size: var(--fs-xs); color: var(--text-muted); }
-.now { font-size: var(--fs-md); color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--fs-xs); color: var(--text-muted); }
-.meta span { display: inline-flex; align-items: center; gap: 3px; }
-.reviews { color: var(--text-secondary); font-weight: 600; }
-.lowTag { color: var(--success); font-weight: 700; }
-.storeTag { color: var(--text-muted); }
+.now { font-size: var(--fs-xl); font-weight: 800; line-height: 1.1; color: var(--text-primary); letter-spacing: -0.01em; }
+.storeTag { font-size: var(--fs-2xs); color: var(--text-muted); }
+.foot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-top: 10px; border-top: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs); color: var(--text-secondary);
+}
+.foot > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.foot svg { flex-shrink: 0; color: var(--text-muted); }
+.foot .footLow, .foot .footLow svg { color: var(--success); font-weight: 700; }
+/* Lowest ever on the art, opposite the discount (when the card isn't New). */
+.lowTag {
+  position: absolute; right: 8px; top: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: var(--r-pill);
+  background: rgba(10, 14, 8, 0.78); color: #8fe36b; font-size: var(--fs-2xs); font-weight: 800; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+/* A soft fade at the art's foot, so it sits into the card's body. */
+.art::after { content: ''; position: absolute; inset: auto 0 0 0; height: 38%; background: linear-gradient(0deg, rgba(0, 0, 0, 0.35), transparent); pointer-events: none; }
 /* The sale, at the top of a game's window: what the card no longer says. */
 .dealFacts { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin-bottom: var(--sp-12); border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--border-subtle); }
 .dealFactsHead { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; font-variant-numeric: tabular-nums; }

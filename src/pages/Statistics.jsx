@@ -7,6 +7,7 @@ import { formatDate, formatPlaytime, localDayKey, fmtDate } from '../lib/utils'
 import { useNavigate } from 'react-router-dom'
 import EmptyState from '../components/ui/EmptyState'
 import CoverThumb from '../components/ui/CoverThumb'
+import PlaytimeTreemap from '../components/PlaytimeTreemap'
 import { Skeleton, PanelSkeleton, ChartSkeleton } from '../components/ui/Skeleton'
 import s from './Statistics.module.css'
 
@@ -240,23 +241,20 @@ function StatsGhost() {
         <div className={s.highlights}>
           {Array.from({ length: 5 }, (_, i) => (
             <div key={i} className={s.hlCard}>
-              <Skeleton w={40} h={40} r="var(--r-card)" />
-              <div className={s.ghostBody}>
-                <Skeleton w="62%" h={18} />
-                <Skeleton w="44%" h={10} />
-              </div>
+              <Skeleton w="44%" h={10} />
+              <Skeleton w="62%" h={22} style={{ marginTop: 8 }} />
             </div>
           ))}
         </div>
 
         <div className={s.section}>
-          <div className={s.ghostHead}><Skeleton w={110} h={10} /></div>
-          <ChartSkeleton bars={24} height={140} />
+          <div className={s.ghostHead}><Skeleton w={140} h={10} /></div>
+          <Skeleton h={220} r="var(--r-md)" />
         </div>
 
         <div className={s.section}>
-          <div className={s.ghostHead}><Skeleton w={140} h={10} /></div>
-          <PanelSkeleton lines={5} />
+          <div className={s.ghostHead}><Skeleton w={110} h={10} /></div>
+          <ChartSkeleton bars={24} height={140} />
         </div>
 
         <div className={s.bottomGrid}>
@@ -443,19 +441,38 @@ export default function Statistics() {
       {!loading && (
         <div className={s.content}>
           <div className={s.inner}>
-            {/* The period's numbers in one row: no boxes, no icons, no colors (the maker's
-                "made by AI" review: a tile per number, each with its own colored icon). */}
+            {/* The period's numbers, a box each: the label with a quiet icon, then the number.
+                No color per tile (the maker's "made by AI" review), but not bare text either
+                (the maker: the pages looked like plain text without the boxes). */}
             <div className={s.highlights}>
-              {HIGHLIGHTS.map(({ label, value }, i) => (
+              {HIGHLIGHTS.map(({ Icon, label, value }, i) => (
                 <div key={label} className={s.hlCard} data-rise="" style={{ '--i': i }}>
+                  <div className={s.hlLabel} title={label}><Icon size={14} stroke={1.8} /> {label}</div>
                   <div className={s.hlValue} title={`${label}: ${value}`}>{value}</div>
-                  <div className={s.hlLabel} title={label}>{label}</div>
                 </div>
               ))}
             </div>
 
+
+            {/* Playtime by game: blocks of the games' own art, each as big as its share
+                (AsukaAzure's design, the maker's pick, with covers instead of colors). */}
+            <div className={s.section} data-rise="panel" style={{ '--i': 3 }} data-stats-playtime="">
+              <div className={s.sectionTitle}>Playtime by Game{scopeSuffix}</div>
+              {scopeLoadingNow
+                ? <Skeleton h={220} r="var(--r-md)" />
+                : !(topGames.length)
+                  ? <EmptyState
+                      size="sm"
+                      Icon={IconChartBar}
+                      title={scoped ? 'No playtime in this window' : 'No playtime this period'}
+                      desc={scoped ? 'Pick another bar, or clear the selection to see the whole period.' : 'Play a game and it will show up here.'}
+                    />
+                  : <PlaytimeTreemap games={topGames} onOpen={g => navigate(`/game/${g.id}`)} />
+              }
+            </div>
+
             {/* Activity chart — hourly for 24h, daily otherwise */}
-            <div className={s.section} data-rise="panel" style={{ '--i': 3 }}>
+            <div className={s.section} data-rise="panel" style={{ '--i': 4 }}>
               <div className={s.sectionHead}>
                 <div className={s.sectionTitle}>{period === '1d' ? "Today's Activity" : period === 'all' ? 'Monthly Activity' : 'Daily Activity'}</div>
                 {monthScoped && (
@@ -496,42 +513,6 @@ export default function Statistics() {
                     selectedMonth={selectedMonth}
                     onSelectMonth={setSelectedMonth}
                   />}
-            </div>
-
-            {/* Playtime by Game — full width with rank + bar combined */}
-            <div className={s.section} data-rise="panel" style={{ '--i': 4 }}>
-              <div className={s.sectionTitle}>Playtime by Game{scopeSuffix}</div>
-              {scopeLoadingNow
-                ? <PanelSkeleton lines={5} />
-                : !(topGames.length)
-                  ? <EmptyState
-                      size="sm"
-                      Icon={IconChartBar}
-                      title={scoped ? 'No playtime in this window' : 'No playtime this period'}
-                      desc={scoped ? 'Pick another bar, or clear the selection to see the whole period.' : 'Play a game and it will show up here.'}
-                    />
-                  : (() => {
-                      const max = Math.max(...topGames.map(g => g.seconds), 1)
-                      return (
-                        <div className={s.hbars}>
-                          {topGames.map((g, i) => (
-                            <button type="button" key={g.id} className={s.hbar} onClick={() => navigate(`/game/${g.id}`)} title={`Open ${g.name}`}>
-                              <CoverThumb path={g.banner_local_path} url={g.banner_url} name={g.name} width={34} />
-                              <div className={s.hbarMain}>
-                                <div className={s.hbarMeta}>
-                                  <span className={s.hbarName}>{g.name}</span>
-                                  <span className={`${s.hbarTime} ${i === 0 ? s.hbarTimeTop : ''}`}>{formatPlaytime(g.seconds)}</span>
-                                </div>
-                                <div className={s.hbarTrack}>
-                                  <div className={`${s.hbarFill} ${i === 0 ? s.hbarFillTop : ''}`} data-grow="x" style={{ width: `${(g.seconds / max) * 100}%`, '--i': i }} />
-                                </div>
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      )
-                    })()
-              }
             </div>
 
             {/* Achievements + Sessions — scoped to the selected day, else the period */}

@@ -35,7 +35,7 @@ function isJunk(relPath) {
 // crackWatcher.buildCandidates lists every emulator's achievement file for a
 // game; the folder named after the app id is that emulator's save area. Its
 // "remote" subfolder (Steam Cloud files) is the save when there is one.
-const NOT_SAVE = /^(achievements?\.(json|ini)|stats?(\.bin|\.ini)?|settings|steam_settings|steam_appid\.txt|user_?stats\.ini|.*\.cfg)$/i
+const NOT_SAVE = /^(achievements?(\.(json|ini))?|achiev\.ini|stats?(\.bin|\.ini)?|settings|steam_settings|steam_appid\.txt|user_?stats\.ini|.*\.cfg)$/i
 function emulatorDirs(game) {
   const ids = [game.steam_app_id, game.manual_appid].filter(Boolean).map(String)
   if (!ids.length) return []

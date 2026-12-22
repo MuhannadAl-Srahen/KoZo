@@ -67,15 +67,20 @@ function parseVersionBlock(buf) {
 }
 
 // An exe's version resource, reading only the few bytes it needs. Null when it has none.
-function readExeVersion(file) {
-  let fd = null
+// Asynchronous: opening a big game file lets Windows Defender scan it first, and with the
+// synchronous calls KoZo stood still meanwhile. The maker's Khazan page froze KoZo 6.6 and 6.3 s
+// ("Not Responding"), the stall catcher pointing at this read; the 8 KB it reads were never
+// the cost.
+async function readExeVersion(file) {
+  let fh = null
   try {
-    fd = fs.openSync(file, 'r')
-    const read = (pos, len) => {
+    fh = await fs.promises.open(file, 'r')
+    const read = async (pos, len) => {
       const b = Buffer.alloc(len)
-      return b.subarray(0, fs.readSync(fd, b, 0, len, pos))
+      const { bytesRead } = await fh.read(b, 0, len, pos)
+      return b.subarray(0, bytesRead)
     }
-    const head = read(0, 8192)
+    const head = await read(0, 8192)
     if (head.length < 64 || head.toString('latin1', 0, 2) !== 'MZ') return null
     const pe = head.readUInt32LE(0x3c)
     if (pe + 24 > head.length || head.toString('latin1', pe, pe + 4) !== 'PE\0\0') return null
@@ -99,33 +104,33 @@ function readExeVersion(file) {
     if (base == null) return null
     // A resource directory: 16 bytes, then 8 per entry (named ones first). Without an
     // id, the first entry: a version resource has one name and one language that matter.
-    const entry = (dirOffset, wantId) => {
-      const h = read(base + dirOffset, 16)
+    const entry = async (dirOffset, wantId) => {
+      const h = await read(base + dirOffset, 16)
       if (h.length < 16) return null
       const named = h.readUInt16LE(12), total = named + h.readUInt16LE(14)
       if (!total || total > 4096) return null
-      const list = read(base + dirOffset + 16, total * 8)
+      const list = await read(base + dirOffset + 16, total * 8)
       for (let i = 0; i * 8 + 8 <= list.length; i++) {
         if (wantId == null || (i >= named && list.readUInt32LE(i * 8) === wantId)) return list.readUInt32LE(i * 8 + 4)
       }
       return null
     }
     const SUB = 0x80000000, RT_VERSION = 16
-    let to = entry(0, RT_VERSION)
+    let to = await entry(0, RT_VERSION)
     if (to == null || !(to & SUB)) return null
-    to = entry(to & 0x7fffffff, null)
+    to = await entry(to & 0x7fffffff, null)
     if (to == null || !(to & SUB)) return null
-    to = entry(to & 0x7fffffff, null)
+    to = await entry(to & 0x7fffffff, null)
     if (to == null || (to & SUB)) return null
-    const dataEntry = read(base + to, 16)
+    const dataEntry = await read(base + to, 16)
     if (dataEntry.length < 16) return null
     const at = toOffset(dataEntry.readUInt32LE(0))
     if (at == null) return null
-    return parseVersionBlock(read(at, Math.min(dataEntry.readUInt32LE(4), 65536)))
+    return parseVersionBlock(await read(at, Math.min(dataEntry.readUInt32LE(4), 65536)))
   } catch {
     return null
   } finally {
-    if (fd != null) try { fs.closeSync(fd) } catch {}
+    if (fh) await fh.close().catch(() => {})
   }
 }
 
@@ -285,7 +290,7 @@ const createdAt = (file) => { try { const st = fs.statSync(file); return st.birt
 // What this PC's copy is. Null when its folder isn't here.
 async function readLocal(game) {
   const dir = game?.install_path
-  if (!dir || !fs.existsSync(dir)) return null
+  if (!dir || !(await fs.promises.stat(dir).then(st => st.isDirectory(), () => false))) return null
   const found = await findExes(dir, game.exe_name)
   const shipping = found.shipping
   // Play may start a loader: the copy is the program it starts.
@@ -298,7 +303,7 @@ async function readLocal(game) {
   const built = emu || manifestBuild(dir, game.steam_app_id)
   let version = null, versionFrom = null
   for (const x of exes) {
-    version = exeVersion(readExeVersion(x))
+    version = exeVersion(await readExeVersion(x))
     if (version) { versionFrom = 'the game file'; break }
   }
   if (!version) {
@@ -309,7 +314,7 @@ async function readLocal(game) {
   let fileDate = null, biggest = -1
   for (const x of exes) {
     try {
-      const st = fs.statSync(x)
+      const st = await fs.promises.stat(x)
       if (st.size > biggest) { biggest = st.size; fileDate = st.mtimeMs }
     } catch {}
   }

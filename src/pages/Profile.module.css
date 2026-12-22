@@ -400,22 +400,28 @@
 /* ── Stat grid ─────────────────────────────────────────────── */
 /* auto-fit + minmax: three hard columns squeezed the "Most played" game name to
    nothing at 960px and stretched each card past 500px on an ultrawide. */
-/* Plain numbers in one row, split by hairlines: no tiles, no colored icons (the maker's
-   "made by AI" review). */
+/* A box per number: the label with a quiet icon, then the number. No color per tile (the
+   maker's "made by AI" review), but boxes: without them the page read as plain text. */
 .statGrid {
-  display: flex;
-  flex-wrap: wrap;
-  row-gap: var(--sp-16);
-  padding: var(--sp-4) 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-10);
   contain: layout style;
 }
+@container (max-width: 1000px) { .statGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 520px)  { .statGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .statCard {
-  flex: 1 1 110px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
   min-width: 0;
-  padding: 0 var(--sp-20);
-  border-left: 1px solid var(--border-subtle);
+  /* Solid, not blurred: this card scrolls, and backdrop-filter on scrolling
+     content is the documented scroll-perf killer. */
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: var(--sp-12) var(--sp-14, 14px);
 }
-.statCard:first-child { padding-left: 0; border-left: none; }
 .statIcon {
   width: 34px;
   height: 34px;
@@ -430,8 +436,8 @@
   min-width: 0;
 }
 .statValue {
-  font-size: var(--fs-2xl);
-  font-weight: 600;
+  font-size: var(--fs-xl);
+  font-weight: 700;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
@@ -440,31 +446,42 @@
   text-overflow: ellipsis;
 }
 .statLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
   font-size: var(--fs-xs);
   color: var(--text-muted);
-  margin-top: var(--sp-4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.statLabel svg { flex-shrink: 0; }
 
-/* ── Two columns: progress on the left, your games on the right ── */
+/* ── The cards under the stats: two even columns the browser balances ── */
+/* Two fixed columns always left one of them half empty: which cards show depends on the
+   profile (a pinned showcase adds Most played, no plays hides genres), so the left stood
+   empty on the maker's profile and the right on another. A multi-column flow puts each card
+   whole in the column that keeps both about the same height, whatever shows. */
 .columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
-  gap: var(--sp-16);
-  align-items: start;
+  column-count: 2;
+  column-gap: var(--sp-16);
 }
-@container (max-width: 980px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 980px) { .columns { column-count: 1; } }
 .colMain,
-.colSide {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-16);
-  min-width: 0;
+.colSide { display: contents; }
+.colMain > *,
+.colSide > * {
+  break-inside: avoid;
+  margin-bottom: var(--sp-16);
 }
+.columns + [data-badges] { margin-top: 0; }
 
-/* The panels below the hero: no box each, a hairline and room between them. */
+/* One box language for every panel below the hero. */
 .card {
-  border-top: 1px solid var(--border-subtle);
-  padding: var(--sp-16) 0 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: var(--sp-16) var(--sp-20);
   min-width: 0;
 }
 .cardHead {
@@ -837,9 +854,10 @@
 .xpCard {
   /* The page's headline card: accent-tinted base + radial wash. Both layers
      derive from var(--a), so a custom accent re-tints the whole hero. */
-  /* The one box left on the page: your level is the thing to look at. Plain surface, no
-     accent wash; the ring and the bar carry the color. */
-  background: var(--surface-2);
+  /* Your level is the thing to look at: a faint wash of the accent from one corner, no glow. */
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--a) 9%, transparent), transparent 60%),
+    var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--r-card);
   padding: var(--sp-16) var(--sp-20);
@@ -1113,8 +1131,10 @@
   grid-template-columns: minmax(0, 1fr);
   row-gap: 2px;
   align-content: start;
-  padding: 0 var(--sp-12);
-  border-left: 1px solid var(--border-subtle);
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: var(--sp-8) var(--sp-12);
   min-width: 0;
 }
 .xpSource > svg {

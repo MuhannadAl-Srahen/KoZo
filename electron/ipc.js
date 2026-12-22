@@ -3515,11 +3515,11 @@ handle('stats:get', (period, includeHidden = false) => {
   `).get(since)
 
   const topGames = db.prepare(`
-    SELECT g.id, g.name, g.banner_local_path, g.banner_url, SUM(s.duration_seconds) AS seconds
+    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.hero_local_path, SUM(s.duration_seconds) AS seconds
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL AND s.started_at >= ?
       ${includeHidden ? '' : 'AND g.is_hidden = 0'}
-    GROUP BY g.id ORDER BY seconds DESC LIMIT 5
+    GROUP BY g.id ORDER BY seconds DESC LIMIT 8
   `).all(since)
 
   // Local days, like every other day-based surface (hourly chart, streaks, the
@@ -3611,7 +3611,7 @@ handle('stats:dayActivity', (day, includeHidden = false) => {
 
   // Per-game playtime + session count for that day.
   const games = db.prepare(`
-    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.source, g.is_cracked,
+    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.hero_local_path, g.source, g.is_cracked,
            SUM(s.duration_seconds) AS seconds, COUNT(*) AS sessions
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL AND s.started_at >= ? AND s.started_at < ? AND DATE(s.started_at, 'localtime') = ? ${hide}
@@ -3652,7 +3652,7 @@ handle('stats:monthActivity', (month, includeHidden = false) => {
   const from = new Date(Date.UTC(+m[1], +m[2] - 1, 1) - 2 * 86400000).toISOString().slice(0, 10)
   const to = new Date(Date.UTC(+m[1], +m[2], 1) + 2 * 86400000).toISOString().slice(0, 10)
   const games = db.prepare(`
-    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.source, g.is_cracked,
+    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.hero_local_path, g.source, g.is_cracked,
            SUM(s.duration_seconds) AS seconds, COUNT(*) AS sessions
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL AND s.started_at >= ? AND s.started_at < ? AND strftime('%Y-%m', s.started_at, 'localtime') = ? ${hide}
@@ -3686,7 +3686,7 @@ handle('stats:hourActivity', (hour, includeHidden = false) => {
   const hide = includeHidden ? '' : 'AND g.is_hidden = 0'
 
   const games = db.prepare(`
-    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.source, g.is_cracked,
+    SELECT g.id, g.name, g.banner_local_path, g.banner_url, g.hero_local_path, g.source, g.is_cracked,
            SUM(s.duration_seconds) AS seconds, COUNT(*) AS sessions
     FROM sessions s JOIN games g ON g.id = s.game_id
     WHERE s.ended_at IS NOT NULL

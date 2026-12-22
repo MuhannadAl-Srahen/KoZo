@@ -131,6 +131,25 @@ function addSeen(rec, price, now) {
   return { seen: now, sample: price.finalText || rec?.sample || null, points: points.slice(-SEEN_POINTS) }
 }
 
+// Pure: the US store's price history drawn at the prices here. IsThereAnyDeal has no history for
+// many countries and answers with the US store's (the maker's Khazan in Jordan: their chart said
+// $59.99 and $35.99 while Steam asked $34.99 and $20.99), and no service keeps Steam's history for
+// those regions (looked for on 2026-12-22). Steam runs a sale at the same % off in every store, so
+// each US point becomes the full price here (scaled by the US full price then against now, which
+// follows a base price change) with that point's discount: Khazan's -40% is $20.99, as Steam
+// asks (Steam drops the fraction of a cent: -85% of $49.99 is $7.49). Null when there is nothing
+// to scale by.
+function atLocalPrices(points, live, usFullNow) {
+  const full = Number(live?.original), usFull = Number(usFullNow)
+  if (!(full > 0) || !(usFull > 0) || !points?.length) return null
+  return points.map(p => {
+    if (p.cents == null) return p
+    const regular = Math.round((p.regular ?? p.cents) * full / usFull)
+    const pct = p.pct || 0
+    return { ...p, regular, cents: pct > 0 ? Math.floor(regular * (100 - pct) / 100 + 1e-6) : (p.cents === 0 ? 0 : regular) }
+  })
+}
+
 // Their changes, then KoZo's own after their last one (the days since they were asked).
 function mergeSeen(points, own) {
   const out = [...points]
@@ -232,6 +251,12 @@ async function history(appid, { cc, live, liveIn } = {}) {
     if (r.own) return ownAnswer()
     if (!r.points.length) return ownIsLong(own, now) ? ownAnswer() : { state: 'none' }
     if (r.usPrices) {
+      const usFullNow = r.liveUs?.original ?? [...r.points].reverse().find(p => p.cents != null)?.regular
+      const local = atLocalPrices(r.points, live, usFullNow)
+      if (local) {
+        const points = withLive(mergeSeen(local, own), live, now)
+        return { state: 'ok', points, usPrices: false, fromUs: true, sample: live?.finalText || null, currency: null, now, source: SITE }
+      }
       return {
         state: 'ok', points: withLive(r.points, r.liveUs, now), usPrices: true, sample: r.liveUs?.finalText || '$9.99',
         here: live ? { final: live.final, original: live.original, pct: live.pct || 0, finalText: live.finalText || null } : null,
@@ -264,4 +289,4 @@ async function testKey(value) {
   }
 }
 
-module.exports = { dropMemory, history, testKey, record, toPoints, isYours, withLive, addSeen, mergeSeen, ownIsLong, hasKey: () => !!key(), OWN_DAYS }
+module.exports = { dropMemory, history, testKey, record, toPoints, isYours, withLive, addSeen, mergeSeen, ownIsLong, atLocalPrices, hasKey: () => !!key(), OWN_DAYS }

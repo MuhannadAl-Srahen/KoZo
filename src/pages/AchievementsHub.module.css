@@ -7,32 +7,31 @@
 
 /* Stats row — mirrors the Library stats bar. auto-fit + minmax means the row
    re-flows on its own at any width instead of squeezing four fixed columns. */
-/* Plain numbers in a row with hairlines between, like the Activity overview: no boxes,
-   no accent on every number. */
+/* A box per number like the Activity overview: the label, then the number, no accent on
+   every number. */
 .statsBar {
-  display: flex;
-  flex-wrap: wrap;
-  row-gap: var(--sp-12);
-  margin-bottom: var(--sp-20);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--sp-10);
+  margin-bottom: var(--sp-16);
   contain: layout style;
 }
 .statCard {
   display: flex;
-  flex-direction: column-reverse;
-  justify-content: flex-end;
-  gap: 2px;
-  flex: 1 1 150px;
-  padding: 0 var(--sp-20);
-  border-left: 1px solid var(--border-subtle);
+  flex-direction: column;
+  gap: var(--sp-6);
+  padding: var(--sp-12) var(--sp-16);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
   min-width: 0;
 }
-.statCard:first-child { padding-left: 0; border-left: 0; }
 .statLabel {
   font-size: var(--fs-xs);
   color: var(--text-muted);
 }
 .statValue {
-  font-size: var(--fs-2xl);
+  font-size: var(--fs-xl);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
@@ -56,25 +55,23 @@
 }
 
 /* Closest to 100% */
-/* Plain rows like Activity's Playtime by game: no box each, grey bars, the closest game's
-   bar in the accent. */
-.progressList { display: flex; flex-direction: column; gap: 2px; }
+/* A box per game, grey bars, the closest game's bar in the accent. */
+.progressList { display: flex; flex-direction: column; gap: var(--sp-6); }
 .progressRow {
   display: flex;
   align-items: center;
   gap: var(--sp-10);
-  padding: var(--sp-6) var(--sp-8);
-  margin: 0 calc(-1 * var(--sp-8));
-  background: transparent;
-  border: 0;
+  padding: var(--sp-8) var(--sp-10);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   border-radius: var(--r-input);
   cursor: pointer;
   font-family: inherit;
   text-align: left;
   color: inherit;
-  transition: background 0.14s ease;
+  transition: var(--t-border);
 }
-.progressRow:hover { background: var(--neutral-bg); }
+.progressRow:hover { border-color: var(--neutral-border); }
 .progressThumb {
   width: 30px;
   height: 42px;

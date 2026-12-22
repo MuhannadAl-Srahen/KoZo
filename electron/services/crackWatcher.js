@@ -192,6 +192,31 @@ function listSectionUnlocks(sections) {
   return out
 }
 
+// Pure: a counter at its target with no flag written (Achievement Watcher Next issue #225: CODEX's
+// Gears 5 and RUNE's Death Stranding 2 write CurProgress=MaxProgress and no Achieved key).
+function progressDone(body) {
+  const cur = body.match(/^CurProgress\s*=\s*(\d+)(?:\s.*)?$/im), max = body.match(/^MaxProgress\s*=\s*(\d+)(?:\s.*)?$/im)
+  return !!(cur && max && Number(max[1]) > 0 && Number(cur[1]) >= Number(max[1]))
+}
+// Pure: an unlock time over 0 and no state key at all (RLD! without State, Steamworks Fix): the
+// time is the unlock. A locked entry of those writes Time=0.
+function timeOnly(body) {
+  if (/^(State|AchievementState|CurProgress)\s*=/im.test(body)) return false
+  const t = body.match(/^(UnlockTime|HaveAchievedTime|Time)\s*=\s*(\d+)(?:\s.*)?$/im)
+  return !!(t && Number(t[2]) > 0)
+}
+
+// RAZOR1911 (%APPDATA%\.1911\<appid>\achievement): one line per achievement,
+// "<api name> <0|1> <unix seconds>" (Achievement Watcher Next, emuSave.js).
+function parseRazorText(text) {
+  const out = []
+  for (const raw of String(text || '').split(/\r?\n|\r/)) {
+    const m = raw.trim().match(/^(\S+)\s+([01])\s+(\d+)$/)
+    if (m && m[2] === '1') out.push({ name: m[1], unlocktime: parseInt(m[3]) || 0 })
+  }
+  return out
+}
+
 function parseCodexIni(text) {
   const sections = iniSections(text)
   const out = listSectionUnlocks(sections)
@@ -229,7 +254,9 @@ function parseCodexIni(text) {
         /^State\s*=\s*0101(?:\s.*)?$/im.test(body)            ||   // ALI213 hex state
         /^State\s*=\s*1(?:\s.*)?$/im.test(body)               ||   // Generic
         /^CurProgress\s*=\s*1(?:\s.*)?$/im.test(body)         ||   // RUNE (boolean progress)
-        /^AchievementState\s*=\s*1(?:\s.*)?$/im.test(body)         // RUNE alt
+        /^AchievementState\s*=\s*1(?:\s.*)?$/im.test(body)    ||   // RUNE alt
+        progressDone(body)                                     ||   // CODEX Gears 5, RUNE Death Stranding 2
+        timeOnly(body)                                              // RLD! / Steamworks Fix: a time and no state
     }
 
     if (!achieved) continue
@@ -516,6 +543,12 @@ function buildCandidates(game) {
   add(path.join(pub, 'Documents', 'EMPRESS', id, 'remote', id, 'achievements.ini'),     I, 'EMPRESS')
   add(path.join(appdata, 'EMPRESS', id, 'achievements.ini'),                            I, 'EMPRESS')
   add(path.join(appdata, 'EMPRESS', id, 'remote', id, 'achievements.ini'),              I, 'EMPRESS')
+  // EMPRESS saves achievements.json (Goldberg's layout) in the same folders (Achievement Watcher
+  // Next's save roots), also with no app id folder in front of remote.
+  add(path.join(pub, 'Documents', 'EMPRESS', id, 'remote', id, 'achievements.json'),    J, 'EMPRESS')
+  add(path.join(pub, 'Documents', 'EMPRESS', 'remote', id, 'achievements.json'),        J, 'EMPRESS')
+  add(path.join(appdata, 'EMPRESS', id, 'remote', id, 'achievements.json'),             J, 'EMPRESS')
+  add(path.join(appdata, 'EMPRESS', 'remote', id, 'achievements.json'),                 J, 'EMPRESS')
 
   // ── 4. SmartSteamEmu (SSE) — binary stats.bin ────────────────────────────
   // Parsed differently — defer to scanGameSse below
@@ -550,15 +583,22 @@ function buildCandidates(game) {
   // the live chokidar watch work from the very first scan.
   add(path.join(pub, 'Documents', 'OnlineFix', id, 'Stats', 'Achievements.ini'), I, 'online-fix')
   add(path.join(appdata, 'OnlineFix', id, 'Stats', 'Achievements.ini'),          I, 'online-fix')
+  add(path.join(pub, 'Documents', 'OnlineFix', id, 'achievements.ini'),           I, 'online-fix')
+
+  // ── 9a. RAZOR1911 ─────────────────────────────────────────────────────────
+  add(path.join(appdata, '.1911', id, 'achievement'),                             parseRazorText, 'RAZOR1911')
 
   // ── 9b. Any release group, not only the names above ──────────────────────
   // CODEX-style emulators write %PUBLIC%\Documents\Steam\<group>\<appid> and %ProgramData%\
   // Steam\<group>\<appid> (CODEX, RUNE, PLAZA, CPY, RLD!, 3DM, and groups that came later):
   // Achievement Watcher scans every folder there, so a new group's name is never needed.
-  for (const [base, extra] of [[path.join(pub, 'Documents', 'Steam'), []], [path.join(progdata, 'Steam'), ['stats']]]) {
+  // Also %APPDATA%\Steam\<group>\<appid> (RUNE and RLD! save there too, Achievement Watcher Next's save
+  // roots), and RLD!'s own file name, achiev.ini.
+  for (const [base, extra] of [[path.join(pub, 'Documents', 'Steam'), []], [path.join(progdata, 'Steam'), ['stats']], [path.join(appdata, 'Steam'), []]]) {
     // A folder named by digits is an app id itself (the Reloaded layout above), not a group.
     for (const group of subdirs(base).filter(n => !/^\d+$/.test(n))) {
       add(path.join(base, group, id, 'achievements.ini'), I, group)
+      add(path.join(base, group, id, 'achiev.ini'), I, group)
       for (const sub of extra) add(path.join(base, group, id, sub, 'achievements.ini'), I, group)
     }
   }
@@ -1614,6 +1654,7 @@ function scheduleScan(gameId, changedPath, { catchUp = false } = {}) {
 const WATCH_NAMES = new Set([
   'achievements.json', 'achievements.ini', 'achiev.ini', 'stats.ini',
   'stats.bin', 'creamapi.achievements.cfg',
+  'achievement',      // RAZOR1911 (%APPDATA%\.1911\<appid>\achievement)
   'user_stats.ini',   // TENOKE (SteamData\user_stats.ini)
 ])
 
@@ -1785,5 +1826,5 @@ module.exports = {
   inspectGoldberg, enableGoldbergAchievements, deepScanForAppIds, collectCandidates, gameTopDir,
   // Pure parsers — exported for the standalone test script (scripts/test-parsers.js)
   parseGoldbergJson, parseCodexIni, parseTenokeIni, parseSseBinary, goldbergSaveBases, decodeText,
-  iniAchievementRecords, holdsNoEntries, runeListText, fileKind, fillRuneList,
+  iniAchievementRecords, holdsNoEntries, runeListText, fileKind, fillRuneList, parseRazorText,
 }

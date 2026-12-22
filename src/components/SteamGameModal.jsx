@@ -151,9 +151,12 @@ const TABS = [
 
 export default function SteamGameModal({
   appId, name, release, countdown, art, fallbackArt = [], onClose, onRequestClose, actions, match = null,
-  tab: heldTab, onTab, extraTab = null, overviewTop = null, chips = null, footerLeft = null, children,
+  tab: heldTab, onTab, extraTab = null, overviewTop = null, chips = null, footerLeft = null, genres = null, children,
 }) {
-  const [details, setDetails] = useState(undefined)   // undefined = loading, null = unavailable
+  const [loaded, setDetails] = useState(undefined)   // undefined = loading, null = unavailable
+  // `genres`: the genres the card that opened this showed (Discounts), so the card and its window
+  // never name different ones (the maker: Hades' card and window disagreed).
+  const details = loaded && genres?.length ? { ...loaded, genres } : loaded
   const [reviews, setReviews] = useState(null)
   const [ownTab, setOwnTab] = useState('overview')
   const tab = heldTab ?? ownTab

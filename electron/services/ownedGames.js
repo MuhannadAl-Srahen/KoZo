@@ -11,7 +11,10 @@
 //    this PC, no network: the games installed whose manifest names that account as the owner
 //    (appmanifest_<appid>.acf "LastOwner", the lender for a family-shared game, so a borrowed game
 //    stays out), and the games that account has played (localconfig.vdf "Playtime" over 0, except
-//    one installed under another owner). Steam's public games page was the keyless way, but since
+//    one installed under another owner), and every game in that account's Steam Library cache
+//    (userdata\<account>\config\librarycache\<appid>.json: Steam writes one per game in your
+//    Steam Library, owned, claimed free or family-shared; none for a wishlisted or unreleased
+//    game, checked on the maker's 17 Upcoming rows). Steam's public games page was the keyless way, but since
 //    2026 it sends anyone not signed in to /login and holds no list (checked 2026-12-21);
 //  - games marked "I own this" on Discounts ('marked', setting `deals_owned`), for a game bought
 //    where KoZo can't see it (a key, another store). Undone with "I don't own this".
@@ -48,6 +51,11 @@ function playedApps(text) {
     key = null
   }
   return [...out]
+}
+
+// Pure: the app ids in a librarycache folder listing ("1971870.json").
+function cacheApps(names) {
+  return [...new Set((names || []).map(n => /^(\d+)\.json$/i.exec(n)?.[1]).filter(Boolean).map(Number))]
 }
 
 // Pure: { appid, owner } from a Steam app manifest, owner = the SteamID64 whose license it uses.
@@ -159,6 +167,16 @@ async function playedOnPc(steamId) {
   catch { return [] }
 }
 
+// The games in an account's Steam Library, from Steam's cache of its Library pages.
+async function inSteamLibrary(steamId) {
+  let steam = null
+  try { steam = require('./steamStatsWatcher').getSteamPath() } catch {}
+  if (!steam) return []
+  const accountId = require('./steamAccounts').accountIdOf(steamId)
+  try { return cacheApps(await fs.promises.readdir(path.join(steam, 'userdata', String(accountId), 'config', 'librarycache'))) }
+  catch { return [] }
+}
+
 // Pure: one account's games from this PC's files. `installed` = { owner: [appid] } from the
 // manifests, `played` = what the account played. A played game installed under someone else's
 // license (family sharing) is theirs.
@@ -202,7 +220,10 @@ function refresh({ force = false } = {}) {
     try {
       const inst = await installedByOwner()
       const local = {}
-      for (const id of mine) local[id] = localOwned(id, inst, await playedOnPc(id))
+      // Mortal Kombat 1, bought on the maker's account but never installed or played on this PC,
+      // stayed on sale in Discounts: Steam had refused the saved key since 2026-12-19 (401), so
+      // the account's list never came, and the files knew nothing of it. Its Library cache did.
+      for (const id of mine) local[id] = [...new Set([...localOwned(id, inst, await playedOnPc(id)), ...await inSteamLibrary(id)])]
       d.installed = local
     } catch {}
     for (const id of mine) {
@@ -225,10 +246,15 @@ function refresh({ force = false } = {}) {
   return running
 }
 
-// After a while, through runWhenIdle: Discounts asks for it when it refreshes.
+// After a while, through runWhenIdle: Discounts asks for it each time it's asked for deals, and
+// this PC's files are read again 5 minutes apart at most (Steam's list keeps its day).
+const LOCAL_MS = 5 * 60 * 1000
+let lastAsked = 0
 function refreshWhenIdle() {
+  if (Date.now() - lastAsked < LOCAL_MS) return
+  lastAsked = Date.now()
   try { require('./processWatcher').runWhenIdle('ownedGames', () => refresh().catch(() => {})) }
   catch { refresh().catch(() => {}) }
 }
 
-module.exports = { ownedSet, ownedHow, setMarked, marked, refresh, refreshWhenIdle, playedApps, manifestOwner, markedFrom, localOwned, mineAccounts }
+module.exports = { ownedSet, ownedHow, setMarked, marked, refresh, refreshWhenIdle, playedApps, manifestOwner, markedFrom, localOwned, cacheApps, mineAccounts }

@@ -696,6 +696,10 @@ function shape(f, extra) {
 
 // A card keeps its ten strongest tags, for the Genre dropdown (src/lib/genres.js).
 const SEARCH_TAGS = 10
+// Steam's genres are tags too, under the same names. The card shows these (the game's window
+// lists Steam's genres), not the strongest tags: "Action Roguelike, Roguelite" on Hades' card
+// against "Action, Indie, RPG" in its window looked like two different games (the maker).
+const STEAM_GENRES = new Set(['Action', 'Adventure', 'Casual', 'Indie', 'Massively Multiplayer', 'Racing', 'RPG', 'Simulation', 'Sports', 'Strategy', 'Free to Play', 'Early Access'])
 
 // One card's data. ctx = { facts, lows, vec, names }.
 function buildDeal(ctx, id, mine) {
@@ -712,7 +716,7 @@ function buildDeal(ctx, id, mine) {
     score: dealScore({ pct: f.price.pct, reviews: f.reviews, match, low }),
     low, lowest: info?.lowest ?? null, lowestDate: info?.lowestDate ?? null,
     elsewhere: isUsd(f.price?.finalText) ? cheaperStore(info?.stores, f.price?.final) : null,
-    tags: tagNames.slice(0, SEARCH_TAGS), why,
+    tags: tagNames.slice(0, SEARCH_TAGS), genres: tagNames.filter(n => STEAM_GENRES.has(n)), why,
   })
 }
 
@@ -863,14 +867,17 @@ let retryAt = 0
 async function getDeals({ force = false } = {}) {
   loadDisk()
   await storeCountry()
+  // What your Steam accounts own, read again (this PC's files every 5 minutes at most, Steam's list
+  // once a day), never during a game. It ran only when the stored answer was over an hour old and
+  // never on Check now, so a game bought or a new way of seeing it (the Library cache) waited
+  // hours: Hades and theHunter, both on the maker's Steam account, stayed on sale.
+  require('./ownedGames').refreshWhenIdle()
   const fresh = cache && cache.cc === country() && (Date.now() - cache.at < TTL || Date.now() < retryAt)
   if (force || !cache || cache.cc !== country()) {
     if (!running) running = compute().finally(() => { running = null })
     return running
   }
   if (!fresh && !running) running = compute().catch(e => logger.warn('deals: refresh failed', { message: e.message })).finally(() => { running = null })
-  // What your Steam accounts own, read again when due (once a day, at most), never during a game.
-  if (!fresh) require('./ownedGames').refreshWhenIdle()
   // As the Game List is now; and a list saved before the review floor existed loses its small games.
   return view(cache.data)
 }

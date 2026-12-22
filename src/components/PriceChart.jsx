@@ -160,6 +160,10 @@ export default function PriceChart({ appId }) {
             {data.here?.finalText && <> Here Steam asks <b>{data.here.finalText}</b>{data.here.pct > 0 ? ` (${data.here.pct}% off)` : ''} now.</>}
             {' '}KoZo keeps the prices it sees here and shows them instead once it has two weeks of them.{' '}
           </span>}
+          {ok && data.fromUs && <span data-price-from-us>
+            IsThereAnyDeal keeps no prices for your country, so these are Steam's sales from its US store at the price here (Steam runs a sale at the same discount in every store).
+            {' '}KoZo keeps the prices it sees here and shows only those once it has two weeks of them.{' '}
+          </span>}
           {ok && data.own && <>Prices KoZo saw on Steam here since {day(data.since)}.</>}
           {ok && !data.own && <>Prices from <button type="button" className={s.link} onClick={() => open(data.source)}>IsThereAnyDeal</button>.</>}
         </p>

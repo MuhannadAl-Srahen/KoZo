@@ -60,12 +60,6 @@ function regionName(cc) {
   try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc } catch { return cc }
 }
 
-// "Very Positive · 12K": Steam's own words and how many people said so. A bare "98%"
-// could be 98% of a dozen people.
-function reviewText(r) {
-  const n = r.count >= 1e6 ? `${(r.count / 1e6).toFixed(1).replace(/\.0$/, '')}M` : r.count >= 1e3 ? `${Math.round(r.count / 1e3)}K` : String(r.count)
-  return `${r.label || `${r.pct}%`} · ${n}`
-}
 // "24% your taste" read like something bad, and a weak match says nothing worth a line.
 // 35 is where the "Close to your taste" filter starts.
 function tasteWord(n) { return n >= 35 ? 'Close to your taste' : n >= 20 ? 'Near your taste' : null }
@@ -83,37 +77,61 @@ function endsIn(ts) {
 const OWNED_TEXT = { library: 'In your Library', steam: 'On your Steam account', marked: 'You own it' }
 const usd = (n) => `$${Number(n).toFixed(2)}`
 
-// A card says what people read on it: the discount, the price and what players think
-// (the maker: the ones he reads end at the price, sometimes the reviews). Everything else
-// (when the sale ends, the lowest price, the taste match, why it's here) is in the
-// game's window, under The sale (DealFacts). The score stays the sort order, unshown.
+// A card: the art with the discount (and Lowest ever, or New), then a body that holds its
+// own: the name over two lines and its genres, what players think with a bar, the price big,
+// and when the sale ends or why it suits you. The maker found the cut-down card "a bit small,
+// like it's nothing, just a pic". No score box: the score stays the sort order, unshown, and
+// the window's The sale (DealFacts) keeps the long version.
+const STEAM_GENRE_NAMES = new Set(['Action', 'Adventure', 'Casual', 'Indie', 'Massively Multiplayer', 'Racing', 'RPG', 'Simulation', 'Sports', 'Strategy', 'Free to Play', 'Early Access'])
+// Steam's genres, as the game's window lists them (deals.js STEAM_GENRES); an answer saved before
+// they were kept picks them out of its ten tags. The window is given the same list.
+function dealGenres(g) { return g?.genres || (g?.tags || []).filter(t => STEAM_GENRE_NAMES.has(t)) }
+function reviewTone(pct) { return pct >= 80 ? 'good' : pct >= 70 ? 'mixed' : 'low' }
+// Steam's own words and how many people said so: a bare "98%" could be 98% of a dozen people.
+function shortCount(n) { return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n) }
+
 function DealCard({ g, i, isNew, onOpen, onMenu }) {
+  const ends = endsIn(g.price.endsAt)
+  const taste = g.why?.length ? `You play ${g.why[0]}` : tasteWord(g.match)
+  const tags = dealGenres(g).slice(0, 3)
+  const was = g.elsewhere ? g.price.finalText : (g.price.originalText && g.price.original > g.price.final ? g.price.originalText : null)
   return (
     <button type="button" className={`${s.card} ${isNew ? s.cardNew : ''}`} data-gpnav onClick={() => onOpen(g)} style={{ '--i': Math.min(i, 18) }}
       onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(e, g) } : undefined} data-deal-card={g.appid}>
       <div className={s.art}>
         {(g.header || g.capsule) && <img src={g.header || g.capsule} alt="" loading="lazy" decoding="async" />}
         <span className={s.pct}>-{g.price.pct}%</span>
-        {isNew && <span className={s.newTag} data-deal-new>New</span>}
+        {isNew
+          ? <span className={s.newTag} data-deal-new>New</span>
+          : g.low === 'lowest' && <span className={s.lowTag} data-deal-lowest><IconTrendingDown size={12} stroke={2.2} /> Lowest ever</span>}
       </div>
       <div className={s.body}>
-        <div className={s.nameRow}>
+        <div className={s.head}>
           <span className={s.name} title={g.name}>{g.name}</span>
+          {tags.length > 0 && <span className={s.tags}>{tags.map(t => <span key={t} className={s.tag}>{t}</span>)}</span>}
+        </div>
+        <div className={s.deal}>
+          {g.reviews?.count > 0
+            ? <span className={s.reviews} data-tone={reviewTone(g.reviews.pct)} title={`${g.reviews.pct}% of ${g.reviews.count.toLocaleString()} reviews are positive`}>
+              <b>{g.reviews.label || `${g.reviews.pct}%`}</b>
+              <small>{g.reviews.pct}% of {shortCount(g.reviews.count)} reviews</small>
+            </span>
+            : <span className={s.reviews} />}
           <span className={s.prices}>
-            {g.elsewhere ? <>
-              <s className={s.was} title="Steam's price">{g.price.finalText}</s>
-              <b className={s.now} title={`${g.elsewhere.store}'s price (the store's US price, through CheapShark)`} data-deal-cheaper>{usd(g.elsewhere.price)}</b>
-            </> : <>
-              {g.price.originalText && g.price.original > g.price.final && <s className={s.was}>{g.price.originalText}</s>}
-              <b className={s.now}>{g.price.finalText}</b>
-            </>}
+            {was && <s className={s.was} title={g.elsewhere ? "Steam's price" : undefined}>{was}</s>}
+            {g.elsewhere
+              ? <b className={s.now} title={`${g.elsewhere.store}'s price (the store's US price, through CheapShark)`} data-deal-cheaper>{usd(g.elsewhere.price)}</b>
+              : <b className={s.now}>{g.price.finalText}</b>}
+            {g.elsewhere && <small className={s.storeTag} title={`${g.elsewhere.store}'s price, ${g.elsewhere.save}% under Steam`}>at {g.elsewhere.store}</small>}
           </span>
         </div>
-        <div className={s.meta}>
-          {g.reviews?.count > 0 && <span className={s.reviews} title={`${g.reviews.pct}% of ${g.reviews.count.toLocaleString()} reviews are positive`}>{reviewText(g.reviews)}</span>}
-          {g.low === 'lowest' && <span className={s.lowTag} data-deal-lowest>Lowest ever</span>}
-          {g.elsewhere && <span className={s.storeTag} title={`${g.elsewhere.store}'s price, ${g.elsewhere.save}% under Steam`}>at {g.elsewhere.store}</span>}
-        </div>
+        {(ends || taste || (isNew && g.low === 'lowest')) && (
+          <div className={s.foot}>
+            {isNew && g.low === 'lowest' && <span className={s.footLow} data-deal-lowest><IconTrendingDown size={13} /> Lowest ever</span>}
+            {ends && <span><IconClock size={13} /> {ends}</span>}
+            {taste && <span><IconSparkles size={13} /> {taste}</span>}
+          </div>
+        )}
       </div>
     </button>
   )
@@ -220,7 +238,11 @@ function DealsSkeleton({ count = 9 }) {
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className={s.skelCard}>
           <div className={s.skelArt}><Skeleton w="100%" h="100%" r={0} /></div>
-          <div className={s.body}><Skeleton w="70%" h={14} /><Skeleton w="45%" h={11} /><Skeleton w="55%" h={18} r={9} /></div>
+          <div className={s.body}>
+            <div className={s.head}><Skeleton w="72%" h={15} /><span className={s.tags}><Skeleton w={52} h={18} r={9} /><Skeleton w={64} h={18} r={9} /></span></div>
+            <div className={s.deal}><span className={s.reviews}><Skeleton w="60%" h={12} /><Skeleton w="45%" h={10} /></span><Skeleton w={64} h={24} /></div>
+            <div className={s.foot}><Skeleton w={90} h={11} /></div>
+          </div>
         </div>
       ))}
     </div>
@@ -660,6 +682,7 @@ export default function Deals() {
         <SteamGameModal
           appId={open.appid}
           name={open.name}
+          genres={dealGenres(open)}
           art={{ header: open.header, header2x: open.header2x, capsule: open.capsule }}
           onClose={() => setOpen(null)}
           tab={openTab}
