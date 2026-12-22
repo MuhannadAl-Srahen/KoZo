@@ -2128,7 +2128,11 @@ async function scanNow(paths) {
     const driveGone = (p) => { const m = /^([a-z]):[\\/]/i.exec(String(p || '')); return !!m && !exists(m[1] + ':\\') }
     const taken = new Set()
     const fixes = []
-    for (const g of results) {
+    // Sure finds are matched first: a moved game's leftover folder (God of War Ragnarök's
+    // _Redist with QuickSFV.EXE, an unsure file) could otherwise take the row by its folder and
+    // leave the card with the real game file as a copy with nothing to fix.
+    const doubtful = (g) => (g.exe_unsure || g.no_game_file ? 1 : 0)
+    for (const g of results.slice().sort((a, b) => doubtful(a) - doubtful(b))) {
       let hit = plan.matchRow(g, rows, taken)
       // Another copy of a game matched above (a second game file inside that game's own
       // folder, the same Steam id, or the same name): it's in the Library, with nothing to add
