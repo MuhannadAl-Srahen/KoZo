@@ -7,9 +7,11 @@
 
 /* Stats row — mirrors the Library stats bar. auto-fit + minmax means the row
    re-flows on its own at any width instead of squeezing four fixed columns. */
+/* A box per number like the Activity overview: the label, then the number, no accent on
+   every number. */
 .statsBar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: var(--sp-10);
   margin-bottom: var(--sp-16);
   contain: layout style;
@@ -17,7 +19,7 @@
 .statCard {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--sp-6);
   padding: var(--sp-12) var(--sp-16);
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -25,17 +27,14 @@
   min-width: 0;
 }
 .statLabel {
-  font-size: var(--fs-2xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: var(--fs-xs);
   color: var(--text-muted);
 }
 .statValue {
   font-size: var(--fs-xl);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--text-accent-bright);
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -56,6 +55,7 @@
 }
 
 /* Closest to 100% */
+/* A box per game, grey bars, the closest game's bar in the accent. */
 .progressList { display: flex; flex-direction: column; gap: var(--sp-6); }
 .progressRow {
   display: flex;
@@ -68,9 +68,10 @@
   cursor: pointer;
   font-family: inherit;
   text-align: left;
+  color: inherit;
   transition: var(--t-border);
 }
-.progressRow:hover { border-color: var(--ab); }
+.progressRow:hover { border-color: var(--neutral-border); }
 .progressThumb {
   width: 30px;
   height: 42px;
@@ -87,9 +88,10 @@
   color: var(--text-primary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.progressBar { height: 5px; border-radius: var(--r-xs); background: var(--surface-3); overflow: hidden; }
+.progressBar { height: 4px; border-radius: var(--r-xs); background: var(--surface-3); overflow: hidden; }
 /* Same accent meter language as the Statistics bars: dim tail → full accent. */
-.progressFill { display: block; height: 100%; background: linear-gradient(90deg, var(--ab), var(--a)); border-radius: var(--r-xs); }
+.progressFill { display: block; height: 100%; background: color-mix(in srgb, var(--text-primary) 30%, transparent); border-radius: var(--r-xs); }
+.progressRow:first-child .progressFill { background: var(--a); }
 .progressPct { flex-shrink: 0; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 
 /* Rarest trophies */

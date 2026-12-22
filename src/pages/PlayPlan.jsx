@@ -354,7 +354,6 @@ function BoardCard({ item, n, dropMark, h }) {
       <span className={s.bdText}>
         <span className={s.bdName}>{item.name}</span>
         <span className={s.bdSub}>{subLine(item)}</span>
-        {lane === 'playing' && item.month_seconds > 0 && <span className={s.bdHours}><IconClock size={12} /> {formatPlaytime(item.month_seconds)}</span>}
         {score && <span className={s.miniScore} style={{ '--score': ratingColor(score) }}>{score}/10</span>}
       </span>
       <span className={s.bdActions} onClick={e => e.stopPropagation()}><Actions item={item} h={h} compact /></span>
@@ -555,7 +554,7 @@ function PlanSkeleton({ kind, zoomStyle, count }) {
     <div className={s.bd} {...busy}>
       {LANES.map((lane, li) => (
         <section key={lane.key} className={`${s.bdCol} ${s['bdCol_' + lane.key]}`}>
-          <div className={s.bdHead}><lane.Icon size={16} /> {lane.label}</div>
+          <div className={s.bdHead}><span className={s.bdDot} aria-hidden="true" /> {lane.label}</div>
           <div className={s.bdList}>
             {Array.from({ length: [3, 1, 2][li] }, (_, i) => <div key={i} className={s.skRowCard}><Skeleton w={44} h={66} /><SkLines i={i + li} /></div>)}
           </div>
@@ -865,12 +864,15 @@ export default function PlayPlan() {
               return (
                 <section key={lane.key} className={`${s.bdCol} ${s['bdCol_' + lane.key]} ${dropOn === `${m}:${lane.key}` ? s.isDrop : ''}`} {...colDrop(lane)}>
                   <div className={s.bdHead}>
-                    <lane.Icon size={16} /> {lane.label} <span className={s.foldCount}>{items.length}</span>
+                    <span className={s.bdDot} aria-hidden="true" /> {lane.label} <span className={s.bdCount}>{items.length}</span>
                     {lane.key === 'next' && <><span className={s.spacer} /><button type="button" className={s.addBtn} onClick={() => openAdd(m)} title="Add games to this month"><IconPlus size={14} stroke={2} /></button></>}
                   </div>
                   <div className={s.bdList}>
                     {items.map(i => <BoardCard key={i.id} item={i} n={model.num(i)} dropMark={markOf(i)} h={h} />)}
-                    {!items.length && <div className={s.bdEmpty}>{lane.key === 'next' ? 'Drop games here to queue them' : lane.key === 'playing' ? 'Drop a game here to start it' : 'Drop a game here when you finish it'}</div>}
+                    {!items.length && <div className={s.bdEmpty}>
+                      <b>{lane.key === 'next' ? 'Nothing queued' : lane.key === 'playing' ? 'Nothing playing' : 'Nothing finished yet'}</b>
+                      <span>{lane.key === 'next' ? 'Drag games here to queue them.' : lane.key === 'playing' ? 'Drag a game here to start it.' : 'Drag a game here when you finish it.'}</span>
+                    </div>}
                   </div>
                 </section>
               )

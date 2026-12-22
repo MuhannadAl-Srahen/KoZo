@@ -15,7 +15,7 @@
 const path = require('path')
 const logger = require('../logger')
 
-const MODULES = ['steamCalendar', 'steamApi', 'deals', 'steamForYou', 'steamNews', 'saveManifest']
+const MODULES = ['steamCalendar', 'steamApi', 'deals', 'steamForYou', 'steamNews', 'saveManifest', 'priceHistory']
 
 let gcFn = null
 function collect() {

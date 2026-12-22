@@ -385,9 +385,10 @@ app.whenReady().then(async () => {
     const marks = []
     const mark = (m) => marks.push(`${((performance.now() - t0) / 1000).toFixed(1)} s ${m}`)
     const child = spawn(path.join(dir, exe), ['-n', '120', '127.0.0.1'], { stdio: 'ignore', windowsHide: true })
-    mark('game started')
+    mark('game started ' + new Date().toISOString())
     let started = false
-    for (let i = 0; i < 40 && !started; i++) { pw.nudge(); await sleep(1000); started = [...pw.getActiveSessions().entries()].some(([k, v]) => k == id || v?.game_id == id) }
+    pw.nudge()   // once: each nudge restarts its 2 s wait, so one a second never let the scan run
+    for (let i = 0; i < 40 && !started; i++) { await sleep(1000); started = [...pw.getActiveSessions().entries()].some(([k, v]) => k == id || v?.game_id == id) }
     mark(started ? 'session started' : 'session NEVER started')
     if (trayOn) { await sleep(5000); mark(`main window: ${main.getMainWindow() && !main.getMainWindow().isDestroyed() ? (main.getMainWindow().isVisible() ? 'still shown' : 'hidden in the tray') : 'gone'}`) }
     await sleep(trayOn ? 70000 : 75000)
@@ -399,7 +400,7 @@ app.whenReady().then(async () => {
     const snaps = db.prepare('SELECT COUNT(*) n FROM sessions WHERE game_id = ?').get(id).n
     mark(`sessions recorded: ${snaps}`)
     let froze = []
-    try { for (const f of fs.readdirSync(path.join(tmp, 'logs'))) for (const l of fs.readFileSync(path.join(tmp, 'logs', f), 'utf8').split('\n')) if (/main: froze|saveVault: .*backup|slow job/.test(l)) froze.push(l.replace(/^\[[^\]]+\] /, '').slice(0, 260)) } catch {}
+    try { for (const f of fs.readdirSync(path.join(tmp, 'logs'))) for (const l of fs.readFileSync(path.join(tmp, 'logs', f), 'utf8').split('\n')) if (/main: froze|saveVault: .*backup|slow job|Session started|game started|Session ended|processWatcher|desktopProbe/.test(l)) froze.push(l.slice(12, 300)) } catch {}
     console.log('\nPLAY SESSION')
     for (const m of marks) console.log('  ' + m)
     console.log(`  stalls over 80 ms: ${st.map(s => `${s.ms} ms at ${s.at} s`).join(', ') || 'none'}`)

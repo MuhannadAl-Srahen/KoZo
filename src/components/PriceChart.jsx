@@ -7,7 +7,9 @@ import { ZOOMS, areaPath, dateTicks, lowestIn, moneyTicks, spanAt, spansIn, step
 import s from './PriceChart.module.css'
 
 // The Prices tab's price history (services/priceHistory.js): what Steam asked for the game, in
-// your own currency, as steps, with the lowest of the shown time as a dashed line.
+// your own currency, as steps, with the lowest of the shown time as a dashed line. Where
+// IsThereAnyDeal has nothing for your country: the US store's (`usPrices`, said in the title, with
+// Steam's price here now beside it), or once it covers two weeks, the prices KoZo saw here (`own`).
 
 const H = 210
 const PAD = { top: 14, right: 14, bottom: 24, left: 58 }
@@ -121,7 +123,7 @@ export default function PriceChart({ appId }) {
   return (
     <section className={s.panel} data-price-history={data?.state || 'loading'} aria-busy={data === undefined || undefined}>
       <div className={s.headRow}>
-        <div className={s.head}><IconChartLine size={14} /> Price history on Steam</div>
+        <div className={s.head}><IconChartLine size={14} /> {ok && data.usPrices ? 'Price history on Steam, US store' : 'Price history on Steam'}</div>
         {zooms.length > 1 && (
           <div className={s.zooms} role="group" aria-label="Time shown">
             {zooms.map(z => (
@@ -153,8 +155,17 @@ export default function PriceChart({ appId }) {
       )}
       <div className={s.foot}>
         <p className={s.note}>
-          {ok && data.usPrices && 'These are US prices, because your country has no history of its own. '}
-          {ok && <>Prices from <button type="button" className={s.link} onClick={() => open(data.source)}>IsThereAnyDeal</button>.</>}
+          {ok && data.usPrices && <span data-price-here>
+            IsThereAnyDeal has no prices for your country, so these are the US store's.
+            {data.here?.finalText && <> Here Steam asks <b>{data.here.finalText}</b>{data.here.pct > 0 ? ` (${data.here.pct}% off)` : ''} now.</>}
+            {' '}KoZo keeps the prices it sees here and shows them instead once it has two weeks of them.{' '}
+          </span>}
+          {ok && data.fromUs && <span data-price-from-us>
+            IsThereAnyDeal keeps no prices for your country, so these are Steam's sales from its US store at the price here (Steam runs a sale at the same discount in every store).
+            {' '}KoZo keeps the prices it sees here and shows only those once it has two weeks of them.{' '}
+          </span>}
+          {ok && data.own && <>Prices KoZo saw on Steam here since {day(data.since)}.</>}
+          {ok && !data.own && <>Prices from <button type="button" className={s.link} onClick={() => open(data.source)}>IsThereAnyDeal</button>.</>}
         </p>
         {data?.state === 'failed' && !data.badKey && <button type="button" className={s.ghost} data-gpnav onClick={() => setAgain(n => n + 1)}><IconRefresh size={14} /> Try again</button>}
         {data && <button type="button" className={s.ghost} data-gpnav onClick={() => open(`https://steamdb.info/app/${appId}/`)}><IconExternalLink size={14} /> SteamDB</button>}

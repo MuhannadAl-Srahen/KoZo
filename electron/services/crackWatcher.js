@@ -118,18 +118,121 @@ function parseGoldbergJson(text) {
 //   [TROPHY_10]
 //   achieved=true
 //   timestamp=1782324898
-function parseCodexIni(text) {
+//
+//   RLD! writes the state and time as little-endian hex: State=01000000, Time=<8 hex digits>.
+//
+// Layouts with one LINE per achievement (the key is its name), read by listSectionUnlocks:
+//   Hoodlum / DARKSiDERS  [Achievements] NAME=1   [AchievementsUnlockTimes] NAME=1700000000
+//   SKIDROW               [Achievements] NAME=1@<progress>@1700000000 (unlocked first, time last)
+//   RUNE's Epic build     [Achievements] NAME = unlocked
+//   3DM                   [State] NAME=0101       [Time] NAME=<8 hex digits, little-endian>
+// The section names were skipped as meta before, so these files read as 0 unlocks.
+const META_SECTIONS = new Set(['steamachievements', 'achievements', 'achievementsunlocktimes', 'state', 'time',
+  'settings', 'gamesettings', 'steam', 'steam64', 'steamstats', 'stats'])
+
+// Pure: [{ name, body }] per section of an INI.
+function iniSections(text) {
   const out = []
-  // Split on section headers
-  const parts = text.split(/^\s*\[([^\]]+)\]\s*$/m)
+  const parts = String(text || '').split(/^\s*\[([^\]]+)\]\s*$/m)
   for (let i = 1; i < parts.length; i += 2) {
     const name = parts[i]?.trim()
-    const body = parts[i + 1] || ''
-    if (!name) continue
+    if (name) out.push({ name, body: parts[i + 1] || '' })
+  }
+  return out
+}
+// Pure: the key=value lines of a section body, comments left out.
+function iniLines(body) {
+  const out = []
+  for (const raw of String(body || '').split(/\r?\n|\r/)) {
+    const line = raw.trim()
+    if (!line || /^[;#]/.test(line)) continue
+    const eq = line.indexOf('=')
+    if (eq <= 0) continue
+    out.push({ key: line.slice(0, eq).trim().replace(/^"|"$/g, ''), value: line.slice(eq + 1).trim() })
+  }
+  return out
+}
+// Pure: 8 hex digits, little-endian, as a number ("01000000" = 1). NaN otherwise.
+function hexLE(value) {
+  const v = String(value || '').trim()
+  if (!/^[0-9a-f]{8}$/i.test(v)) return NaN
+  return Buffer.from(v, 'hex').readUInt32LE(0)
+}
+// Keys in a list section that are never an achievement.
+const LIST_NOT_NAMES = /^(count|version|appid|\d+)$/i
+
+// Pure: the unlocks of the one-line-per-achievement layouts above.
+function listSectionUnlocks(sections) {
+  const find = (n) => sections.find(s => s.name.toLowerCase() === n)
+  const out = []
+  const list = find('achievements')
+  if (list) {
+    const times = new Map(iniLines(find('achievementsunlocktimes')?.body).map(l => [l.key, parseInt(l.value) || 0]))
+    for (const { key, value } of iniLines(list.body)) {
+      if (LIST_NOT_NAMES.test(key)) continue
+      let unlocked = false, time = times.get(key) || 0
+      if (/^(1|true|unlocked)$/i.test(value)) unlocked = true
+      else if (/^1@/.test(value)) {                           // SKIDROW
+        unlocked = true
+        const last = value.split('@').pop()
+        if (/^\d{9,10}$/.test(last)) time = time || parseInt(last)
+      }
+      if (unlocked) out.push({ name: key, unlocktime: time })
+    }
+  }
+  const state = find('state')
+  if (state) {                                                // 3DM
+    const times = new Map(iniLines(find('time')?.body).map(l => [l.key, hexLE(l.value)]))
+    for (const { key, value } of iniLines(state.body)) {
+      if (LIST_NOT_NAMES.test(key) || value !== '0101') continue
+      const t = times.get(key)
+      out.push({ name: key, unlocktime: Number.isFinite(t) ? t : 0 })
+    }
+  }
+  return out
+}
+
+// Pure: a counter at its target with no flag written (Achievement Watcher Next issue #225: CODEX's
+// Gears 5 and RUNE's Death Stranding 2 write CurProgress=MaxProgress and no Achieved key).
+function progressDone(body) {
+  const cur = body.match(/^CurProgress\s*=\s*(\d+)(?:\s.*)?$/im), max = body.match(/^MaxProgress\s*=\s*(\d+)(?:\s.*)?$/im)
+  return !!(cur && max && Number(max[1]) > 0 && Number(cur[1]) >= Number(max[1]))
+}
+// Pure: an unlock time over 0 and no state key at all (RLD! without State, Steamworks Fix): the
+// time is the unlock. A locked entry of those writes Time=0.
+function timeOnly(body) {
+  if (/^(State|AchievementState|CurProgress)\s*=/im.test(body)) return false
+  const t = body.match(/^(UnlockTime|HaveAchievedTime|Time)\s*=\s*(\d+)(?:\s.*)?$/im)
+  return !!(t && Number(t[2]) > 0)
+}
+
+// RAZOR1911 (%APPDATA%\.1911\<appid>\achievement): one line per achievement,
+// "<api name> <0|1> <unix seconds>" (Achievement Watcher Next, emuSave.js).
+function parseRazorText(text) {
+  const out = []
+  for (const raw of String(text || '').split(/\r?\n|\r/)) {
+    const m = raw.trim().match(/^(\S+)\s+([01])\s+(\d+)$/)
+    if (m && m[2] === '1') out.push({ name: m[1], unlocktime: parseInt(m[3]) || 0 })
+  }
+  return out
+}
+
+function parseCodexIni(text) {
+  const sections = iniSections(text)
+  const out = listSectionUnlocks(sections)
+  for (const { name, body } of sections) {
     // Skip meta-sections
     const lower = name.toLowerCase()
-    if (lower === 'steamachievements' || lower === 'achievements' ||
-        lower === 'settings' || lower === 'gamesettings') continue
+    if (META_SECTIONS.has(lower)) continue
+
+    // RLD!: State and Time in little-endian hex, State=01000000 is unlocked.
+    const rldState = body.match(/^State\s*=\s*([0-9a-f]{8})\s*$/im)
+    if (rldState) {
+      if (hexLE(rldState[1]) !== 1) continue
+      const t = hexLE(body.match(/^Time\s*=\s*(\S+)/im)?.[1])
+      out.push({ name, unlocktime: Number.isFinite(t) ? t : 0 })
+      continue
+    }
 
     // An EXPLICIT boolean key decides alone when present — the fallback
     // heuristics below must never override "Achieved=0". Without this, a
@@ -151,7 +254,9 @@ function parseCodexIni(text) {
         /^State\s*=\s*0101(?:\s.*)?$/im.test(body)            ||   // ALI213 hex state
         /^State\s*=\s*1(?:\s.*)?$/im.test(body)               ||   // Generic
         /^CurProgress\s*=\s*1(?:\s.*)?$/im.test(body)         ||   // RUNE (boolean progress)
-        /^AchievementState\s*=\s*1(?:\s.*)?$/im.test(body)         // RUNE alt
+        /^AchievementState\s*=\s*1(?:\s.*)?$/im.test(body)    ||   // RUNE alt
+        progressDone(body)                                     ||   // CODEX Gears 5, RUNE Death Stranding 2
+        timeOnly(body)                                              // RLD! / Steamworks Fix: a time and no state
     }
 
     if (!achieved) continue
@@ -164,7 +269,115 @@ function parseCodexIni(text) {
 
     out.push({ name, unlocktime: timeMatch ? parseInt(timeMatch[1]) : 0 })
   }
-  return out
+  // A name found twice (a list and a section) counts once, with the earliest real time.
+  const byName = new Map()
+  for (const u of out) {
+    const had = byName.get(u.name)
+    if (!had || (u.unlocktime && (!had.unlocktime || u.unlocktime < had.unlocktime))) byName.set(u.name, u)
+  }
+  return [...byName.values()]
+}
+
+// Pure: how many achievement RECORDS an emulator's INI holds, locked or not. A file can parse to
+// 0 unlocks for three different reasons, and only one of them is a format KoZo can't read:
+// it holds only the header (RUNE starts at "[SteamAchievements] Count=0"), every record is locked
+// (a list filled in by KoZo or Achievement Watcher), or it isn't an achievement file at all
+// (RUNE's stats.ini, which the game rewrites as you play). Diagnose said "KoZo can't read this
+// emulator's achievement file yet" for a RUNE game whose achievements.ini was empty and whose
+// stats.ini had changed.
+const RECORD_KEY = /^(Achieved|HaveAchieved|Unlocked|earned|achieved|AchievementState|UnlockTime|HaveAchievedTime)\s*=/im
+function iniAchievementRecords(text) {
+  const sections = iniSections(text)
+  let n = 0
+  for (const { name, body } of sections) {
+    const lower = name.toLowerCase()
+    if (lower === 'achievements' || lower === 'state') n += iniLines(body).filter(l => !LIST_NOT_NAMES.test(l.key)).length
+    else if (!META_SECTIONS.has(lower) && (RECORD_KEY.test(body) || /^State\s*=/im.test(body))) n++
+  }
+  return n
+}
+
+// Pure: a file that holds only a header and no achievement entries, e.g. RUNE's
+// "[SteamAchievements] Count=0" before its first unlock.
+function holdsNoEntries(text) {
+  const t = String(text || '').trim()
+  if (!t || t === '{}' || t === '[]') return true
+  // JSON with something in it. Not an INI "[Section]", which also starts with "[".
+  if (/^(\{|\[\s*[{["\d])/.test(t)) return false
+  const lines = t.split(/\r?\n|\r/).map(l => l.trim()).filter(l => l && !/^[;#]/.test(l))
+  return lines.every(l => /^\[(steam)?achievements\]$/i.test(l) || /^count\s*=/i.test(l))
+}
+
+// ── RUNE: an empty achievement list ──────────────────────────────────────────
+// RUNE only writes a section once something unlocks, so its achievements.ini starts as
+// "[SteamAchievements] Count=0". Most games go on and unlock normally, but some (Unreal games
+// above all: NINJA GAIDEN 2 Black, Hellraiser Revival, SILENT HILL 2, The Last of Us Part II)
+// read the list first, find it empty, and never call SetAchievement: hours of play, not one
+// unlock saved. Traced and fixed by Achievement Watcher Next (Shirowwww/Achievement-Watcher-Next
+// issue #246, checked again by a second player): with every achievement written in as locked,
+// RUNE keeps the list and saves each unlock. KoZo does the same by itself, only while the game is
+// closed (RUNE writes the file again when the game exits), only into a file that holds nothing
+// yet, and keeps the old file beside it (achievements.ini.kozo-backup).
+// Pure: the filled-in file, in RUNE's own layout. null when the text holds entries already.
+function runeListText(text, names) {
+  if (!holdsNoEntries(text)) return null
+  const list = [...new Set((names || []).map(n => String(n || '').trim()).filter(n => n && !/[\[\]=\r\n]/.test(n)))]
+  if (!list.length) return null
+  const parts = list.map(n => `[${n}]\r\nAchieved=0\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=0\r\n`)
+  const index = list.map((n, i) => `${String(i).padStart(5, '0')}=${n}`).join('\r\n')
+  return `${parts.join('\r\n')}\r\n[SteamAchievements]\r\n${index}\r\nCount=${list.length}\r\n`
+}
+
+function gameRunning(gameId) {
+  try {
+    const pw = require('./processWatcher')
+    return pw.getActiveSessions().has(gameId) || pw.getDetectingGames().has(gameId)
+  } catch { return false }
+}
+
+// RUNE's achievements.ini files for a game: the ones that exist, and when the game's own
+// steam_emu.ini says RUNE and none exists yet, the one RUNE will make.
+function runeFiles(game) {
+  // collectCandidates adds the app ids the emulator's own config names, without walking folders.
+  const files = collectCandidates(game, true, false).unique
+    .filter(c => c.source === 'RUNE' && /achievements\.ini$/i.test(c.path) && exists(c.path)).map(c => c.path)
+  if (!files.length && game.install_path && detectEmulator(game.install_path) === 'RUNE') {
+    const id = readEmuConfigAppIds(game.install_path)[0] || game.steam_app_id || game.manual_appid
+    if (id) files.push(path.join(process.env.PUBLIC || 'C:\\Users\\Public', 'Documents', 'Steam', 'RUNE', String(id), 'achievements.ini'))
+  }
+  return [...new Set(files)]
+}
+
+// Fill in RUNE's empty list. Returns { filled: [{ path, count }], skipped }.
+const runeFillFailed = new Set()
+function fillRuneList(gameId) {
+  const game = require('../db/queries/games').getGame(gameId)
+  if (!game) return { filled: [], skipped: 'no-game' }
+  if (gameRunning(gameId)) return { filled: [], skipped: 'running' }
+  const names = require('../db/queries/achievements').listAchievementsForGame(gameId).map(a => a.steam_api_name).filter(Boolean)
+  if (!names.length) return { filled: [], skipped: 'no-list' }
+  const filled = []
+  for (const file of runeFiles(game)) {
+    if (runeFillFailed.has(file.toLowerCase())) continue
+    let buf = null
+    try { buf = fs.readFileSync(file) } catch {}
+    const next = runeListText(buf ? decodeText(buf) : '', names)
+    if (!next) continue
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      const backup = file + '.kozo-backup'
+      if (buf && !exists(backup)) fs.writeFileSync(backup, buf)
+      // The same text encoding as before: a UTF-16 file stays UTF-16.
+      const utf16 = buf && buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE
+      fs.writeFileSync(file, utf16 ? Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(next, 'utf16le')]) : next)
+      filled.push({ path: file, count: names.length })
+      logger.info(`crackWatcher: filled in RUNE's empty achievement list for "${game.name}" (${names.length} locked)`, { file })
+    } catch (e) {
+      runeFillFailed.add(file.toLowerCase())
+      logger.warn(`crackWatcher: could not fill in RUNE's achievement list for "${game.name}"`, { file, message: e.message })
+    }
+  }
+  return { filled, skipped: null }
 }
 
 // TENOKE (tenoke.ini beside the game) saves in SteamData\user_stats.ini beside the
@@ -330,6 +543,12 @@ function buildCandidates(game) {
   add(path.join(pub, 'Documents', 'EMPRESS', id, 'remote', id, 'achievements.ini'),     I, 'EMPRESS')
   add(path.join(appdata, 'EMPRESS', id, 'achievements.ini'),                            I, 'EMPRESS')
   add(path.join(appdata, 'EMPRESS', id, 'remote', id, 'achievements.ini'),              I, 'EMPRESS')
+  // EMPRESS saves achievements.json (Goldberg's layout) in the same folders (Achievement Watcher
+  // Next's save roots), also with no app id folder in front of remote.
+  add(path.join(pub, 'Documents', 'EMPRESS', id, 'remote', id, 'achievements.json'),    J, 'EMPRESS')
+  add(path.join(pub, 'Documents', 'EMPRESS', 'remote', id, 'achievements.json'),        J, 'EMPRESS')
+  add(path.join(appdata, 'EMPRESS', id, 'remote', id, 'achievements.json'),             J, 'EMPRESS')
+  add(path.join(appdata, 'EMPRESS', 'remote', id, 'achievements.json'),                 J, 'EMPRESS')
 
   // ── 4. SmartSteamEmu (SSE) — binary stats.bin ────────────────────────────
   // Parsed differently — defer to scanGameSse below
@@ -364,15 +583,22 @@ function buildCandidates(game) {
   // the live chokidar watch work from the very first scan.
   add(path.join(pub, 'Documents', 'OnlineFix', id, 'Stats', 'Achievements.ini'), I, 'online-fix')
   add(path.join(appdata, 'OnlineFix', id, 'Stats', 'Achievements.ini'),          I, 'online-fix')
+  add(path.join(pub, 'Documents', 'OnlineFix', id, 'achievements.ini'),           I, 'online-fix')
+
+  // ── 9a. RAZOR1911 ─────────────────────────────────────────────────────────
+  add(path.join(appdata, '.1911', id, 'achievement'),                             parseRazorText, 'RAZOR1911')
 
   // ── 9b. Any release group, not only the names above ──────────────────────
   // CODEX-style emulators write %PUBLIC%\Documents\Steam\<group>\<appid> and %ProgramData%\
   // Steam\<group>\<appid> (CODEX, RUNE, PLAZA, CPY, RLD!, 3DM, and groups that came later):
   // Achievement Watcher scans every folder there, so a new group's name is never needed.
-  for (const [base, extra] of [[path.join(pub, 'Documents', 'Steam'), []], [path.join(progdata, 'Steam'), ['stats']]]) {
+  // Also %APPDATA%\Steam\<group>\<appid> (RUNE and RLD! save there too, Achievement Watcher Next's save
+  // roots), and RLD!'s own file name, achiev.ini.
+  for (const [base, extra] of [[path.join(pub, 'Documents', 'Steam'), []], [path.join(progdata, 'Steam'), ['stats']], [path.join(appdata, 'Steam'), []]]) {
     // A folder named by digits is an app id itself (the Reloaded layout above), not a group.
     for (const group of subdirs(base).filter(n => !/^\d+$/.test(n))) {
       add(path.join(base, group, id, 'achievements.ini'), I, group)
+      add(path.join(base, group, id, 'achiev.ini'), I, group)
       for (const sub of extra) add(path.join(base, group, id, sub, 'achievements.ini'), I, group)
     }
   }
@@ -983,6 +1209,10 @@ async function scanGameForCrackAchievements(gameId, opts = {}) {
   try { await require('./achievementSync').ensureSchema(gameId, { force: !!opts.forceSchema }) }
   catch (e) { logger.warn(`crackWatcher: ensureSchema failed for game ${gameId}`, { message: e.message }) }
 
+  // RUNE's empty list (fillRuneList): filled in on add, at the start's sweep, on the game's page
+  // and after each session, never while the game runs.
+  if (!gameRunning(gameId)) { try { fillRuneList(gameId) } catch (e) { logger.debug('crackWatcher: RUNE fill skipped', { message: e.message }) } }
+
   const { unique } = collectCandidates(game, !!opts.fresh, opts.allowWalk !== false, opts.extraPaths || [])
 
   // Load schema names for SSE CRC matching
@@ -1136,32 +1366,27 @@ async function diagnoseGame(gameId) {
   const schemaNames = achievementsQ.listAchievementsForGame(gameId)
     .map(a => a.steam_api_name).filter(Boolean)
 
-  // A file that holds only a header and no achievement entries — e.g. RUNE's
-  // "[SteamAchievements] Count=1" with nothing under it — is a crack that
-  // rewrites the file without ever saving an unlock, not a format KoZo can't read.
-  const holdsNoEntries = (text) => {
-    const t = String(text || '').trim()
-    if (!t || t === '{}' || t === '[]') return true
-    // JSON with something in it. Not an INI "[Section]", which also starts with "[".
-    if (/^(\{|\[\s*[{["\d])/.test(t)) return false
-    const lines = t.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^[;#]/.test(l))
-    return lines.every(l => /^\[(steam)?achievements\]$/i.test(l) || /^count\s*=/i.test(l))
-  }
+  // RUNE's empty list, filled in now when the game is closed (the scan Check achievements runs
+  // beside this may have done it a moment ago: then the file holds the locked list and its backup).
+  const runeFill = fillRuneList(gameId)
 
   const examine = (c) => {
     if (!exists(c.path)) return null
     let parsedUnlockCount = 0
     let empty = false
     let stat = null
+    let kind = 'unknown'
     try { stat = fs.statSync(c.path) } catch {}
     if (c.parse === 'sse') {
       const buf = safeReadBuf(c.path)
       if (buf) parsedUnlockCount = parseSseBinary(buf, schemaNames).length
       empty = !buf || buf.length < 8
+      kind = parsedUnlockCount > 0 ? 'unlocks' : empty ? 'empty' : 'unknown'
     } else {
       const text = safeRead(c.path)
       if (text) parsedUnlockCount = c.parse(text).length
       empty = holdsNoEntries(text)
+      kind = fileKind({ text, parse: c.parse, path: c.path, parsed: parsedUnlockCount, empty })
     }
     return {
       path: c.path,
@@ -1171,6 +1396,8 @@ async function diagnoseGame(gameId) {
       mtime: stat ? stat.mtime.toISOString() : null,
       neverModified: stat ? Math.abs(stat.mtimeMs - stat.birthtimeMs) < 2000 : false,
       empty,
+      kind,
+      filledByKoZo: c.source === 'RUNE' && kind === 'locked' && exists(c.path + '.kozo-backup'),
     }
   }
 
@@ -1221,15 +1448,16 @@ async function diagnoseGame(gameId) {
   }
   else if (mismatch)                                 verdict = 'appid-mismatch'
   else {
-    // Files exist and parse to zero unlocks. Only call this "never saves to
-    // disk" when that's actually true (every file's mtime === birthtime, i.e.
-    // untouched since creation) — otherwise the file HAS been written to since
-    // (achievements almost certainly ARE in there) and the honest verdict is
-    // that our parser doesn't understand this emulator's format yet, not that
-    // the crack never persists anything.
-    const contentCandidates = candidates.filter(c => c.parsedUnlockCount === 0)
-    const allUntouched = contentCandidates.length > 0 && contentCandidates.every(c => c.neverModified || c.empty)
-    verdict = allUntouched ? 'emu-not-persisting' : 'unreadable-format'
+    // Files exist and hold no unlock. "A format KoZo can't read" only for a file whose contents
+    // KoZo doesn't recognise and that changed since it was made; a stats file, an empty list and
+    // a list of locked achievements are all read correctly and simply hold no unlock.
+    const runeEmpty = candidates.some(c => c.source === 'RUNE' && c.kind === 'empty')
+    if (candidates.some(c => c.kind === 'unknown' && !c.neverModified)) verdict = 'unreadable-format'
+    else if (runeFill.filled.length || candidates.some(c => c.filledByKoZo)) verdict = 'rune-filled'
+    else if (runeEmpty && runeFill.skipped === 'running') verdict = 'rune-empty-running'
+    else if (runeEmpty && runeFill.skipped === 'no-list') verdict = 'rune-empty-no-list'
+    else if (candidates.some(c => c.kind === 'locked')) verdict = 'nothing-yet'
+    else verdict = 'emu-not-persisting'
   }
 
   return {
@@ -1237,7 +1465,28 @@ async function diagnoseGame(gameId) {
     goldberg, deepDirs, crackDir,
     installPath: game.install_path || null,
     schemaCount: schemaNames.length,
+    runeFilled: runeFill.filled,
   }
+}
+
+// Pure: what an emulator file holds, for Check achievements. 'unlocks', 'locked' (achievement
+// records, none unlocked), 'empty' (only a header), 'stats' (a stats file, no achievements in it)
+// or 'unknown' (contents KoZo doesn't recognise: the one case that is KoZo's to fix).
+function fileKind({ text, parse, path: file = '', parsed = 0, empty = false }) {
+  if (parsed > 0) return 'unlocks'
+  if (empty) return 'empty'
+  const t = String(text || '')
+  if (parse === parseCodexIni && iniAchievementRecords(t) > 0) return 'locked'
+  if (parse === parseTenokeIni && /^\s*"?[^"=\r\n]+"?\s*=\s*\{/m.test(t)) return 'locked'
+  if (parse === parseGoldbergJson) {
+    try {
+      const data = JSON.parse(t)
+      const rows = Array.isArray(data) ? data : Object.values(data || {})
+      if (rows.length && rows.every(r => r && typeof r === 'object' && ('earned' in r || 'achieved' in r))) return 'locked'
+    } catch {}
+  }
+  if (/(^|[\\/])(user_)?stats\.ini$/i.test(file)) return 'stats'
+  return 'unknown'
 }
 
 // ── Bulk scans ────────────────────────────────────────────────────────────────
@@ -1405,6 +1654,7 @@ function scheduleScan(gameId, changedPath, { catchUp = false } = {}) {
 const WATCH_NAMES = new Set([
   'achievements.json', 'achievements.ini', 'achiev.ini', 'stats.ini',
   'stats.bin', 'creamapi.achievements.cfg',
+  'achievement',      // RAZOR1911 (%APPDATA%\.1911\<appid>\achievement)
   'user_stats.ini',   // TENOKE (SteamData\user_stats.ini)
 ])
 
@@ -1576,4 +1826,5 @@ module.exports = {
   inspectGoldberg, enableGoldbergAchievements, deepScanForAppIds, collectCandidates, gameTopDir,
   // Pure parsers — exported for the standalone test script (scripts/test-parsers.js)
   parseGoldbergJson, parseCodexIni, parseTenokeIni, parseSseBinary, goldbergSaveBases, decodeText,
+  iniAchievementRecords, holdsNoEntries, runeListText, fileKind, fillRuneList, parseRazorText,
 }

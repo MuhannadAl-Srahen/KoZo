@@ -253,14 +253,20 @@ async function reconcile({ quick = false } = {}) {
 
   for (const g of games) {
     const folderThere = await exists(g.install_path)
-    let there = folderThere && await hasGameFile(g)
+    const fileThere = folderThere && await hasGameFile(g)
+    let there = fileThere
     // A game coming back: not while Steam is still downloading it.
     if (there && g.is_installed !== 1 && await steamState(g) === 'installing') there = false
 
     // Gone from where we last saw it — before writing it off, look for where
     // it moved to. Without this a game you relocate stays dimmed forever, since
-    // the only path we ever check is the dead one.
-    if (!folderThere && (!quick || g.is_installed === 1)) {
+    // the only path we ever check is the dead one. A moved game can leave its old
+    // folder behind with leftovers (God of War Ragnarök moved from C:\Games to
+    // D:\Games kept _Redist, exec and a bypass folder on C:), so a folder with no
+    // game file in it is looked for too, by its game file only (a folder
+    // without one proves nothing, and could be the old folder itself).
+    const hunt = !folderThere || (!fileThere && !!g.exe_name)
+    if (hunt && (!quick || g.is_installed === 1)) {
       let dest = null
       // Only hunt for a new location when the game is genuinely gone — not when
       // its whole VOLUME is simply absent. An unplugged external drive or an
@@ -278,6 +284,7 @@ async function reconcile({ quick = false } = {}) {
           logger.warn(`installCheck: relocate failed for "${g.name}"`, { message: e.message })
         }
       }
+      if (dest && path.resolve(dest).toLowerCase() === path.resolve(g.install_path).toLowerCase()) dest = null
       if (dest) {
         try {
           setPath.run(dest, g.id)
@@ -294,6 +301,13 @@ async function reconcile({ quick = false } = {}) {
     if (moved.some(mv => mv.id === g.id)) continue   // already recorded above
     try { setFlag.run(want, g.id); changed.push({ id: g.id, name: g.name, want }) } catch {}
   }
+
+  // Which games this PC has seen installed: only those are asked about when they go missing
+  // (services/uninstalled.js), never a game another PC's Library brought in.
+  try {
+    const gone = new Set(missing.map(m => m.id))
+    require('./uninstalled').noteInstalled(games.filter(g => !gone.has(g.id)).map(g => g.id))
+  } catch {}
 
   // Steam games with no folder stored: nothing checked them, so one uninstalled long ago stayed
   // "installed" with a Play button (the maker's PRAGMATA).

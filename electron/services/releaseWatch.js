@@ -322,7 +322,7 @@ async function sendReleaseToast(rows) {
     title: one ? `${one.name} is out now` : `${games.length} games you're waiting for are out`,
     body: one ? `Released ${one.release_date}. It's under Out now in Upcoming.` : names(games),
     artPath: art.artPath, artUrl: art.artUrl, open: TRACKED,
-    overlay: () => require('../overlayWindow').sendReleaseFlash({ games }),
+    overlay: (extra) => require('../overlayWindow').sendReleaseFlash({ games, ...extra }),
   })
 }
 

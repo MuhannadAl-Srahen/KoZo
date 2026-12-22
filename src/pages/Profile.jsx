@@ -16,6 +16,7 @@ import EmptyState from '../components/ui/EmptyState'
 import AchImg from '../components/ui/AchImg'
 import { Skeleton } from '../components/ui/Skeleton'
 import BadgesCard from '../components/BadgesCard'
+import { useHeroArt } from '../lib/heroArt'
 import s from './Profile.module.css'
 
 
@@ -146,6 +147,10 @@ function buildHeatmap(daily) {
     }
     weeks.push({ month, days })
   }
+  // The first column's month when the next month starts within three weeks: both labels
+  // drew over each other.
+  const next = weeks.findIndex((w, i) => i > 0 && w.month)
+  if (weeks[0]?.month && next > 0 && next < 3) weeks[0].month = null
   return { weeks, total, daysPlayed }
 }
 
@@ -501,6 +506,13 @@ export default function Profile() {
     })
   }
 
+  // The banner with no picture of your own: the first pinned game's art, else the most played
+  // game's (the maker's review: a big dark box with nothing in it). The art carries the page.
+  const heroGame = showcase.map(id => games.find(g => String(g.id) === id)).find(Boolean)
+    || (stats?.topGames?.[0] ? games.find(g => g.id === stats.topGames[0].id) : null)
+    || null
+  const heroArt = useHeroArt(heroGame)
+
   // First load: the real skeleton, toolbar included, laid out like the page.
   if (loading) {
     return (
@@ -522,11 +534,8 @@ export default function Profile() {
             <div className={s.statGrid}>
               {Array.from({ length: 6 }, (_, i) => (
                 <div key={i} className={s.statCard}>
-                  <Skeleton w={34} h={34} r="var(--r-input)" />
-                  <div className={s.statBody}>
-                    <Skeleton w={70} h={16} />
-                    <Skeleton w={90} h={11} style={{ marginTop: 6 }} />
-                  </div>
+                  <Skeleton w={90} h={11} />
+                  <Skeleton w={70} h={20} style={{ marginTop: 6 }} />
                 </div>
               ))}
             </div>
@@ -562,15 +571,11 @@ export default function Profile() {
 
   const heroBg = banner ? undefined : (BANNER_STYLES[bannerStyle] || BANNER_STYLES.accent)
   const bannerSrc = banner ? fileUrl(banner, imgBust || undefined) : null
-  // No uploaded banner → use the first showcase game's art as a blurred backdrop
-  // behind the gradient, so the hero feels personal out of the box.
-  const showcaseArt = !banner && showcaseGames[0]
-    ? (showcaseGames[0].hero_local_path
-      ? fileUrl(showcaseGames[0].hero_local_path, imgBust || undefined)
-      : (showcaseGames[0].banner_local_path
-        ? fileUrl(showcaseGames[0].banner_local_path, imgBust || undefined)
-        : showcaseGames[0].banner_url))
-    : null
+  // No uploaded banner: the game art above (wide art sharp, a cover blurred behind the gradient).
+  const showcaseArt = !banner ? heroArt.src : null
+  // Nothing pinned yet: the showcase shows your most played games instead of an empty box.
+  const autoShowcase = showcaseGames.length ? [] : (stats?.topGames || []).slice(0, MAX_SHOWCASE).map(t => gameById.get(t.id)).filter(Boolean)
+  const shelfGames = showcaseGames.length ? showcaseGames : autoShowcase
 
   // Top genres: library genres weighted by playtime, drawn as bars.
   const genreSeconds = {}
@@ -631,13 +636,16 @@ export default function Profile() {
                 <img src={bannerSrc} className={s.heroBlur} alt="" aria-hidden="true" decoding="async" onError={e => { e.target.style.display = 'none' }} />
                 <img src={bannerSrc} className={s.heroImg} alt="" decoding="async" onError={e => { e.target.style.display = 'none' }} />
               </>
-              : <>
-                {showcaseArt && (
-                  <img src={showcaseArt} className={s.heroBlur} alt="" aria-hidden="true" decoding="async"
-                    onError={e => coverError(e, showcaseGames[0]?.banner_url)} />
-                )}
-                <div className={`${s.heroGradient} ${showcaseArt ? s.heroGradientOverArt : ''}`} style={{ background: heroBg }} />
-              </>}
+              : showcaseArt && heroArt.wide
+                ? <img src={showcaseArt} className={s.heroImg} alt="" aria-hidden="true" decoding="async" data-profile-hero-art=""
+                  onError={e => coverError(e, heroGame?.banner_url)} />
+                : <>
+                  {showcaseArt && (
+                    <img src={showcaseArt} className={s.heroBlur} alt="" aria-hidden="true" decoding="async"
+                      onError={e => coverError(e, heroGame?.banner_url)} />
+                  )}
+                  <div className={`${s.heroGradient} ${showcaseArt ? s.heroGradientOverArt : ''}`} style={{ background: heroBg }} />
+                </>}
             <div className={s.heroShade} />
 
             {/* Banner art controls stay on the hero: they only exist in edit
@@ -696,7 +704,7 @@ export default function Profile() {
                 </div>
                 {editing
                   ? <input className={s.taglineInput} value={tagline} maxLength={80} onChange={e => setTagline(e.target.value)} placeholder="Add a tagline…" aria-label="Profile tagline" />
-                  : (tagline ? <div className={s.tagline}>{tagline}</div> : <div className={s.taglineMuted}>No tagline yet</div>)}
+                  : (tagline ? <div className={s.tagline}>{tagline}</div> : null)}
                 {!editing && (
                   <div className={s.heroMeta}>
                     {xp && <span className={s.heroTier}>{xp.tier}</span>}
@@ -770,15 +778,10 @@ export default function Profile() {
 
           {/* Stat strip: one even row */}
           <div className={s.statGrid}>
-            {STAT_CARDS.map(({ Icon, label, value, color }, i) => (
+            {STAT_CARDS.map(({ Icon, label, value }, i) => (
               <div key={label} className={s.statCard} data-rise="" style={{ '--i': i }}>
-                <div className={s.statIcon} style={{ color, background: tint(color, 12), borderColor: tint(color, 24) }}>
-                  <Icon size={16} stroke={1.7} />
-                </div>
-                <div className={s.statBody}>
-                  <div className={s.statValue} title={String(value)}>{value}</div>
-                  <div className={s.statLabel}>{label}</div>
-                </div>
+                <div className={s.statLabel}><Icon size={14} stroke={1.8} /> {label}</div>
+                <div className={s.statValue} title={String(value)}>{value}</div>
               </div>
             ))}
           </div>
@@ -865,7 +868,6 @@ export default function Profile() {
                         { Icon: IconFlame, label: 'Streaks', value: xp.breakdown.streak, color: TINT_FIRE, sub: `best ${xp.longestStreak}d` },
                       ].map((b, i) => (
                         <div key={b.label} className={s.xpSource} data-rise="" style={{ '--i': i + 1 }} title={b.tip}>
-                          <b.Icon size={15} stroke={1.7} style={{ color: b.color }} />
                           <span className={s.xpSourceVal}>+{b.value.toLocaleString()}</span>
                           <span className={s.xpSourceLabel} title={b.label}>{b.label}</span>
                           <span className={s.xpSourceSub} title={b.sub}>{b.sub}</span>
@@ -876,8 +878,6 @@ export default function Profile() {
                   </div>
                 )
               })()}
-
-              <BadgesCard />
 
               {/* Play heatmap: the last 52 weeks, one square per day */}
               <div className={s.card} data-rise="panel" style={{ '--i': 3 }}>
@@ -912,34 +912,21 @@ export default function Profile() {
                 </div>
               </div>
 
-              {/* Recent XP: same-day sessions merged per game */}
-              {entries.length > 0 && (
-                <div className={s.card} data-rise="panel" style={{ '--i': 4 }}>
-                  <div className={s.cardHead}>
-                    <span className={s.cardTitle}><IconHistory size={14} stroke={1.8} /> Recent XP</span>
-                    {entries.length > 6 && (
-                      <button className={s.cardLink} onClick={() => setXpModalOpen(true)}>Show all ({entries.length})</button>
-                    )}
-                  </div>
-                  <div className={s.xpHistoryGrid}>
-                    {entries.slice(0, 6).map((e, i) => (
-                      <XpEntryCard key={`${e.type}-${e.ts}-${i}`} entry={e} />
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
 
             <div className={s.colSide}>
               {/* Showcase: four slots, the first is the favorite */}
               <div className={s.card} data-fade="">
                 <div className={s.cardHead}>
-                  <span className={s.cardTitle}><IconStar size={14} stroke={1.8} /> Showcase</span>
+                  <span className={s.cardTitle}><IconStar size={14} stroke={1.8} /> {showcaseGames.length ? 'Showcase' : 'Most played'}</span>
+                  {!showcaseGames.length && shelfGames.length > 0 && (
+                    <button type="button" className={s.cardLink} onClick={startEdit} data-showcase-pick="">Pin your own</button>
+                  )}
                 </div>
-                {showcaseGames.length
-                  ? <div className={s.shelf}>
-                    {Array.from({ length: MAX_SHOWCASE }, (_, i) => {
-                      const g = showcaseGames[i]
+                {shelfGames.length
+                  ? <div className={s.shelf} data-showcase={showcaseGames.length ? 'pinned' : 'auto'}>
+                    {Array.from({ length: showcaseGames.length ? MAX_SHOWCASE : shelfGames.length }, (_, i) => {
+                      const g = shelfGames[i]
                       if (!g) return <button key={`empty-${i}`} type="button" className={s.shelfEmpty} onClick={startEdit} aria-label="Pin a game"><IconPlus size={16} stroke={1.8} /></button>
                       const src = coverOf(g)
                       return (
@@ -948,7 +935,7 @@ export default function Profile() {
                             {src
                               ? <img src={src} className={s.shelfImg} alt="" loading="lazy" decoding="async" onError={e => coverError(e, g.banner_url)} />
                               : <IconDeviceGamepad2 size={22} stroke={1.1} style={{ color: 'var(--on-art-muted)' }} />}
-                            {i === 0 && <div className={s.favTag} title="Favorite"><IconStar size={10} stroke={2} /></div>}
+                            {i === 0 && showcaseGames.length > 0 && <div className={s.favTag} title="Favorite"><IconStar size={10} stroke={2} /></div>}
                             <div className={s.shelfInfo}>
                               <div className={s.shelfName}>{g.name}</div>
                               <div className={s.shelfMeta}>{formatPlaytime(g.total_playtime_seconds)}</div>
@@ -967,8 +954,9 @@ export default function Profile() {
                   />}
               </div>
 
-              {/* Most played: top 5 by time, with a bar each */}
-              {topGames.length > 0 && (
+              {/* Most played: top 5 by time, with a bar each. Not twice: with nothing pinned, the
+                  showcase above already is your most played. */}
+              {topGames.length > 0 && showcaseGames.length > 0 && (
                 <div className={s.card} data-fade="">
                   <div className={s.cardHead}>
                     <span className={s.cardTitle}><IconDeviceGamepad2 size={14} stroke={1.8} /> Most played</span>
@@ -1014,8 +1002,28 @@ export default function Profile() {
                   </div>
                 </div>
               )}
+
+              {/* Recent XP: same-day sessions merged per game. In the right column, which stood
+                  empty beside the heatmap and this list (the maker's screenshot). */}
+              {entries.length > 0 && (
+                <div className={s.card} data-rise="panel" style={{ '--i': 4 }}>
+                  <div className={s.cardHead}>
+                    <span className={s.cardTitle}><IconHistory size={14} stroke={1.8} /> Recent XP</span>
+                    {entries.length > 6 && (
+                      <button className={s.cardLink} onClick={() => setXpModalOpen(true)}>Show all ({entries.length})</button>
+                    )}
+                  </div>
+                  <div className={s.xpHistoryGrid}>
+                    {entries.slice(0, 6).map((e, i) => (
+                      <XpEntryCard key={`${e.type}-${e.ts}-${i}`} entry={e} />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
+
+          <BadgesCard />
         </div>
       </div>
 

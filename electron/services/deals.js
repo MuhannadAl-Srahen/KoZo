@@ -148,7 +148,7 @@ function freshIds(ids, seen) {
 }
 
 // GetItems with prices (in this PC's currency), tags, reviews and art.
-async function priced(appIds) {
+async function priced(appIds, cc = country()) {
   const ids = [...new Set(appIds.map(Number).filter(n => n > 0))]
   const out = new Map()
   const batches = []
@@ -157,7 +157,7 @@ async function priced(appIds) {
     try {
       const input = {
         ids: batch.map(appid => ({ appid })),
-        context: { language: 'english', country_code: country() },
+        context: { language: 'english', country_code: cc },
         data_request: { include_assets: true, include_tag_count: 20, include_reviews: true, include_release: true, include_all_purchase_options: true, include_basic_info: true },
       }
       const r = await axios().get('https://api.steampowered.com/IStoreBrowseService/GetItems/v1/', { timeout: 15000, params: { input_json: JSON.stringify(input) } })
@@ -189,6 +189,8 @@ async function priced(appIds) {
       }
     } catch (e) { logger.warn('deals: GetItems failed', { message: e.message }) }
   }))
+  // KoZo's own record of the prices here, for the price chart (priceHistory.js, issue #62).
+  try { require('./priceHistory').record(cc, out) } catch {}
   return out
 }
 
@@ -398,8 +400,11 @@ function targetRows() {
     FROM game_list WHERE price_target_cents IS NOT NULL AND steam_app_id IS NOT NULL
   `).all()
 }
+// What you already have (services/ownedGames.js): the Library, the games on your own Steam
+// accounts and the ones you marked "I own this". Only the Library counted before, so a game bought
+// on Steam and never added to KoZo was still offered on sale.
 function ownedIds() {
-  return new Set(require('../db/database').getDb().prepare('SELECT steam_app_id AS id FROM games WHERE steam_app_id IS NOT NULL').all().map(r => Number(r.id)))
+  return require('./ownedGames').ownedSet()
 }
 
 function buildAlerts(rows, facts, owned, names = new Map()) {
@@ -441,7 +446,7 @@ function applyAlerts(alerts) {
       title: one ? `${one.name} is at your price` : `${games.length} games reached your price`,
       body: one ? (one.priceText ? `Now ${one.priceText} on Steam. Your alert was ${one.targetText}.` : 'See it under Discounts.') : listNames(games),
       artUrl: games[0].artUrl, open: '/deals?tab=mine',
-      overlay: () => require('../overlayWindow').sendPriceFlash({ games }),
+      overlay: (extra) => require('../overlayWindow').sendPriceFlash({ games, ...extra }),
     }).catch(e => logger.warn('deals: price notice failed', { message: e.message }))
   }
 }
@@ -655,7 +660,7 @@ async function gamePrices(appid) {
   const lowCents = lowestTarget(price, info)
   const offer = (label, cents) => ({ label, cents, text: moneyText(cents, price?.finalText) })
   return {
-    cc, us, price, owned: ownedIds().has(id), onList: !!row,
+    cc, us, price, owned: ownedIds().has(id), ownedHow: require('./ownedGames').ownedHow(id), onList: !!row,
     lowest: info?.lowest ?? null, lowestDate: info?.lowestDate ?? null,
     stores: (info?.stores || []).filter(s => s.storeID !== '1'),
     cheaper: price && isUsd(price.finalText) ? cheaperStore(info?.stores, price.final) : null,
@@ -676,7 +681,8 @@ async function priceHistory(appid) {
   await storeCountry()
   const id = Number(appid)
   const live = (await priced([id])).get(id)?.price || null
-  return require('./priceHistory').history(id, { cc: country(), live })
+  const liveIn = async (cc) => (await priced([id], cc)).get(id)?.price || null
+  return require('./priceHistory').history(id, { cc: country(), live, liveIn })
 }
 
 function shape(f, extra) {
@@ -690,6 +696,10 @@ function shape(f, extra) {
 
 // A card keeps its ten strongest tags, for the Genre dropdown (src/lib/genres.js).
 const SEARCH_TAGS = 10
+// Steam's genres are tags too, under the same names. The card shows these (the game's window
+// lists Steam's genres), not the strongest tags: "Action Roguelike, Roguelite" on Hades' card
+// against "Action, Indie, RPG" in its window looked like two different games (the maker).
+const STEAM_GENRES = new Set(['Action', 'Adventure', 'Casual', 'Indie', 'Massively Multiplayer', 'Racing', 'RPG', 'Simulation', 'Sports', 'Strategy', 'Free to Play', 'Early Access'])
 
 // One card's data. ctx = { facts, lows, vec, names }.
 function buildDeal(ctx, id, mine) {
@@ -706,7 +716,7 @@ function buildDeal(ctx, id, mine) {
     score: dealScore({ pct: f.price.pct, reviews: f.reviews, match, low }),
     low, lowest: info?.lowest ?? null, lowestDate: info?.lowestDate ?? null,
     elsewhere: isUsd(f.price?.finalText) ? cheaperStore(info?.stores, f.price?.final) : null,
-    tags: tagNames.slice(0, SEARCH_TAGS), why,
+    tags: tagNames.slice(0, SEARCH_TAGS), genres: tagNames.filter(n => STEAM_GENRES.has(n)), why,
   })
 }
 
@@ -857,6 +867,11 @@ let retryAt = 0
 async function getDeals({ force = false } = {}) {
   loadDisk()
   await storeCountry()
+  // What your Steam accounts own, read again (this PC's files every 5 minutes at most, Steam's list
+  // once a day), never during a game. It ran only when the stored answer was over an hour old and
+  // never on Check now, so a game bought or a new way of seeing it (the Library cache) waited
+  // hours: Hades and theHunter, both on the maker's Steam account, stayed on sale.
+  require('./ownedGames').refreshWhenIdle()
   const fresh = cache && cache.cc === country() && (Date.now() - cache.at < TTL || Date.now() < retryAt)
   if (force || !cache || cache.cc !== country()) {
     if (!running) running = compute().finally(() => { running = null })
@@ -888,7 +903,8 @@ function currentView(data, want, owned = new Set(), alertIds = null) {
     yours: yours.sort((a, b) => b.score - a.score),
     deals,
     wantedCount: want.size,
-    alerts: alertIds ? (data.alerts || []).filter(a => alertIds.has(a.listId)) : (data.alerts || []),
+    // A game you have now (bought since the last refresh, or marked "I own this") leaves the alerts too.
+    alerts: (alertIds ? (data.alerts || []).filter(a => alertIds.has(a.listId)) : (data.alerts || [])).filter(a => keep(a)),
   }
 }
 function view(data) {
@@ -921,7 +937,8 @@ function listState(appid) {
   const id = Number(appid)
   const row = require('../db/database').getDb()
     .prepare('SELECT id, status, game_id FROM game_list WHERE steam_app_id = ? ORDER BY game_id IS NOT NULL LIMIT 1').get(id)
-  return { onList: !!row, listId: row?.id ?? null, status: row?.status ?? null, owned: ownedIds().has(id) }
+  const how = require('./ownedGames').ownedHow(id)
+  return { onList: !!row, listId: row?.id ?? null, status: row?.status ?? null, owned: !!how, ownedHow: how }
 }
 
 // Takes a Steam game off the Game List from the Discounts window (its price alert with it).

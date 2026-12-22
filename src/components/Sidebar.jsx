@@ -34,7 +34,11 @@ export function updateLabel(u) {
   const v = u.version ? `KoZo ${u.version}` : 'The new version'
   const pct = u.state === 'downloading' && u.percent ? `${u.percent}%` : ''
   if (u.installing) return { title: 'Updating', sub: 'KoZo restarts by itself', busy: true }
-  if (u.afterGame) return { title: 'Update waiting', sub: 'Starts when your game closes', busy: true }
+  // Waiting for a game, but a click restarts now: a button that did nothing was the complaint.
+  // Waiting for save work a restart would cut off (the save download, a move): no click helps.
+  if (u.afterWork) return { title: 'Update waiting', sub: `Installs when KoZo is done ${u.afterWork}`, busy: true }
+  if (u.afterGame) return { title: 'Restart anyway', sub: `Waiting for ${u.waitingFor || 'your game'} to close` }
+  if (u.installFailed) return { title: 'Update now', sub: "Couldn't restart. Try again" }
   if (u.state === 'ready') return { title: 'Update now', sub: `${v} is ready` }
   if (u.state === 'failed') return { title: 'Update KoZo', sub: 'Download stopped. Try again' }
   if (u.wanted) return { title: 'Updating', sub: pct ? `Downloading ${pct}` : 'Downloading', busy: true, percent: u.percent || 0 }
@@ -63,7 +67,7 @@ function UpdateButton() {
       data-update-btn={u.state}
       className={`${s.updateBtn} ${u.state === 'ready' ? s.updateReady : ''}`}
       title={`${label.title}: ${label.sub}`}
-      onClick={() => { if (!u.installing && !u.afterGame) window.kozo.api.app.installUpdate?.() }}
+      onClick={() => { if (!u.installing && !u.afterWork) window.kozo.api.app.installUpdate?.({ force: !!u.afterGame }) }}
     >
       <span className={s.updateIcon}><Icon size={16} stroke={1.9} className={label.busy ? 'spin' : undefined} /></span>
       <span className={s.updateText}>

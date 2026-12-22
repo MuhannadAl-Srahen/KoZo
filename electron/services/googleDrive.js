@@ -87,8 +87,13 @@ function loadToken() {
 }
 
 let access = null   // { token, until }
-async function accessToken() {
-  if (access && access.until > Date.now() + 60000) return access.token
+let refreshing = null   // one refresh at a time: the save download asks from several requests at once
+function accessToken() {
+  if (access && access.until > Date.now() + 60000) return Promise.resolve(access.token)
+  if (!refreshing) refreshing = refreshToken().finally(() => { refreshing = null })
+  return refreshing
+}
+async function refreshToken() {
   const tok = loadToken()
   if (!tok?.refresh_token) throw new Error('not_connected')
   const d = defaults()
@@ -519,9 +524,9 @@ function missingSaves(remote, savesRoot, exists = fs.existsSync) {
     if (exists(dest)) continue
     out.push({ name, dest, id: f.id, size: f.size, game: rel[0] })
   }
-  const rank = (n) => (/\/meta\.json$/.test(n) ? 2 : /\/snapshots\//.test(n) ? 1 : 0)
-  return out.sort((x, y) => rank(x.name) - rank(y.name))
+  return out.sort((x, y) => rankOf(x.name) - rankOf(y.name))
 }
+const rankOf = (n) => (/\/meta\.json$/.test(n) ? 2 : /\/snapshots\//.test(n) ? 1 : 0)
 const gamesIn = (items) => new Set(items.filter(i => /\/snapshots\//.test(i.name)).map(i => i.game)).size
 const sizeOf = (items) => items.reduce((sum, i) => sum + (i.size || 0), 0)
 
@@ -547,19 +552,36 @@ async function restoreDown(onProgress) {
   const bytes = sizeOf(items)
   const free = require('./backupHome').freeSpace(savesRoot)
   if (free != null && free < bytes + KEEP_FREE) throw new Error('This PC does not have enough free space for those backups.')
-  let done = 0
+  let done = 0, bytesDone = 0
   const adopt = []
-  for (const item of items) {
-    while (busy()) await new Promise(r => setTimeout(r, 5000))
-    const r = await api('get', `${API}/files/${item.id}`, { params: { alt: 'media' }, responseType: 'arraybuffer' })
-    fs.mkdirSync(path.dirname(item.dest), { recursive: true })
-    fs.writeFileSync(item.dest + '.tmp', Buffer.from(r.data))
-    fs.renameSync(item.dest + '.tmp', item.dest)
-    if (/\/vault\/meta\.json$/.test(item.name)) adopt.push(item.game)
-    onProgress?.(++done, items.length)
+  const report = () => onProgress?.({ done, total: items.length, bytesDone, bytes })
+  report()
+  // Several files at a time: one after another, 1.5 GB of small pieces took most of an hour
+  // (the maker). The waves keep the old order safe: every piece of a restore point is here
+  // before the restore point, and every restore point before the folder's owner file.
+  // Written with fs.promises, so the window never waits on the disk.
+  for (const rank of [0, 1, 2]) {
+    const wave = items.filter(i => rankOf(i.name) === rank)
+    let next = 0
+    const worker = async () => {
+      while (next < wave.length) {
+        const item = wave[next++]
+        while (busy()) await new Promise(r => setTimeout(r, 5000))
+        const r = await api('get', `${API}/files/${item.id}`, { params: { alt: 'media' }, responseType: 'arraybuffer' })
+        await fs.promises.mkdir(path.dirname(item.dest), { recursive: true })
+        await fs.promises.writeFile(item.dest + '.tmp', Buffer.from(r.data))
+        await fs.promises.rename(item.dest + '.tmp', item.dest)
+        if (/\/vault\/meta\.json$/.test(item.name)) adopt.push(item.game)
+        done++
+        bytesDone += item.size || 0
+        report()
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(PARALLEL_DOWN, wave.length) }, worker))
   }
   return { files: done, games: gamesIn(items), bytes, adopt }
 }
+const PARALLEL_DOWN = 6
 
 function status() {
   const s = settings()

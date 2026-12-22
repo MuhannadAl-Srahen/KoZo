@@ -13,6 +13,7 @@ let _wired = false
 // on demand (app:updateState) so a window opened later still shows the banner.
 // state: idle | downloading | ready | failed. wanted = Update was pressed (install the
 // moment the download is done), afterGame = waiting for the running game to close,
+// afterWork = waiting for save work a restart would cut off (lib/busyWork: its label),
 // installing = KoZo is quitting to install. The sidebar's Update button shows all of it.
 let _state = { state: 'idle' }
 function setState(patch) {
@@ -41,8 +42,19 @@ function getAutoUpdater() {
     _wired = true
     autoUpdater.autoDownload = true
     autoUpdater.autoInstallOnAppQuit = true
+    // electron-updater's own lines (which installer it started, why it refused) go to KoZo's log:
+    // a player pressed Restart a few times and nothing happened, and the log had nothing to say why.
+    autoUpdater.logger = {
+      info: (m) => logger.info(`updater: ${m}`),
+      warn: (m) => logger.warn(`updater: ${m}`),
+      error: (m) => logger.warn(`updater: ${m}`),
+      debug: () => {},
+    }
     autoUpdater.on('error', (e) => {
       logger.warn('appUpdater:', { message: e?.message })
+      // Restart was pressed and the installer could not be started: say so, never a button that
+      // keeps saying "Restart now" and does nothing.
+      if (_state.installing) { installFailed(e?.message); return }
       // A download that broke off: the button says so and tries again on a click.
       if (_state.state === 'downloading') setState({ state: 'failed', wanted: false, afterGame: false })
     })
@@ -81,7 +93,7 @@ async function askToRestart(info) {
       defaultId: 0,
       cancelId: 1,
     })
-    if (r.response === 0) getAutoUpdater().quitAndInstall()
+    if (r.response === 0) installNow({ force: true })
   } catch (e) {
     logger.warn('appUpdater: update-downloaded dialog failed', { message: e.message })
   }
@@ -258,26 +270,72 @@ async function checkForUpdates() {
   }
 }
 
-// Quit and install. Never while a game runs: the installer's window would pull a full-screen
-// game out of focus and KoZo would stop counting the session, so it waits for the game.
-function installNow() {
-  if (require('./processWatcher').isSessionActive()) {
-    setState({ afterGame: true })
-    require('./processWatcher').runWhenIdle('updateInstall', () => installNow())
+// The games KoZo is tracking now, by name, for "installs when Elden Ring closes".
+function runningGames() {
+  try {
+    const pw = require('./processWatcher')
+    return [...pw.getActiveSessions().values(), ...pw.getDetectingGames().values()].map(s => s?.game_name).filter(Boolean)
+  } catch { return [] }
+}
+
+// Restart was pressed and KoZo is still here: the installer refused to start or KoZo didn't close.
+// The update still installs the next time KoZo quits (autoInstallOnAppQuit).
+let installTimer = null
+function installFailed(message) {
+  clearTimeout(installTimer)
+  logger.warn('appUpdater: restart to update failed', { message: message || null })
+  setState({ installing: false, installFailed: true })
+}
+
+// Quit and install. Not by itself while a game runs: the installer's window would pull a
+// full-screen game out of focus and KoZo would stop counting the session, so it waits for the
+// game. Pressed again while it waits (`force`, "Restart anyway"), it goes now: the player is in
+// KoZo, not in the game. It used to wait without a word, the bar kept saying "Restart now" and
+// a click changed nothing a player could see (a player: "clicked it a couple of times, nothing
+// happened").
+function installNow({ force = false } = {}) {
+  const pw = require('./processWatcher')
+  if (!force && pw.isSessionActive()) {
+    setState({ afterGame: true, waitingFor: runningGames()[0] || null, installFailed: false })
+    pw.runWhenIdle('updateInstall', () => { if (_state.afterGame && !_state.installing) installNow() })
     return { afterGame: true }
   }
-  setState({ installing: true, afterGame: false })
+  if (_state.installing) return { installing: true }
+  // Work a restart would cut in half (the save download from Google Drive, moving the
+  // backups, putting a save back): the restart waits for it, also after "Restart anyway",
+  // which is about a game. The bar says what it waits for.
+  const busy = require('../lib/busyWork')
+  const work = busy.current()
+  if (work) {
+    setState({ afterWork: work, afterGame: false, waitingFor: null, installFailed: false })
+    busy.whenFree(() => { if (_state.afterWork && !_state.installing) { setState({ afterWork: null }); installNow({ force }) } })
+    return { afterWork: work }
+  }
+  setState({ installing: true, afterGame: false, afterWork: null, waitingFor: null, installFailed: false })
+  logger.info('appUpdater: restarting to install', { version: _state.version || null, force })
   const { app } = require('electron')
-  if (app.isPackaged) setTimeout(() => getAutoUpdater().quitAndInstall(), 400)
+  if (!app.isPackaged) return { installing: true }
+  setTimeout(() => {
+    try {
+      // Silent (/S), and KoZo opens again by itself (--force-run). Without them the step-by-step
+      // installer (nsis oneClick: false) came up as a whole wizard in the middle of an update.
+      getAutoUpdater().quitAndInstall(true, true)
+    } catch (e) { installFailed(e?.message); return }
+    // quitAndInstall quits KoZo on its next turn, and will-quit runs to its end before any timer
+    // here could: still alive 20 s later means KoZo never closed.
+    clearTimeout(installTimer)
+    installTimer = setTimeout(() => installFailed('KoZo did not close'), 20000)
+    installTimer.unref?.()
+  }, 400)
   return { installing: true }
 }
 
 // The Update button (sidebar, the bar at the top, Settings > About): ready = restart into
-// the new version now; still downloading = install the moment it's done; a download that
-// failed = try again, then install.
-function installUpdate() {
+// the new version now (pressed again while it waits for a game: now, `force`); still
+// downloading = install the moment it's done; a download that failed = try again, then install.
+function installUpdate({ force = false } = {}) {
   const st = _state.state
-  if (st === 'ready') return installNow()
+  if (st === 'ready') return installNow({ force: force || !!_state.afterGame })
   if (st === 'downloading') { setState({ wanted: true }); return { whenReady: true } }
   if (st === 'failed') {
     setState({ state: 'downloading', wanted: true, percent: 0 })

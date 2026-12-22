@@ -61,14 +61,16 @@
   background: var(--a);
   color: var(--accent-ink);
   border-color: transparent;
-  /* box-shadow joins the control transition so the hover glow fades in rather
-     than popping — the accent lighting up is the "this is the action" cue. */
+  /* A solid face with a lit top edge and a short shadow under it: it reads as the one
+     thing to press without a colored haze around it. Hover brightens the face. */
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.3);
   transition: var(--t-control), box-shadow var(--dur-base) var(--ease);
 }
 .btnPrimary:hover:not(:disabled):not([aria-disabled='true']) {
-  opacity: 0.88;
-  box-shadow: var(--glow-1);
+  background: color-mix(in srgb, var(--a) 86%, #fff);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.12), 0 3px 8px -3px rgba(0, 0, 0, 0.45);
 }
+.btnPrimary:active:not(:disabled):not([aria-disabled='true']) { transform: translateY(1px); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2); }
 
 .btnSecondary {
   background: transparent;

@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('kozo', {
   // Bumped with every preload/IPC change. The renderer compares it to its own
   // copy (src/components/UpdateBanner.jsx) to spot a main process that is
   // older than the UI it is showing (a dev session that was never restarted).
-  rev: 48,
+  rev: 50,
   // Settings → Appearance → UI scale.
   ui: {
     // The saved look ({ appearance, accent }), read at once before the first render, so
@@ -226,6 +226,9 @@ contextBridge.exposeInMainWorld('kozo', {
       setClient: (c) => ipcRenderer.invoke('drive:setClient', c),
       offer: () => ipcRenderer.invoke('drive:offer'),
       applyOffer: (a) => ipcRenderer.invoke('drive:applyOffer', a),
+      restoreState: () => ipcRenderer.invoke('drive:restoreState'),
+      restoreRetry: () => ipcRenderer.invoke('drive:restoreRetry'),
+      restoreDismiss: () => ipcRenderer.invoke('drive:restoreDismiss'),
       news: () => ipcRenderer.invoke('drive:news'),
       newsSeen: () => ipcRenderer.invoke('drive:newsSeen'),
       checkNews: () => ipcRenderer.invoke('drive:checkNews'),
@@ -255,6 +258,7 @@ contextBridge.exposeInMainWorld('kozo', {
       alertAtLowest: (appid, meta) => ipcRenderer.invoke('deals:alertAtLowest', appid, meta),
       listState: (appid) => ipcRenderer.invoke('deals:listState', appid),
       removeFromList: (appid) => ipcRenderer.invoke('deals:removeFromList', appid),
+      markOwned: (appid, owned) => ipcRenderer.invoke('deals:markOwned', appid, owned),
     },
     // Smart suggestions (services/suggestions.js): the corner card and Settings > General.
     suggestions: {
@@ -295,6 +299,7 @@ contextBridge.exposeInMainWorld('kozo', {
       addUnknownGame: (data) => ipcRenderer.invoke('overlay:addUnknownGame', data),
       neverUnknownGame: (data) => ipcRenderer.invoke('overlay:neverUnknownGame', data),
       openLaunchMiss: () => ipcRenderer.invoke('overlay:openLaunchMiss'),
+      openNotice: (where) => ipcRenderer.invoke('overlay:openNotice', where),
     },
     sgdb: {
       test: (key) => ipcRenderer.invoke('sgdb:test', key),
@@ -317,7 +322,7 @@ contextBridge.exposeInMainWorld('kozo', {
       getVersion: () => ipcRenderer.invoke('app:getVersion'),
       checkForUpdates: () => ipcRenderer.invoke('app:checkForUpdates'),
       updateState: () => ipcRenderer.invoke('app:updateState'),
-      installUpdate: () => ipcRenderer.invoke('app:installUpdate'),
+      installUpdate: (opts) => ipcRenderer.invoke('app:installUpdate', opts),
       whatsNew: () => ipcRenderer.invoke('app:whatsNew'),
       releaseNotes: () => ipcRenderer.invoke('app:releaseNotes'),
       report: (opts) => ipcRenderer.invoke('app:report', opts),

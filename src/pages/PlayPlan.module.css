@@ -661,43 +661,61 @@
 .foDoneRow > .dropAfter::after { top: 0; bottom: 0; width: 4px; right: -8px; }
 
 /* ── Board: Up next / Playing / Done columns ─────────────────── */
-.bd { display: grid; grid-template-columns: repeat(3, minmax(250px, 1fr)); gap: var(--sp-14, 14px); align-items: stretch; }
+/* Three lanes on the page itself: no boxes and no colored bars on top (the maker: do
+   something better). A lane is told by a small dot in its color beside its name; Playing
+   gets the biggest covers and its hours, Done shrinks to a compact list. While a game is
+   dragged over a lane, the lane itself lights up instead of a dashed outline. */
+.bd { display: grid; grid-template-columns: repeat(3, minmax(250px, 1fr)); gap: var(--sp-20); align-items: stretch; }
 .bdCol {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-10);
+  gap: var(--sp-8);
   min-height: 300px;
-  padding: var(--sp-12);
-  border-radius: var(--r-card);
+  /* A box per lane again (the maker: the board read as plain text without them), but no
+     colored bar on top: the dot by the name says which lane it is. */
+  padding: var(--sp-6) var(--sp-10) var(--sp-10);
   background: color-mix(in srgb, var(--surface-2) 80%, transparent);
-  border: 1px solid var(--neutral-border);
-  border-top: 3px solid var(--colc, var(--a));
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
-.bdCol_next { --colc: var(--a); }
+.bdCol.isDrop { outline: none; background: color-mix(in srgb, var(--colc) 7%, var(--surface-2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--colc) 35%, transparent); }
+/* The queue is grey: only Playing and Done have a color of their own, the game's status
+   colors (green, and the blue Finished has everywhere else). */
+.bdCol_next { --colc: var(--text-muted); }
 .bdCol_playing { --colc: var(--status-playing); }
-.bdCol_done { --colc: var(--amber); }
-.bdHead { display: flex; align-items: center; gap: var(--sp-8); min-height: 30px; color: var(--colc); font-weight: 800; font-size: var(--fs-md, 15px); }
-.bdHead .addBtn { height: 28px; }
-.bdHead .foldCount { color: var(--text-secondary); }
-.bdList { display: flex; flex-direction: column; gap: var(--sp-8); flex: 1; }
+.bdCol_done { --colc: var(--status-finished); }
+.bdHead {
+  display: flex; align-items: center; gap: var(--sp-8); height: 38px; padding: 0 2px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary); font-weight: 700; font-size: var(--fs-sm);
+}
+.bdDot { width: 8px; height: 8px; border-radius: 50%; background: var(--colc); flex-shrink: 0; }
+.bdCount { color: var(--text-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bdHead .addBtn { height: 26px; }
+.bdList { display: flex; flex-direction: column; gap: var(--sp-6); flex: 1; }
 .bdCard {
   position: relative;
   display: flex;
   align-items: center;
   gap: var(--sp-10);
-  padding: var(--sp-8);
+  padding: var(--sp-6);
   border-radius: var(--r-md);
   background: var(--surface-1, var(--surface-2));
-  border: 1px solid var(--neutral-border);
+  border: 1px solid var(--border-subtle);
   cursor: grab;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
-.bdCard:hover { border-color: color-mix(in srgb, var(--colc) 50%, var(--neutral-border)); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3); }
-.bd_playing { --colc: var(--status-playing); background: color-mix(in srgb, var(--status-playing) 7%, var(--surface-1, var(--surface-2))); }
-.bd_next { --colc: var(--a); }
-.bd_done { --colc: var(--amber); }
+.bdCard:hover { border-color: var(--neutral-border); background: color-mix(in srgb, var(--surface-1) 85%, var(--text-primary) 5%); }
+.bd_playing { --colc: var(--status-playing); }
+.bd_next { --colc: var(--text-muted); }
+.bd_done { --colc: var(--status-finished); }
 .bdDropped { filter: saturate(0.3) brightness(0.8); }
-.bdCover { position: relative; flex-shrink: 0; width: 54px; aspect-ratio: 2 / 3; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-3); }
+.bdCover { position: relative; flex-shrink: 0; width: 46px; aspect-ratio: 2 / 3; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-3); }
+.bd_playing .bdCover { width: 62px; }
+.bd_done { background: transparent; border-color: transparent; padding: var(--sp-4) var(--sp-6); }
+.bd_done .bdCover { width: 30px; }
+.bd_done .bdName { color: var(--text-secondary); font-weight: 600; }
 .bdCover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .bdNum {
   position: absolute;
@@ -707,10 +725,11 @@
   height: 18px;
   padding: 0 4px;
   border-radius: var(--r-sm);
-  background: var(--a);
-  color: var(--accent-ink);
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
   font-size: var(--fs-2xs);
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -718,22 +737,18 @@
 .bdText { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .bdName { max-width: 100%; color: var(--text-primary); font-weight: 700; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bdSub { max-width: 100%; color: var(--text-muted); font-size: var(--fs-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bdHours { display: inline-flex; align-items: center; gap: 4px; color: var(--status-playing); font-size: var(--fs-2xs); font-weight: 700; }
+.bdHours { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); font-size: var(--fs-2xs); font-weight: 700; font-variant-numeric: tabular-nums; }
 .bdActions { display: flex; flex-direction: column; gap: var(--sp-4); opacity: 0; transition: opacity 0.15s ease; }
 .bdCard:hover .bdActions, .bdCard:focus-within .bdActions, .bdCard[data-gpfocus] .bdActions { opacity: 1; }
 .bdEmpty {
-  flex: 1;
-  min-height: 90px;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--sp-12);
-  border: 1px dashed var(--neutral-border);
-  border-radius: var(--r-md);
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-12) var(--sp-4);
   color: var(--text-muted);
   font-size: var(--fs-xs);
-  text-align: center;
 }
+.bdEmpty b { color: var(--text-secondary); font-weight: 600; }
 .bdList > .dropBefore::before { left: 0; right: 0; height: 3px; top: -5px; }
 .bdList > .dropAfter::after { left: 0; right: 0; height: 3px; bottom: -5px; }
 

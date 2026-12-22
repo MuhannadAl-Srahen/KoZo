@@ -957,7 +957,14 @@ app.whenReady().then(async () => {
     await press('yes')
     check('Google: then it is done', (await waitStep('done')) === 'done', await offerStep())
     const lines = await offerText()
-    check('Google: the end says what was added', /Game List: 2 games added/.test(lines) && /Library: 1 game added/.test(lines) && /Game saves: backups for 1 game/.test(lines), lines)
+    check('Google: the end says what was added', /Game List: 2 games added/.test(lines) && /Library: 1 game added/.test(lines) && /Game saves: .+ downloading in the background/.test(lines), lines)
+    // The saves come down in the background (the maker: 1.5 GB with no way to hide it): the
+    // window is already done, a bar at the top says how far, and its X hides it.
+    let restore = null
+    for (let i = 0; i < 100; i++) { restore = (await ev('window.kozo.api.drive.restoreState()'))?.data; if (restore?.finished || restore?.error) break; await sleep(100) }
+    check('Google: the saves download finishes in the background', restore?.finished && !restore?.error, JSON.stringify(restore))
+    const restoreBar = await ev(`document.querySelector('[data-drive-restore]')?.getAttribute('data-drive-restore') || ''`)
+    check('Google: a bar at the top says the saves are down', restoreBar === 'done', restoreBar)
     const snaps = saveVault.listSnapshots({ id: added?.id, name: added?.name })
     check('Google: the saves are on the right game', snaps.length === 1, snaps.length)
     check('Google: not on the game that has their old id', !saveVault.listSnapshots({ id: seeded[0], name: hereFirst.name }).some(x => x.id === snap.id))
@@ -1351,7 +1358,14 @@ app.whenReady().then(async () => {
       const real = ow2.sendPriceFlash
       let flashes = 0
       ow2.sendPriceFlash = (data) => { flashes++; real(data) }
+      // Outside a game KoZo's message waits until someone is at the PC (notifications.whenPresent:
+      // system idle under 60 s). Nobody touches GitHub's runner, so it waited there and the check
+      // counted 0. Someone is at the PC here.
+      const pm = require('electron').powerMonitor
+      const idle = pm.getSystemIdleTime
+      pm.getSystemIdleTime = () => 0
       await deals.refreshAlerts(); await deals.refreshAlerts()
+      pm.getSystemIdleTime = idle
       ow2.sendPriceFlash = real
       check('Price alert: speaks once when reached', flashes === 1, String(flashes))
     }
@@ -2558,7 +2572,18 @@ app.whenReady().then(async () => {
     await ev(`document.querySelector('[data-update-btn]').click(); true`); await sleep(400)
     b = await btn()
     check('update: a click when ready restarts into it', upd.getState().installing === true && /Updating/.test(b?.text || ''), JSON.stringify(b))
-    await set({ state: 'failed', installing: false, wanted: false })
+    // Waiting for a game: the button and the bar say so, and a click restarts now (a player pressed
+    // Restart a few times while KoZo waited for a game, and nothing on screen changed).
+    await set({ state: 'ready', installing: false, afterGame: true, waitingFor: 'Smoke Wait Game' })
+    b = await btn()
+    const bar = await ev(`(() => { const d = document.querySelector('[data-update-bar]'); return d ? { kind: d.dataset.updateBar, text: d.innerText } : null })()`)
+    check('update: waiting for a game names it and offers Restart anyway', /Restart anyway/.test(b?.text || '') && /Smoke Wait Game/.test(b?.text || '') && bar?.kind === 'after-game' && /Smoke Wait Game/.test(bar.text) && /Restart anyway/.test(bar.text), JSON.stringify({ b, bar }))
+    await ev(`document.querySelector('[data-update-restart]')?.click(); true`); await sleep(400)
+    check('update: Restart anyway restarts now', upd.getState().installing === true && upd.getState().afterGame === false, JSON.stringify(upd.getState()))
+    await set({ state: 'ready', installing: false, afterGame: false, installFailed: true })
+    const failedBar = await ev(`document.querySelector('[data-update-bar]')?.innerText || ''`)
+    check("update: a restart that failed says so and offers Try again", /couldn't restart/i.test(failedBar) && /Try again/.test(failedBar), failedBar)
+    await set({ state: 'failed', installing: false, wanted: false, installFailed: false })
     b = await btn()
     check('update: a stopped download says try again', !!b && /Try again/i.test(b.text), JSON.stringify(b))
     await set({ state: 'idle', version: null, installing: false, wanted: false })
@@ -3077,12 +3102,43 @@ app.whenReady().then(async () => {
       await ev(`document.querySelector('[data-deal-steam-hit="900099"]').click(); true`); await sleep(800)
       p = await panel()
       check('Price history: with no key it points to SteamDB, asks for no key, and the prices still show', p?.state === 'nokey' && /SteamDB/.test(p.text) && !/\bkey\b/i.test(p.text) && await ev(`/Where to buy/i.test(document.querySelector('[role=dialog]').innerText)`), JSON.stringify(p))
+      // Issue #62: the US store's prices say so in the title and name the price here today.
+      await escape()
+      history = { state: 'ok', points: [step(300, 1999), step(10, 999, 50)], usPrices: true, here: { final: 359, original: 599, pct: 40, finalText: '$3.59' }, sample: '$9.99', currency: 'USD', now: Date.now(), source: 'https://isthereanydeal.com' }
+      await ev(`document.querySelector('[data-deal-steam-hit="900099"]').click(); true`); await sleep(800)
+      p = await panel()
+      check("Price history: US prices are named in the title, with Steam's price here now", p?.state === 'ok' && /US store/i.test(p.text) && /Here Steam asks \$3\.59 \(40% off\) now/.test(p.text), p?.text)
+      // KoZo's own prices where IsThereAnyDeal has none: no IsThereAnyDeal credit then.
+      await escape()
+      history = { state: 'ok', points: [step(20, 599), step(3, 359, 40)], usPrices: false, own: true, since: ago(20), sample: '$3.59', currency: null, now: Date.now(), source: null }
+      await ev(`document.querySelector('[data-deal-steam-hit="900099"]').click(); true`); await sleep(800)
+      p = await panel()
+      check("Price history: KoZo's own prices say so, and no other source", p?.state === 'ok' && /Prices KoZo saw on Steam here since/.test(p.text) && !/IsThereAnyDeal/.test(p.text) && (p.line.match(/V/g) || []).length === 1, p?.text)
     }
     deals.priceHistory = realHistory; deals.gamePrices = realPrices
     await escape()
     await type(''); await sleep(500)
     n = await names()
     check('Discounts search: clearing shows every deal again', ['Quiet Farm', 'Smoke Racer Deluxe', 'Speedy Puzzle'].every(x => n.includes(x)) && await ev(`!document.querySelector('[data-deals-steam]')`), n.join(' | '))
+    // "I own this" (right-click a deal): kept in deals_owned, with Undo (services/ownedGames.js).
+    {
+      const ownedNow = () => require(path.join(root, 'electron', 'services', 'ownedGames.js')).marked()
+      const menuText = await ev(`(async () => {
+        const card = document.querySelector('[data-deal-card="900003"]')
+        if (!card) return 'no card'
+        card.scrollIntoView({ block: 'center' }); await new Promise(r => setTimeout(r, 250))
+        const b = card.getBoundingClientRect()
+        card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: b.left + b.width / 2, clientY: b.top + 40 }))
+        await new Promise(r => setTimeout(r, 300))
+        const item = [...document.querySelectorAll('[role=menu] button, [role=menu] [role=menuitem]')].find(x => /I own this/.test(x.innerText))
+        if (!item) return 'no item: ' + (document.querySelector('[role=menu]')?.innerText || 'no menu')
+        item.click(); return 'clicked'
+      })()`); await sleep(800)
+      const bar = await ev(`document.querySelector('[data-undo-bar]')?.innerText || ''`)
+      check('Discounts: "I own this" marks the game yours and offers Undo', menuText === 'clicked' && ownedNow().includes(900003) && /Quiet Farm won't show in Discounts again/.test(bar), JSON.stringify({ menuText, owned: ownedNow(), bar }))
+      await ev(`[...document.querySelectorAll('[data-undo-bar] button')].find(b => /Undo/.test(b.innerText))?.click(); true`); await sleep(800)
+      check('Discounts: Undo takes "I own this" back', !ownedNow().includes(900003), JSON.stringify(ownedNow()))
+    }
     // The window takes a game off the Game List too (the maker's ask), and then offers Add again.
     const listDb = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
     require(path.join(root, 'electron', 'db', 'queries', 'gameList.js')).addGameListItem({ steam_app_id: 900001, name: 'Need for Speed™ Heat', status: 'want_to_play' })

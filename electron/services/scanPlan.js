@@ -13,6 +13,7 @@
 // A tool or an uncertain file is never set as the game file by itself (the user's rule: a
 // wrong file is worse than none), and the user's own pick always wins.
 
+const path = require('path')
 const { sameGameFolder, isHelperExe } = require('./pcScanner')
 const { nameKey } = require('./steamGridDb')
 
@@ -45,8 +46,16 @@ function planChanges(result, row, { exists = () => false, driveGone = () => fals
   const rowChoice = rowExe ? choices.find(c => low(c.exe_name) === rowExe) : null
   const root = result.game_root || result.install_path
   const fromFiles = result.detected_type === 'Cracked'
-  const folderThere = !!row.install_path && exists(row.install_path)
   const same = !!row.install_path && (sameGameFolder(row.install_path, result.install_path) || sameGameFolder(row.install_path, root))
+  // A moved game can leave its old folder behind with leftovers: the maker moved God of War
+  // Ragnarök from C:\Games to D:\Games, and the C: folder kept _Redist (QuickSFV.EXE), exec and a
+  // bypass folder. Counting that as "the folder is there", the scan only set it installed in the
+  // old folder and the install check flagged it again a minute later, over and over. A game KoZo
+  // already found missing keeps its old folder only while its game file is in it, or the scan
+  // found that file there.
+  const folderExists = !!row.install_path && exists(row.install_path)
+  const fileAtRow = !!rowExe && exists(path.join(row.install_path, row.exe_name))
+  const folderThere = folderExists && (!!row.is_installed || fileAtRow || (same && (!!rowChoice || !rowExe)))
   const offline = !!row.install_path && !folderThere && driveGone(row.install_path)
   // Where the row should point: the folder of its own game file when the scan saw that file.
   const newPath = rowChoice ? (fromFiles ? rowChoice.dir : root) : result.install_path
@@ -63,9 +72,11 @@ function planChanges(result, row, { exists = () => false, driveGone = () => fals
   }
 
   if (archived) offer.restore = true
-  const moved = !folderThere && !offline && !auto.folder && low(newPath) !== low(row.install_path)
+  // Never into a folder inside its own (the leftovers' _Redist).
+  const moved = !folderThere && !offline && !auto.folder && !same && low(newPath) !== low(row.install_path)
   if (hasGame && (moved || (archived && !same))) offer.folder = { from: row.install_path || '', to: newPath }
-  if (hasGame && !row.is_installed && !auto.installed && !auto.folder && !offline) offer.installed = true
+  // "Installed again" alone keeps the old folder, so only when the game is there, or with the new folder.
+  if (hasGame && !row.is_installed && !auto.installed && !auto.folder && !offline && (folderThere || offer.folder)) offer.installed = true
 
   // A better game file: only a sure one, never over a file the user starts the game from.
   const pick = choices.find(c => low(c.exe_name) === low(result.exe_name))

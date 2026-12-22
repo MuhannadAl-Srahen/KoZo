@@ -24,60 +24,47 @@
 .periodBtnActive { composes: btnActive from '../styles/controls.module.css'; }
 .periodBtnActive:hover { background: var(--ab); }
 
-/* ── Highlight cards ───────────────────────────────────────── */
-/* auto-fit, not a hard 5 columns: at the 960px window minimum five cards leave
-   ~130px each and the labels spill out of their own card. */
+/* ── The period's numbers ──────────────────────────────────── */
+/* A box per number: the label with a quiet icon on top, the number under it. No color per
+   tile (the maker's "made by AI" review), but boxes, so the page doesn't read as plain text. */
 .highlights {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: var(--sp-10);
   margin-bottom: var(--sp-12);
   contain: layout style;
 }
 
 .hlCard {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-12);
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  padding: var(--sp-12) var(--sp-16);
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-  padding: var(--sp-12) var(--sp-16);
   transition: var(--t-border);
 }
+.hlCard:hover { border-color: var(--neutral-border); }
 
-/* Hover sharpens toward the card's OWN hue — every tint below derives from the
-   one --hl-color set inline on the card. */
-.hlCard:hover { border-color: color-mix(in srgb, var(--hl-color, var(--a)) 32%, transparent); }
-
-/* --hl-color is set inline per card (accent / info / warning / success /
-   on-hold), so the tint and the border derive from one value instead of three
-   hand-mixed hex strings. */
-.hlIcon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-card);
-  color: var(--hl-color, var(--a));
-  background: color-mix(in srgb, var(--hl-color, var(--a)) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--hl-color, var(--a)) 24%, transparent);
+.hlLabel {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  gap: var(--sp-6);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.hlLabel svg { flex-shrink: 0; color: var(--text-muted); }
 
-.hlBody {
-  flex: 1;
-  min-width: 0;
-}
-
-/* The VALUE carries the card's hue at full strength — the number is the HUD
-   readout, the label underneath stays quiet. */
 .hlValue {
-  font-size: clamp(var(--fs-lg), 1.5vw, var(--fs-2xl));
-  font-weight: 500;
-  color: var(--hl-color, var(--text-primary));
+  font-size: clamp(var(--fs-lg), 1.6vw, var(--fs-2xl));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   line-height: var(--lh-tight);
   overflow: hidden;
@@ -85,16 +72,8 @@
   white-space: nowrap;
 }
 
-.hlLabel {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  margin-top: 1px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ── Sections ──────────────────────────────────────────────── */
+/* One box per section, like every other page's panels. */
 .section {
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -185,21 +164,15 @@
   width: 100%;
   max-width: clamp(9px, 1.7vw, 26px);
   min-height: 4px;
-  background: linear-gradient(180deg, var(--a) 0%, var(--ab) 100%);
+  /* Flat and quiet: the accent is kept for the one bar that matters (today, or the one picked). */
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
   border-radius: var(--r-sm) var(--r-sm) var(--r-xs) var(--r-xs);
-  transition: height var(--dur-slow) var(--ease),
-              filter var(--dur-base) var(--ease),
-              transform var(--dur-fast) var(--ease),
-              box-shadow var(--dur-base) var(--ease);
+  transition: height var(--dur-slow) var(--ease), background var(--dur-base) var(--ease);
   transform-origin: bottom center;
 }
 
-/* Hover lifts + brightens the bar itself (not a surrounding box); the glow marks
-   the one bar under the cursor — light means life. */
 .chartCol:not(.chartColStatic):hover .chartBar {
-  filter: brightness(1.22);
-  transform: scaleX(1.12);
-  box-shadow: var(--glow-1);
+  background: color-mix(in srgb, var(--text-primary) 34%, transparent);
 }
 
 /* Empty days: a faint stub so the column still reads on the timeline */
@@ -208,15 +181,13 @@
   background: var(--surface-3);
 }
 
-.chartBarToday {
-  box-shadow: 0 0 0 1.5px var(--a), 0 0 8px -2px var(--a);
-}
+.chartBarToday { background: var(--a); }
+.chartCol:not(.chartColStatic):hover .chartBarToday { background: var(--a); filter: brightness(1.1); }
 
-/* Selected day → solid, brighter bar with a ring + glow; clearly the bar, not a box */
+/* The picked bar: the accent with a thin ring in the text color, no glow. */
 .chartBarSel {
   background: var(--a);
-  filter: brightness(1.12);
-  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--a), var(--glow-1);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--text-primary);
 }
 
 /* Fixed height, so the 30-day view can blank four labels out of five without
@@ -234,75 +205,6 @@
 
 .chartLabelToday { color: var(--a); font-weight: 500; }
 .chartLabelSel   { color: var(--text-secondary); font-weight: 500; }
-
-/* ── Horizontal bars (playtime by game) ────────────────────── */
-.hbars {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-10);
-}
-
-.hbar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.hbarMeta {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-8);
-}
-
-/* Rank digits read as muted HUD counters — tabular so 1 and 10 line up. */
-.hbarRank {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-  width: 16px;
-  flex-shrink: 0;
-}
-
-.hbarName {
-  font-size: var(--fs-md);
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-  min-width: 0;
-}
-
-.hbarTime {
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-
-/* Only the #1 row earns the bright readout — one highlight per surface. */
-.hbarTimeTop {
-  color: var(--text-accent-bright);
-  font-weight: 600;
-}
-
-.hbarTrack {
-  height: 5px;
-  background: var(--surface-3);
-  border-radius: var(--r-pill);
-  overflow: hidden;
-}
-
-/* Dim tail brightening into full accent at the leading edge — the same meter
-   language as the activity chart, fully accent-derived. */
-.hbarFill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--ab), var(--a));
-  border-radius: var(--r-pill);
-  min-width: 3px;
-  transition: width var(--dur-slower) var(--ease);
-}
 
 /* ── Achievement list ──────────────────────────────────────── */
 .achList {
@@ -325,8 +227,7 @@
   width: 32px;
   height: 32px;
   border-radius: var(--r-md);
-  background: var(--ad);
-  border: 1px solid var(--ab);
+  background: var(--surface-3);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -362,7 +263,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   gap: var(--sp-12);
-  margin-top: var(--sp-12);
+  margin-top: 0;
   contain: layout style;
 }
 
@@ -399,9 +300,9 @@
 
 .rankVal {
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--a);
+  color: var(--text-primary);
   flex-shrink: 0;
 }
 
@@ -409,11 +310,3 @@
 /* A full ghost of the real layout, not a lone spinner: the page has a fixed
    shape, so nothing moves when the data lands. */
 .ghostHead { margin-bottom: var(--sp-12); }
-
-.ghostBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-6);
-  flex: 1;
-  min-width: 0;
-}

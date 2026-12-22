@@ -1,0 +1,102 @@
+/* Playtime by game as blocks of art (PlaytimeTreemap.jsx). The blocks are placed by script;
+   this only draws them. No colors of their own: the game's art is the color. */
+.map {
+  position: relative;
+  width: 100%;
+  contain: layout style;
+}
+
+.tile {
+  position: absolute;
+  display: block;
+  overflow: hidden;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  color: var(--on-art);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 2px 8px -4px rgba(0, 0, 0, 0.6);
+}
+
+.art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+  transition: transform var(--dur-slow) var(--ease), filter var(--dur-base) var(--ease);
+}
+.tile:hover .art { transform: scale(1.04); filter: brightness(1.1); }
+.tile:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; }
+
+/* Dark at the top for the name and at the bottom for the time, clear in the middle. */
+.shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0) 38%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0) 55%);
+  pointer-events: none;
+}
+
+.name {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.25;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* A narrow block: the name runs down its side, like a book's spine. */
+.nameTall {
+  top: 10px;
+  left: auto;
+  right: 50%;
+  bottom: 34px;
+  transform: translateX(50%);
+  writing-mode: vertical-rl;
+  -webkit-line-clamp: 1;
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.time {
+  position: absolute;
+  left: 12px;
+  bottom: 9px;
+  right: 10px;
+  font-size: var(--time, 20px);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+/* A small block: tighter edges and one line of name, so the name never runs into the time. */
+.compact .name { top: 7px; left: 8px; right: 8px; font-size: var(--fs-xs); -webkit-line-clamp: 1; }
+.compact .nameTall { left: auto; right: 50%; bottom: 30px; }
+.compact .time { left: 8px; right: 6px; bottom: 7px; }
+
+/* The games past the eighth, together. */
+.more {
+  cursor: default;
+  background: var(--surface-3);
+  color: var(--text-secondary);
+}
+.more .shade { display: none; }
+.more .time { color: var(--text-primary); }

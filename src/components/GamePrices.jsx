@@ -36,12 +36,19 @@ function StoreRow({ Icon, store, price, was, pct, url }) {
   )
 }
 
+// Why there's no alert to set: you already have the game (deals.gamePrices ownedHow).
+const OWNED_NOTE = {
+  library: "This game is in your Library, so there's no price to watch.",
+  steam: "This game is on your Steam account, so there's no price to watch.",
+  marked: "You said you own this game, so there's no price to watch.",
+}
+
 function PriceAlert({ data, busy, error, onSet, onRemove }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState('')
   const [wrong, setWrong] = useState(false)
 
-  if (data.owned) return <p className={s.note}>This game is in your Library, so there's no price to watch.</p>
+  if (data.owned) return <p className={s.note}>{OWNED_NOTE[data.ownedHow] || OWNED_NOTE.library}</p>
   if (!data.price) return <p className={s.note}>Steam shows no price for this game yet, so there's nothing to watch.</p>
 
   function submit(e) {

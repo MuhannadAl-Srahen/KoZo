@@ -96,15 +96,26 @@ function useAutoClose(onDismiss, ms) {
 // must not re-take the mouse — close() has already handed clicks back to the
 // game, and with the window staying visible between in-session toasts a stale
 // capture would be an invisible click-swallowing rectangle over the game.
-function toastInteractions(close, leaving = false, hoverId = null) {
+function toastInteractions(close, leaving = false, hoverId = null, open = null) {
   return {
     onMouseEnter: () => { if (!leaving) { hoveredToastId = hoverId; setInteractive(true) } },
     onMouseLeave: () => {
       if (hoveredToastId === hoverId) hoveredToastId = null
       setInteractive(false)
     },
-    onClick: close,
+    onClick: () => {
+      if (open) { try { window.kozo?.api?.overlay?.openNotice?.(open) } catch {} }
+      close()
+    },
   }
+}
+
+// News outside a game (a release, a price, a sale: services/notifications.js) is KoZo's own
+// toast now, not a Windows notification (the maker: "the KoZo one is much better"). It comes
+// once you're at the PC, stays 20 s instead of 10, and a click opens the page it's about.
+const newsMs = (toast) => (toast.away ? 20000 : 10000)
+function OpenHint({ toast }) {
+  return toast.open ? <span className={s.toastOpen}>Open</span> : null
 }
 
 // ── Colors: each kind of notification has its own (the maker: "each achievement with a
@@ -473,15 +484,16 @@ function LaunchMissToast({ toast, onDismiss }) {
 // shows. This is a toast rather than an OS notification on purpose (§6).
 
 function ReleaseToast({ toast, onDismiss }) {
-  const { leaving, close, hoverId } = useAutoClose(onDismiss, 10000)
+  const { leaving, close, hoverId } = useAutoClose(onDismiss, newsMs(toast))
   const games = toast.games || []
   const one = games.length === 1 ? games[0] : null
   return (
     <div className={`${s.toast} ${s.releaseToast} ${leaving ? s.toastOut : s.toastIn}`}
-      {...toneProps('release')} {...toastInteractions(close, leaving, hoverId)}>
+      {...toneProps('release')} {...toastInteractions(close, leaving, hoverId, toast.open)}>
       <div className={s.toastHeader}>
         <IconCalendarEvent size={11} stroke={2} style={{ color: 'var(--a)', flexShrink: 0 }} />
         <span className={s.toastHeaderText}>Out Now</span>
+        <OpenHint toast={toast} />
       </div>
       <div className={s.toastBody}>
         {/* Cover art like "Now Playing"; the calendar icon only when there's none. */}
@@ -512,16 +524,17 @@ function ReleaseToast({ toast, onDismiss }) {
 
 // A game reached the price the user set (Discounts).
 function PriceToast({ toast, onDismiss }) {
-  const { leaving, close, hoverId } = useAutoClose(onDismiss, 10000)
+  const { leaving, close, hoverId } = useAutoClose(onDismiss, newsMs(toast))
   const games = toast.games || []
   const one = games.length === 1 ? games[0] : null
   const art = games.find(g => g.artUrl)
   return (
     <div className={`${s.toast} ${s.releaseToast} ${leaving ? s.toastOut : s.toastIn}`}
-      {...toneProps('price')} {...toastInteractions(close, leaving, hoverId)}>
+      {...toneProps('price')} {...toastInteractions(close, leaving, hoverId, toast.open)}>
       <div className={s.toastHeader}>
         <IconTag size={11} stroke={2} style={{ color: 'var(--a)', flexShrink: 0 }} />
         <span className={s.toastHeaderText}>At your price</span>
+        <OpenHint toast={toast} />
       </div>
       <div className={s.toastBody}>
         {art
@@ -544,20 +557,20 @@ function PriceToast({ toast, onDismiss }) {
   )
 }
 
-// Other news that reaches a game (services/notifications.js; outside a game it is a Windows
-// notification): a release tomorrow, a new release date, games on your list on sale, a new
-// lowest price. { kind, header, title, body, artPath, artUrl }.
+// Other news (services/notifications.js): a release tomorrow, a new release date, games on
+// your list on sale, a new lowest price. { kind, header, title, body, artPath, artUrl, open, away }.
 const NOTICE_ICONS = { reminder: IconCalendarEvent, date: IconCalendarEvent, sale: IconTag, lowest: IconTrendingDown }
 function NoticeToast({ toast, onDismiss }) {
-  const { leaving, close, hoverId } = useAutoClose(onDismiss, 10000)
+  const { leaving, close, hoverId } = useAutoClose(onDismiss, newsMs(toast))
   const Icon = NOTICE_ICONS[toast.kind] || IconCalendarEvent
   const hasArt = toast.artPath || toast.artUrl
   return (
     <div className={`${s.toast} ${s.releaseToast} ${leaving ? s.toastOut : s.toastIn}`}
-      {...toneProps(toast.kind === 'sale' || toast.kind === 'lowest' ? 'price' : 'release')} {...toastInteractions(close, leaving, hoverId)}>
+      {...toneProps(toast.kind === 'sale' || toast.kind === 'lowest' ? 'price' : 'release')} {...toastInteractions(close, leaving, hoverId, toast.open)}>
       <div className={s.toastHeader}>
         <Icon size={11} stroke={2} style={{ color: 'var(--a)', flexShrink: 0 }} />
         <span className={s.toastHeaderText}>{toast.header}</span>
+        <OpenHint toast={toast} />
       </div>
       <div className={s.toastBody}>
         {hasArt

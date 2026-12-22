@@ -400,6 +400,8 @@
 /* ── Stat grid ─────────────────────────────────────────────── */
 /* auto-fit + minmax: three hard columns squeezed the "Most played" game name to
    nothing at 960px and stretched each card past 500px on an ultrawide. */
+/* A box per number: the label with a quiet icon, then the number. No color per tile (the
+   maker's "made by AI" review), but boxes: without them the page read as plain text. */
 .statGrid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -410,15 +412,15 @@
 @container (max-width: 520px)  { .statGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .statCard {
   display: flex;
-  align-items: center;
-  gap: var(--sp-12);
+  flex-direction: column;
+  gap: var(--sp-6);
+  min-width: 0;
   /* Solid, not blurred: this card scrolls, and backdrop-filter on scrolling
      content is the documented scroll-perf killer. */
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--r-card);
   padding: var(--sp-12) var(--sp-14, 14px);
-  min-width: 0;
 }
 .statIcon {
   width: 34px;
@@ -434,8 +436,9 @@
   min-width: 0;
 }
 .statValue {
-  font-size: var(--fs-lg);
-  font-weight: 600;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   white-space: nowrap;
@@ -443,28 +446,37 @@
   text-overflow: ellipsis;
 }
 .statLabel {
-  font-size: var(--fs-xs);
-  color: var(--text-secondary);
-  margin-top: 1px;
-}
-
-/* ── Two columns: progress on the left, your games on the right ── */
-.columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr);
-  gap: var(--sp-16);
-  align-items: start;
-}
-@container (max-width: 980px) { .columns { grid-template-columns: minmax(0, 1fr); } }
-.colMain,
-.colSide {
   display: flex;
-  flex-direction: column;
-  gap: var(--sp-16);
-  min-width: 0;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.statLabel svg { flex-shrink: 0; }
 
-/* One card language for every panel below the hero. */
+/* ── The cards under the stats: two even columns the browser balances ── */
+/* Two fixed columns always left one of them half empty: which cards show depends on the
+   profile (a pinned showcase adds Most played, no plays hides genres), so the left stood
+   empty on the maker's profile and the right on another. A multi-column flow puts each card
+   whole in the column that keeps both about the same height, whatever shows. */
+.columns {
+  column-count: 2;
+  column-gap: var(--sp-16);
+}
+@container (max-width: 980px) { .columns { column-count: 1; } }
+.colMain,
+.colSide { display: contents; }
+.colMain > *,
+.colSide > * {
+  break-inside: avoid;
+  margin-bottom: var(--sp-16);
+}
+.columns + [data-badges] { margin-top: 0; }
+
+/* One box language for every panel below the hero. */
 .card {
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -489,7 +501,7 @@
   letter-spacing: 0.07em;
   color: var(--text-secondary);
 }
-.cardTitle svg { color: var(--a); }
+.cardTitle svg { color: var(--text-muted); }
 .cardNote {
   margin-left: auto;
   font-size: var(--fs-xs);
@@ -698,11 +710,14 @@
   overflow: hidden;
   min-width: 0;
 }
+/* Flat, and quiet: only the first row's bar is in the accent. */
 .barFill {
   height: 100%;
   border-radius: var(--r-pill);
-  background: linear-gradient(90deg, var(--a), var(--text-accent-bright));
+  background: color-mix(in srgb, var(--text-primary) 30%, transparent);
 }
+.topRow:first-child .barFill,
+.genreRow:first-child .barFill { background: var(--a); }
 
 /* ── Top genres ────────────────────────────────────────────── */
 .genreList {
@@ -839,10 +854,11 @@
 .xpCard {
   /* The page's headline card: accent-tinted base + radial wash. Both layers
      derive from var(--a), so a custom accent re-tints the whole hero. */
+  /* Your level is the thing to look at: a faint wash of the accent from one corner, no glow. */
   background:
-    radial-gradient(130% 150% at 0% 0%, var(--ad), transparent 55%),
-    var(--surface-accent);
-  border: 1px solid var(--ab);
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--a) 9%, transparent), transparent 60%),
+    var(--surface-2);
+  border: 1px solid var(--border);
   border-radius: var(--r-card);
   padding: var(--sp-16) var(--sp-20);
   min-height: 220px;
@@ -1008,7 +1024,7 @@
 .xpBarFill {
   height: 100%;
   border-radius: var(--r-sm);
-  background: linear-gradient(90deg, var(--a), var(--text-accent-bright));
+  background: var(--a);
   transition: width var(--dur-once) var(--ease-out);
 }
 
@@ -1112,10 +1128,9 @@
    icon + label, then the XP, then the detail line. */
 .xpSource {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--sp-6);
+  grid-template-columns: minmax(0, 1fr);
   row-gap: 2px;
-  align-items: center;
+  align-content: start;
   background: var(--surface-3);
   border: 1px solid var(--border);
   border-radius: var(--r-input);
@@ -1128,7 +1143,7 @@
   flex-shrink: 0;
 }
 .xpSourceLabel {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
   font-size: var(--fs-xs);
   color: var(--text-secondary);
