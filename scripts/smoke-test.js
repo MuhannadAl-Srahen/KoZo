@@ -1358,7 +1358,14 @@ app.whenReady().then(async () => {
       const real = ow2.sendPriceFlash
       let flashes = 0
       ow2.sendPriceFlash = (data) => { flashes++; real(data) }
+      // Outside a game KoZo's message waits until someone is at the PC (notifications.whenPresent:
+      // system idle under 60 s). Nobody touches GitHub's runner, so it waited there and the check
+      // counted 0. Someone is at the PC here.
+      const pm = require('electron').powerMonitor
+      const idle = pm.getSystemIdleTime
+      pm.getSystemIdleTime = () => 0
       await deals.refreshAlerts(); await deals.refreshAlerts()
+      pm.getSystemIdleTime = idle
       ow2.sendPriceFlash = real
       check('Price alert: speaks once when reached', flashes === 1, String(flashes))
     }
