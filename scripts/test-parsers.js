@@ -3217,6 +3217,40 @@ async function priceHistoryTests() {
 }
 
 // The site's visit counter and the privacy page must say the same thing (site/js/count.js).
+// A key written twice in one object makes Google drop the whole block (Search Console:
+// "Duplicate unique property", the home page's sameAs on 2026-12-23). JSON.parse keeps the last
+// one without a word, so the keys are counted by hand.
+function jsonDuplicateKeys(text) {
+  const dup = [], stack = []
+  let i = 0, expectKey = false
+  while (i < text.length) {
+    const c = text[i]
+    if (c === '"') {
+      let j = i + 1, s = ''
+      while (j < text.length && text[j] !== '"') { if (text[j] === '\\') j++; s += text[j]; j++ }
+      const top = stack[stack.length - 1]
+      if (top && top.obj && expectKey) { if (top.keys.has(s)) dup.push(s); top.keys.add(s); expectKey = false }
+      i = j + 1; continue
+    }
+    if (c === '{') { stack.push({ obj: true, keys: new Set() }); expectKey = true }
+    else if (c === '[') stack.push({ obj: false })
+    else if (c === '}' || c === ']') stack.pop()
+    else if (c === ',') expectKey = !!stack[stack.length - 1]?.obj
+    i++
+  }
+  return dup
+}
+function siteStructuredDataTests() {
+  const fs = require('fs')
+  const dir = path.join(__dirname, '..', 'site')
+  check('site: the duplicate key finder finds one', jsonDuplicateKeys('{"a": 1, "b": {"a": 2}, "a": [3]}').join() === 'a' && !jsonDuplicateKeys('{"a": "x,\\"a\\"", "b": [{"a": 1}, {"a": 2}]}').length)
+  for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.html'))) {
+    const blocks = [...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => m[1])
+    const dups = blocks.flatMap(jsonDuplicateKeys)
+    check(`site: ${f}'s structured data names each property once`, blocks.every(b => { try { JSON.parse(b); return true } catch { return false } }) && !dups.length, dups.join(', '))
+  }
+}
+
 function siteCounterTests() {
   const fs = require('fs')
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'site', f), 'utf8')
@@ -3233,6 +3267,7 @@ function siteCounterTests() {
   steamHoursTests()
   reportTests()
   siteCounterTests()
+  siteStructuredDataTests()
   await priceHistoryTests()
   repackLayoutTests()
   await phonePrefsTests()
