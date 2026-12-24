@@ -16,8 +16,8 @@
 // - Restore REPLACES a save folder with the snapshot (staged, verified, then
 //   swapped), so nothing the game wrote later is left mixed in.
 // - Smart history for automatic snapshots (prunePolicy), manual ones are kept.
-// - Logs, caches, crash dumps and videos inside a save folder are left out
-//   (saveDetect.isJunk); nothing is written when the drive is nearly full.
+// - Logs, caches, shaders, crash dumps, videos and the game's own art inside a save
+//   folder are left out (saveDetect.onlySaves), and a restore leaves them where they are; nothing is written when the drive is nearly full.
 // - Off-PC copies: a folder the user picks (backupCopy.js, using the mirror
 //   below) and Google Drive (googleDrive.js). The older `save_mirror_dir`
 //   still works when it was set.
@@ -28,7 +28,7 @@ const zlib   = require('zlib')
 const crypto = require('crypto')
 const logger = require('../logger')
 
-const { isJunk } = require('./saveDetect')
+const { isJunk, onlySaves, JUNK_RULES } = require('./saveDetect')
 const MIN_FREE = 2 * 1024 ** 3
 const BIG_FILE = 256 * 1024 ** 2
 
@@ -109,7 +109,10 @@ function mirrorWrite(abs) {
     logger.warn('saveVault: second copy failed', { message: e.message })
   }
 }
+// Google Drive only drops what KoZo deleted here on purpose (googleDrive.noteDeleted).
+function noteDeleted(abs, all = false) { try { require('./googleDrive').noteDeleted(path.relative(backupRoot(), abs), all) } catch {} }
 function mirrorDelete(abs) {
+  noteDeleted(abs)
   const dest = mirrorPathOf(abs)
   if (dest) { try { fs.rmSync(dest, { force: true }) } catch {} }
 }
@@ -143,7 +146,7 @@ function listSourceFiles(sources) {
     }
     walk(src, '')
   })
-  return out
+  return onlySaves(out)
 }
 
 function hashFile(abs) {
@@ -323,6 +326,11 @@ function sameContent(a, b) {
   return b.files.every(f => set.has(key(f)))
 }
 
+// A file that couldn't be read (another program holds it) goes in as the last restore point had
+// it, marked `old`: without it the newest backup had everything but the save itself, and
+// restoring that took the save away. hasNewer asks for another backup while one is marked.
+const lastCopy = (f, k) => ({ s: f.s, p: f.p, h: k.h, n: k.n, m: k.m, old: 1 })
+
 // Back up `sources` (absolute folders or files) for `game`. reason: manual |
 // before-play | after-play | before-restore. Returns the snapshot summary, or
 // { skipped } when there was nothing to store.
@@ -361,8 +369,9 @@ function snapshot(game, sources, reason = 'manual', opts = {}) {
     else {
       try { h = storeBlob(vault, f.abs, !!opts.fast) }
       catch (e) {
-        // A file the game holds locked (rare for saves): skip it, say so.
+        // A file the game holds locked (rare for saves): its last copy, and say so.
         logger.warn(`saveVault: could not read ${f.abs}`, { message: e.message })
+        if (k && fs.existsSync(f.abs) && fs.existsSync(blobPath(vault, k.h))) { entries.push(lastCopy(f, k)); bytes += k.n }
         continue
       }
     }
@@ -441,7 +450,36 @@ async function listSourceFilesAsync(sources) {
     }
     await walk(sources[s], '')
   }
-  return out
+  return onlySaves(out)
+}
+
+// A restore swaps the whole save folder, so what backups leave out (shaders, caches, the
+// game's pictures, files over 256 MB) went with the old one, and no backup had it. Moved
+// into the restored folder instead. What a backup would keep stays behind: the restore
+// point decides about those. Returns how many were moved.
+async function keepLeftOut(old, src) {
+  const saves = new Set((await listSourceFilesAsync([old])).map(f => f.p))
+  const breathe = breatheEvery()
+  let moved = 0
+  const walk = async (dir, rel) => {
+    let entries = []
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }) } catch { return }
+    for (const e of entries) {
+      const r = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) { await walk(path.join(dir, e.name), r); continue }
+      if (!e.isFile() || saves.has(r)) continue
+      const dest = path.join(src, ...r.split('/'))
+      try {
+        if (await fs.promises.access(dest).then(() => true, () => false)) continue
+        await fs.promises.mkdir(path.dirname(dest), { recursive: true })
+        await fs.promises.rename(path.join(dir, e.name), dest)
+        moved++
+      } catch (err) { logger.warn(`saveVault: could not keep ${r} through a restore`, { message: err.message }) }
+      await breathe()
+    }
+  }
+  await walk(old, '')
+  return moved
 }
 
 // Every restore point of a vault, whole, newest first, and how many could not be read.
@@ -477,6 +515,7 @@ async function mirrorWriteAsync(abs) {
   }
 }
 async function mirrorDeleteAsync(abs) {
+  noteDeleted(abs)
   const dest = mirrorPathOf(abs)
   if (dest) await fs.promises.rm(dest, { force: true }).catch(() => {})
 }
@@ -514,6 +553,7 @@ async function takeSnapshot(game, sources, reason, opts) {
   if (prev) for (const f of prev.files) known.set(`${prev.sources[f.s]}|${f.p}`.toLowerCase(), f)
   const exists = (p) => fs.promises.access(p).then(() => true, () => false)
   const hashes = new Array(files.length).fill(null)
+  const last = new Map()
   const todo = []
   for (let i = 0; i < files.length; i++) {
     const f = files[i]
@@ -529,13 +569,28 @@ async function takeSnapshot(game, sources, reason, opts) {
     const r = await require('./vaultWorker').storeInWorker({ vault, files: todo, fast: !!opts.fast, deadline, mirrorBlobs })
     if (r.tooSlow) return { skipped: 'too_slow' }
     for (const [i, h] of Object.entries(r.hashes || {})) hashes[i] = h
-    // A file the game holds locked (rare for saves): skipped, and said.
-    for (const [i, message] of Object.entries(r.errors || {})) logger.warn(`saveVault: could not read ${files[i].abs}`, { message })
+    // A file held by another program (rare for saves): tried once more, then its last copy.
+    let held = Object.entries(r.errors || {})
+    if (held.length && !deadline) {
+      await new Promise(res => setTimeout(res, 1500))
+      const again = await require('./vaultWorker').storeInWorker({ vault, files: todo.filter(x => r.errors[x.i]), fast: !!opts.fast, deadline, mirrorBlobs })
+      for (const [i, h] of Object.entries(again.hashes || {})) hashes[i] = h
+      held = Object.entries(again.errors || {})
+    }
+    for (const [i, message] of held) {
+      const f = files[i]
+      logger.warn(`saveVault: could not read ${f.abs}`, { message })
+      const k = known.get(`${sources[f.s]}|${f.p}`.toLowerCase())
+      if (k && await exists(f.abs) && await exists(blobPath(vault, k.h))) last.set(+i, lastCopy(f, k))
+    }
+    // A restore is about to replace these files: without a copy of them it doesn't start.
+    if (held.length && reason === 'before-restore') return { skipped: 'a file is in use' }
     if (r.mirrored) { try { settings().setSetting('save_mirror_last', new Date().toISOString()) } catch {} }
   }
   const entries = []
   let bytes = 0
   files.forEach((f, i) => {
+    if (!hashes[i] && last.has(i)) { entries.push(last.get(i)); bytes += last.get(i).n }
     if (!hashes[i]) return
     entries.push({ s: f.s, p: f.p, h: hashes[i], n: f.n, m: f.m })
     bytes += f.n
@@ -596,6 +651,78 @@ async function gcAsync(vault, snaps) {
   return removed
 }
 
+// ── Backups taken before the junk rules knew better ─────────────────────────
+// Takes out of a game's restore points what a backup leaves out today, then the blobs nothing
+// uses (Path of Exile 2: 760 MB of shaders and shop pictures). Every save in them stays. A
+// tidied restore point gets a new id, because the second copy and Google Drive go by file
+// name and would keep the old list. An automatic one with no save in it at all goes; one made
+// by hand is left as it is then.
+function tidy(game) {
+  return inChain(game, async () => {
+    const vault = existingVault(game)
+    if (!vault) return { points: 0, freed: 0 }
+    const { snaps, bad } = await loadSnapshots(vault)
+    const dir = path.join(vault, 'snapshots')
+    const left = []
+    let points = 0
+    for (const snap of snaps) {
+      const files = onlySaves(snap.files)
+      if (files.length === snap.files.length || (!files.length && !AUTO_REASONS.has(snap.reason))) { left.push(snap); continue }
+      if (files.length) {
+        const next = { ...snap, id: `${snap.id}_saves`, files, bytes: files.reduce((a, f) => a + f.n, 0) }
+        const file = path.join(dir, `${safeId(next.id)}.json`)
+        await fs.promises.writeFile(file + '.tmp', JSON.stringify(next))
+        await fs.promises.rename(file + '.tmp', file)
+        await mirrorWriteAsync(file)
+        left.push(next)
+      }
+      const was = path.join(dir, `${safeId(snap.id)}.json`)
+      await fs.promises.rm(was, { force: true })
+      await mirrorDeleteAsync(was)
+      points++
+    }
+    if (!points) return { points, freed: 0 }
+    const before = await dirSizeAsync(path.join(vault, 'blobs'))
+    if (!bad) await gcAsync(vault, left)
+    return { points, freed: before - await dirSizeAsync(path.join(vault, 'blobs')) }
+  })
+}
+
+// Every game's, once per change of the rules (at an idle start). Stops for a game, and waits
+// for a second copy that isn't plugged in (it would bring the old ones back): the next start
+// tries again.
+async function tidyAll(games) {
+  if (settings().getSetting('save_junk_rules') === String(JUNK_RULES)) return null
+  const mirror = mirrorRoot()
+  if (mirror && !(await fs.promises.access(mirror).then(() => true, () => false))) return null
+  let points = 0, freed = 0, failed = 0
+  for (const g of games) {
+    if (gameBusy() || require('./saveBackup').isMoving()) return { points, freed, paused: true }
+    try {
+      const r = await tidy(g)
+      points += r.points; freed += r.freed
+      if (r.points) logger.info(`saveVault: took files that aren't saves out of "${g.name}"'s backups`, { restorePoints: r.points, freedMb: Math.round(r.freed / 1048576) })
+    } catch (e) { failed++; logger.warn(`saveVault: could not tidy "${g.name}"'s backups`, { message: e.message }) }
+  }
+  if (!failed) settings().setSetting('save_junk_rules', String(JUNK_RULES))
+  return { points, freed }
+}
+
+// Does the disk hold a save the newest restore point doesn't: written after it, or a file it
+// never had? Only looks at sizes and times. A folder that merely lost files says no: an
+// uninstall must not become the newest backup.
+async function hasNewer(game, sources) {
+  const vault = existingVault(game)
+  const files = await listSourceFilesAsync((sources || []).filter(Boolean))
+  if (!files.length) return false
+  const snap = vault && (await loadSnapshots(vault)).snaps[0]
+  if (!snap) return true
+  const at = new Date(snap.createdAt).getTime()
+  const from = sourcesHere(snap.sources)
+  const had = new Map(snap.files.map(f => [path.join(from[f.s], f.p).toLowerCase(), f]))
+  return files.some(f => { const h = had.get(path.join(sources[f.s], f.p).toLowerCase()); return !h || !!h.old || (f.m > at && (h.m !== f.m || h.n !== f.n)) })
+}
+
 function removeAsync(game, id) {
   return inChain(game, async () => {
     const vault = existingVault(game)
@@ -605,6 +732,29 @@ function removeAsync(game, id) {
     await mirrorDeleteAsync(file)
     const { snaps, bad } = await loadSnapshots(vault)
     if (!bad) await gcAsync(vault, snaps)
+    return true
+  })
+}
+
+// Every restore point of one game, here, in the second copy and (at its next sync) on Google
+// Drive: only when the player asks for it in the game's Saves window. The second copy goes
+// first and has to be there, because it is copied both ways and would bring them all back.
+function removeAll(game) {
+  return inChain(game, async () => {
+    if (require('./saveBackup').isMoving()) throw new Error('Your backups are being moved. Try again when that is done')
+    const vault = existingVault(game)
+    if (!vault) return false
+    const mirror = mirrorRoot()
+    if (mirror && !(await fs.promises.access(mirror).then(() => true, () => false))) {
+      throw new Error(`Your second copy (${mirror}) isn't there, and it would bring these backups back. Plug it in first. Nothing was deleted`)
+    }
+    const copy = mirrorPathOf(vault)
+    for (const dir of [copy, vault].filter(Boolean)) {
+      await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 3 })
+      await fs.promises.rmdir(path.dirname(dir)).catch(() => {})   // the game's folder, when nothing else is in it
+    }
+    noteDeleted(vault, true)
+    logger.info(`saveVault: every backup of "${game.name}" deleted`)
     return true
   })
 }
@@ -637,8 +787,9 @@ async function enforceCapAsync(games) {
     let oldest = null
     for (const x of vaults) {
       const { snaps } = await loadSnapshots(x.v)
+      const big = bigSave(snaps)
       for (const s of snaps.slice(1)) {
-        if (!AUTO_REASONS.has(s.reason)) continue
+        if (!AUTO_REASONS.has(s.reason) || s.id === big) continue
         if (!oldest || String(s.createdAt) < String(oldest.s.createdAt)) oldest = { g: x.g, s }
       }
     }
@@ -654,7 +805,8 @@ function compare(game, id) {
   const vault = vaultDir(game)
   const snap = readSnapshot(vault, id)
   snap.sources = targetsFor(game, snap.sources, snap.files)
-  const now = listSourceFiles(snap.sources)
+  // A place the backup had nothing from is left alone by a restore (restoreNow).
+  const now = listSourceFiles(snap.sources).filter(f => snap.files.some(x => x.s === f.s))
   const cur = new Map(now.map(f => [`${f.s}|${f.p}`, f]))
   let changed = 0, missing = 0
   for (const f of snap.files) {
@@ -666,15 +818,34 @@ function compare(game, id) {
   return { changed, missing, extra: cur.size, files: snap.files.length, sources: snap.sources }
 }
 
-// Put a snapshot back exactly. Each folder source is rebuilt in a staging
-// folder beside it, verified, then swapped in; a file source is replaced via
-// a temp file. The current save is backed up first (before-restore); if that
-// fails, nothing is touched.
+// Put a snapshot back exactly. Everything is first rebuilt and checked beside the live save
+// (.kozo-restore), then swapped in, and if one swap fails the ones before it are undone: a
+// damaged piece in a game's second folder used to leave its first one already replaced. A
+// place the restore point has nothing from (a folder that was empty that day) is left alone:
+// it was swapped for an empty one, whatever the game had saved there since. The current save
+// is backed up first (before-restore); if that fails, nothing is touched.
 // Put a restore point back. Without holding the main process (issue #55): the blobs are read
 // and unpacked with fs.promises and zlib's own threads, so a 40 MB save no longer freezes
 // KoZo for seconds. Inside the game's chain (inChain), so no backup of it runs meanwhile.
 function restore(game, id) {
   return require('../lib/busyWork').around('putting a save back', () => inChain(game, () => restoreNow(game, id)))
+}
+
+// KoZo or the PC went off in the middle of a swap: the save sits in .kozo-old and the game would
+// start with none. Moved back when nothing took its place (each start, and before a restore).
+function putBackUnfinished(paths, game = null) {
+  const run = async () => {
+    let n = 0
+    for (const p of paths || []) {
+      const src = String(p).replace(/[\\/]+$/, ''), old = src + '.kozo-old'
+      const there = (x) => fs.promises.access(x).then(() => true, () => false)
+      if (await there(src) || !(await there(old))) continue
+      try { await fs.promises.rename(old, src); n++; logger.info(`saveVault: put back a save an unfinished restore had moved aside`, { src }) }
+      catch (e) { logger.warn('saveVault: could not put back a save', { src, message: e.message }) }
+    }
+    return n
+  }
+  return game ? inChain(game, run) : run()
 }
 
 const gunzipAsync = require('util').promisify(zlib.gunzip)
@@ -709,58 +880,71 @@ async function restoreNow(game, id) {
   for (const src of snap.sources) {
     if (!(await exists(path.parse(src).root))) throw new Error(`This restore point's save folder is on ${path.parse(src).root}, which this PC doesn't have. Nothing was changed`)
   }
+  await putBackUnfinished(snap.sources)
   const present = []
   for (const src of snap.sources) if (await exists(src)) present.push(src)
   let safety = null
   if (present.length) {
     const r = await takeSnapshot(game, snap.sources, 'before-restore', { startedAt: Date.now() })
-    if (r.skipped && !['unchanged', 'empty'].includes(r.skipped)) {
+    if (r?.skipped && !['unchanged', 'empty'].includes(r.skipped)) {
       throw new Error(`Could not back up the current save first (${r.skipped}). Nothing was changed`)
     }
     safety = r.id || null
   }
 
+  const steps = []
   for (let s = 0; s < snap.sources.length; s++) {
-    const src = snap.sources[s]
     const files = snap.files.filter(f => f.s === s)
-    const single = files.length === 1 && files[0].p === ''
-    if (single) {
-      await fsp.mkdir(path.dirname(src), { recursive: true })
-      const tmp = src + '.kozo-restore'
-      await fsp.writeFile(tmp, await readBlobAsync(vault, files[0].h))
-      await fsp.rm(src, { force: true }).catch(() => {})
-      await fsp.rename(tmp, src)
-      continue
-    }
-    const stage = src.replace(/[\\/]+$/, '') + '.kozo-restore'
-    const old = src.replace(/[\\/]+$/, '') + '.kozo-old'
-    await fsp.rm(stage, { recursive: true, force: true })
-    await fsp.mkdir(stage, { recursive: true })
-    for (const f of files) {
-      const dest = path.join(stage, ...f.p.split('/'))
-      await fsp.mkdir(path.dirname(dest), { recursive: true })
-      await fsp.writeFile(dest, await readBlobAsync(vault, f.h))
-      await fsp.utimes(dest, new Date(), new Date(f.m)).catch(() => {})
-    }
-    // Swap. If the live folder can't be moved (the game is running and holds
-    // it), stop before anything is lost.
-    await fsp.rm(old, { recursive: true, force: true })
-    if (await exists(src)) {
-      try { await fsp.rename(src, old) }
-      catch (e) {
-        await fsp.rm(stage, { recursive: true, force: true })
-        throw new Error(`The save folder is in use (is the game still running?). Nothing was changed`)
+    if (!files.length) continue
+    const src = snap.sources[s].replace(/[\\/]+$/, '')
+    steps.push({ src, files, single: files.length === 1 && files[0].p === '', stage: src + '.kozo-restore', old: src + '.kozo-old' })
+  }
+  const gone = (p) => fsp.rm(p, { recursive: true, force: true })
+  const unstage = async () => { for (const x of steps) await gone(x.stage).catch(() => {}) }
+  try {
+    for (const x of steps) {
+      await gone(x.stage)
+      await fsp.mkdir(x.single ? path.dirname(x.src) : x.stage, { recursive: true })
+      for (const f of x.files) {
+        const dest = x.single ? x.stage : path.join(x.stage, ...f.p.split('/'))
+        await fsp.mkdir(path.dirname(dest), { recursive: true })
+        await fsp.writeFile(dest, await readBlobAsync(vault, f.h))
+        await fsp.utimes(dest, new Date(), new Date(f.m)).catch(() => {})
       }
-    } else {
-      await fsp.mkdir(path.dirname(src), { recursive: true })
     }
-    try { await fsp.rename(stage, src) }
-    catch (e) {
-      if (await exists(old)) await fsp.rename(old, src)
-      await fsp.rm(stage, { recursive: true, force: true })
-      throw new Error(`Restore failed (${e.message}). Your save was put back as it was`)
+  } catch (e) {
+    await unstage()
+    throw new Error(`Restore failed (${e.message}). Nothing was changed`)
+  }
+  const done = []
+  try {
+    for (const x of steps) {
+      await gone(x.old)
+      await fsp.mkdir(path.dirname(x.src), { recursive: true })
+      x.had = await exists(x.src)
+      if (x.had) {
+        // Can't be moved: the game is running and holds it.
+        try { await fsp.rename(x.src, x.old) } catch { throw new Error('The save folder is in use (is the game still running?)') }
+      }
+      done.push(x)
+      await fsp.rename(x.stage, x.src)
+      x.swapped = true
     }
-    await fsp.rm(old, { recursive: true, force: true })
+  } catch (e) {
+    for (const x of done.reverse()) {
+      try {
+        if (x.swapped) await gone(x.src)
+        if (x.had) await fsp.rename(x.old, x.src)
+      } catch (err) { logger.warn('saveVault: could not undo a restore', { src: x.src, message: err.message }) }
+    }
+    await unstage()
+    throw new Error(`${e.message}. Your save was put back as it was`)
+  }
+  for (const x of steps) {
+    if (!x.had) continue
+    if (!x.single) await keepLeftOut(x.old, x.src)
+    // The save is back; a leftover that won't go now goes with the next restore.
+    await gone(x.old).catch(e => logger.warn('saveVault: could not clear the old save', { message: e.message }))
   }
   logger.info(`saveVault: restored "${game.name}" from ${id}`)
   return { restored: id, safety }
@@ -794,10 +978,16 @@ function remove(game, id) {
 // ── Smart history ───────────────────────────────────────────────────────────
 // Automatic snapshots: all from the last 7 days, then the newest per day up
 // to 30 days, then the newest per week up to 90 days. Manual ones are kept.
-// The newest snapshot always survives. Pure, so it can be unit tested.
+// The newest snapshot always survives, and so does the last one from before a game was started
+// over (bigSave): 90 days into the new run, the old one's backups were gone. Pure, so it can be unit tested.
+function bigSave(sorted) {
+  const most = Math.max(0, ...sorted.map(s => s.bytes || 0))
+  if (most < 4096 || most < 4 * (sorted[0]?.bytes || 0) || !sorted[0]?.bytes) return null
+  return sorted.find(s => (s.bytes || 0) >= most / 2)?.id || null
+}
 function prunePolicy(snaps, now = Date.now()) {
   const sorted = [...snaps].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-  const keep = new Set()
+  const keep = new Set([bigSave(sorted)])
   const seenDay = new Set(), seenWeek = new Set()
   sorted.forEach((s, i) => {
     if (i === 0 || !AUTO_REASONS.has(s.reason)) { keep.add(s.id); return }
@@ -879,8 +1069,9 @@ function enforceCap(games) {
     let oldest = null
     for (const g of games) {
       const list = listSnapshots(g)
+      const big = bigSave(list)
       for (const s of list.slice(1)) {
-        if (!AUTO_REASONS.has(s.reason)) continue
+        if (!AUTO_REASONS.has(s.reason) || s.id === big) continue
         if (!oldest || String(s.createdAt) < String(oldest.s.createdAt)) oldest = { g, s }
       }
     }
@@ -1016,6 +1207,6 @@ function migrateLegacy(game) {
 }
 
 module.exports = {
-  snapshot, snapshotAsync, removeAsync, enforceCapAsync, listSnapshots, readSnapshotFor, readSnapshotsAsync, targetsFor, restore, compare, exportSnapshot, remove, mapSource, restorePlan,
-  prune, prunePolicy, gc, usage, enforceCap, capGb, syncMirror, migrateLegacy, mirrorRoot, cleanEmpty,
+  tidy, tidyAll, hasNewer, snapshot, snapshotAsync, removeAsync, removeAll, enforceCapAsync, listSnapshots, readSnapshotFor, readSnapshotsAsync, targetsFor, restore, compare, exportSnapshot, remove, mapSource, restorePlan,
+  putBackUnfinished, bigSave, prune, prunePolicy, gc, usage, enforceCap, capGb, syncMirror, migrateLegacy, mirrorRoot, cleanEmpty,
 }

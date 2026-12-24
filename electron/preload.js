@@ -170,6 +170,8 @@ contextBridge.exposeInMainWorld('kozo', {
       restore: (gameId, backupId, target) => ipcRenderer.invoke('saves:restore', gameId, backupId, target),
       deleteBackup: (gameId, backupId) => ipcRenderer.invoke('saves:deleteBackup', gameId, backupId),
       setPaths: (gameId, paths) => ipcRenderer.invoke('saves:setPaths', gameId, paths),
+      setOff: (gameId, off) => ipcRenderer.invoke('saves:setOff', gameId, off),
+      deleteAll: (gameId) => ipcRenderer.invoke('saves:deleteAll', gameId),
       compare: (gameId, id) => ipcRenderer.invoke('saves:compare', gameId, id),
       progressOffer: (gameId) => ipcRenderer.invoke('saves:progressOffer', gameId),
       bringProgress: (gameId, id) => ipcRenderer.invoke('saves:bringProgress', gameId, id),

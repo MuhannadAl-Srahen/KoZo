@@ -513,7 +513,14 @@ handle('saves:find', (gameId) => {
   const game = saveGame(gameId)
   const { findSaveLocations } = require('./services/saveFinder')
   const { getSavePaths } = require('./services/autoSaveBackup')
-  return { game: game.name, locations: findSaveLocations(game), confirmed: getSavePaths(game) }
+  return { game: game.name, locations: findSaveLocations(game), confirmed: getSavePaths(game), off: !!game.save_backup_off }
+})
+// One game's automatic backups, off or on; and every backup it has, deleted (asked twice there).
+handle('saves:setOff', (gameId, off) => { require('./services/autoSaveBackup').setOff(saveGame(gameId).id, !!off); bk(); return true })
+handle('saves:deleteAll', async (gameId) => {
+  const r = await require('./services/saveVault').removeAll(saveGame(gameId))
+  try { require('./services/googleDrive').syncSoon(3000) } catch {}
+  return r
 })
 handle('saves:setPaths', (gameId, paths) => require('./services/autoSaveBackup').setSavePaths(saveGame(gameId).id, paths))
 // Back up now: the confirmed locations, or one given path.
@@ -584,7 +591,7 @@ handle('saves:overview', async () => {
     try { list = vault.listSnapshots(g); bytes = vault.usage(g) } catch {}
     out.push({
       id: g.id, name: g.name, art: g.banner_local_path || null, artUrl: g.banner_url || null,
-      confirmed: paths.length > 0, paths, count: list.length, latestAt: list[0]?.createdAt || null,
+      off: !!g.save_backup_off, confirmed: paths.length > 0, paths, count: list.length, latestAt: list[0]?.createdAt || null,
       latestBytes: list[0]?.bytes || 0, bytes, lastPlayed: g.last_played_at || null,
     })
   }
@@ -602,6 +609,11 @@ handle('saves:storage', async () => {
   const vault = require('./services/saveVault')
   const home = require('./services/backupHome')
   const db = require('./db/database').getDb()
+  // The backup drive isn't there (unplugged, or it died): the page says so.
+  try { require('./services/saveBackup').rootPath() } catch {
+    const at = settingsQ.getSetting('saves_backup_dir') || ''
+    return { missing: true, bytes: 0, root: at, base: path.dirname(at), home: home.base(), apart: false, free: null, capGb: vault.capGb() }
+  }
   const games = db.prepare('SELECT id, name FROM games').all()
   const breathe = require('./lib/yieldEvery').yieldEvery()
   let bytes = 0
@@ -982,7 +994,7 @@ handle('saves:backupAll', async () => {
   const db = require('./db/database').getDb()
   const { resolvePaths } = require('./services/autoSaveBackup')
   const vault = require('./services/saveVault')
-  const games = db.prepare('SELECT * FROM games WHERE is_archived = 0').all()
+  const games = db.prepare('SELECT * FROM games WHERE is_archived = 0 AND COALESCE(save_backup_off, 0) = 0').all()
   const results = []
   for (const g of games) {
     await new Promise(r => setImmediate(r))   // let the event loop turn between games

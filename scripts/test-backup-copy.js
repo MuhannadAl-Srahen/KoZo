@@ -301,6 +301,184 @@ async function main() {
     process.env.PUBLIC = savedPub
   }
 
+  console.log('\nOnly the saves')
+  {
+    const crypto = require('crypto'), zlib = require('zlib')
+    const live = path.join(tmp, 'live', 'Shader Game')
+    const game = { id: 9101, name: 'Shader Game', source: 'manual' }
+    write(path.join(live, 'slot.sav'), 'progress one')
+    write(path.join(live, 'Shaders', 'data.mdb'), 'shader data')
+    const r = await vault.snapshotAsync(game, [live], 'after-play')
+    const read = (id) => vault.readSnapshotFor(game, id)
+    check('a backup holds the save, not the shaders', read(r.id).files.map(f => f.p).join() === 'slot.sav')
+
+    // The same backup as an older KoZo took it, and one with no save in it at all.
+    const v = path.join(saves, 'Shader Game', 'vault')
+    const blob = (text) => {
+      const h = crypto.createHash('sha1').update(text).digest('hex'), f = path.join(v, 'blobs', h + '.gz')
+      fs.writeFileSync(f, zlib.gzipSync(text))
+      const old = new Date(Date.now() - 3600000); fs.utimesSync(f, old, old)
+      return { h, n: text.length, m: 1 }
+    }
+    const junk = { s: 0, p: 'Shaders/data.mdb', ...blob('old shader data') }
+    const save = { s: 0, p: 'slot.sav', ...blob('older progress') }
+    const point = (id, reason, files) => fs.writeFileSync(path.join(v, 'snapshots', id + '.json'), JSON.stringify({ id, createdAt: '2026-12-01T00:00:00.000Z', reason, sources: [live], files, bytes: 1 }))
+    point('old1', 'after-play', [save, junk])
+    point('old2', 'after-play', [junk])
+    point('mine', 'manual', [save])
+    // Google Drive already has all of it (a pretend one, no account and no network).
+    const { createFakeDrive, install } = require('./fake-drive')
+    const drive = createFakeDrive(), undo = install(drive)
+    const googleDrive = require(path.join(root, 'services', 'googleDrive.js'))
+    fs.mkdirSync(path.join(tmp, 'userData'), { recursive: true })
+    Object.assign(store, { gdrive_client_id: 'x', gdrive_client_secret: 'x', gdrive_token: 'raw:' + Buffer.from('{"refresh_token":"fake"}').toString('base64') })
+    await googleDrive.sync()
+    const onDrive = (end) => drive.names().includes('Saves/Shader Game/vault/' + end)
+    check('Drive holds the old backup, junk too', onDrive('snapshots/old1.json') && onDrive('blobs/' + junk.h + '.gz'), JSON.stringify(store.gdrive_error))
+    busy = true
+    check('waits while a game runs', (await vault.tidyAll([game])).paused && store.save_junk_rules === undefined)
+    busy = false
+    const copyDir = store.backup_copy_dir
+    store.backup_copy_dir = path.join(tmp, 'unplugged', 'KoZo Backup')
+    check('waits for a second copy that is not there', (await vault.tidyAll([game])) === null && exists(v, 'snapshots', 'old1.json'))
+    store.backup_copy_dir = ''
+    await vault.tidyAll([game])
+    const ids = vault.listSnapshots(game).map(s => s.id)
+    check('old backups are tidied once', ids.includes('old1_saves') && !ids.includes('old1') && !ids.includes('old2') && ids.includes('mine') && ids.includes(r.id) && !!store.save_junk_rules, ids.join())
+    check('the junk is gone, the saves are not', !exists(v, 'blobs', junk.h + '.gz') && exists(v, 'blobs', save.h + '.gz'))
+    await googleDrive.sync()
+    check('Drive loses the junk and the old lists', !onDrive('blobs/' + junk.h + '.gz') && !onDrive('snapshots/old1.json') && !onDrive('snapshots/old2.json'), drive.names().join())
+    check('Drive keeps every save', onDrive('snapshots/old1_saves.json') && onDrive('snapshots/mine.json') && onDrive('blobs/' + save.h + '.gz'))
+    check('nothing comes back down', (await googleDrive.whatIsThere()).saves.files === 0)
+    undo()
+    store.gdrive_token = ''
+    check('a second look changes nothing', (await vault.tidyAll([game])) === null)
+
+    check('nothing new on disk: no catch-up', !(await vault.hasNewer(game, [live])))
+    fs.rmSync(path.join(live, 'slot.sav'))
+    write(path.join(live, 'Shaders', 'more.mdb'), 'x')
+    check('a save that went is no reason for a backup, nor are shaders', !(await vault.hasNewer(game, [live])))
+    write(path.join(live, 'slot.sav'), 'played while KoZo was off')
+    check('a save written while KoZo was off is seen', await vault.hasNewer(game, [live]))
+    write(path.join(live, 'newer.sav'), 'written later')
+    await vault.restore(game, 'old1_saves')
+    check('a tidied backup restores', fs.readFileSync(path.join(live, 'slot.sav'), 'utf8') === 'older progress' && !exists(live, 'newer.sav'))
+    check('a restore leaves the shaders where they were', exists(live, 'Shaders', 'data.mdb') && fs.readFileSync(path.join(live, 'Shaders', 'data.mdb'), 'utf8') === 'shader data')
+    check('nothing is left beside the folder', !exists(live + '.kozo-old') && !exists(live + '.kozo-restore'))
+    store.backup_copy_dir = copyDir
+  }
+
+  console.log('\nWhen something goes wrong')
+  {
+    const copyDir = store.backup_copy_dir
+    store.backup_copy_dir = ''
+    const read = (p) => fs.readFileSync(p, 'utf8')
+    const pointFile = (name, id) => path.join(saves, name, 'vault', 'snapshots', id + '.json')
+
+    // A place that was empty when the backup was taken says nothing about what is there today.
+    const a = path.join(tmp, 'live', 'Two Places', 'main'), b = path.join(tmp, 'live', 'Two Places', 'remote'), one = path.join(tmp, 'live', 'Two Places', 'single.sav')
+    const two = { id: 9201, name: 'Two Places', source: 'manual' }
+    write(path.join(a, 'slot.sav'), 'first')
+    fs.mkdirSync(b, { recursive: true })
+    const p1 = await vault.snapshotAsync(two, [a, b, one], 'after-play')
+    write(path.join(b, 'cloud.sav'), 'newer progress')
+    write(one, 'one file')
+    await vault.restore(two, p1.id)
+    check('a restore leaves alone a place its backup had nothing from', exists(b, 'cloud.sav') && fs.statSync(one).isFile() && read(one) === 'one file' && read(path.join(a, 'slot.sav')) === 'first')
+
+    // A damaged piece in the second folder: the first must not be left on the old save.
+    write(path.join(a, 'slot.sav'), 'aaa old'); write(path.join(b, 'cloud.sav'), 'bbb old')
+    const p2 = await vault.snapshotAsync(two, [a, b], 'after-play')
+    const bad = vault.readSnapshotFor(two, p2.id).files.find(f => f.p === 'cloud.sav').h
+    write(path.join(a, 'slot.sav'), 'aaa now'); write(path.join(b, 'cloud.sav'), 'bbb now')
+    fs.writeFileSync(path.join(saves, 'Two Places', 'vault', 'blobs', bad + '.gz'), 'broken')
+    const err = await vault.restore(two, p2.id).then(() => null, e => e.message)
+    check('a restore that cannot finish changes nothing', !!err && read(path.join(a, 'slot.sav')) === 'aaa now' && read(path.join(b, 'cloud.sav')) === 'bbb now', String(err))
+    check('and leaves nothing behind', !exists(a + '.kozo-restore') && !exists(b + '.kozo-restore') && !exists(a + '.kozo-old'))
+
+    // The PC went off between the two renames of a restore: the save is only in .kozo-old.
+    fs.renameSync(a, a + '.kozo-old')
+    if (vault.putBackUnfinished) await vault.putBackUnfinished([a])
+    check('a save a cut-off restore had moved aside is put back', exists(a, 'slot.sav') && !exists(a + '.kozo-old'))
+
+    // A save another program holds while the backup runs.
+    const hold = path.join(tmp, 'live', 'Held Save'), held = { id: 9202, name: 'Held Save', source: 'manual' }
+    write(path.join(hold, 'slot.sav'), 'level 10'); write(path.join(hold, 'options.ini'), 'x=1')
+    await vault.snapshotAsync(held, [hold], 'after-play')
+    write(path.join(hold, 'slot.sav'), 'level 11!'); write(path.join(hold, 'options.ini'), 'x=22')
+    const worker = require(path.join(root, 'services', 'vaultWorker.js')), realStore = worker.storeInWorker
+    worker.storeInWorker = async (job) => {
+      const r = await realStore({ ...job, files: job.files.filter(x => !x.abs.endsWith('slot.sav')) })
+      for (const x of job.files) if (x.abs.endsWith('slot.sav')) r.errors[x.i] = 'EBUSY'
+      return r
+    }
+    const p3 = await vault.snapshotAsync(held, [hold], 'after-play')
+    const kept = p3.id && vault.readSnapshotFor(held, p3.id).files.find(f => f.p === 'slot.sav')
+    check('a held save keeps its last copy in the backup', !!kept, JSON.stringify(p3))
+    const refused = await vault.restore(held, p3.id).then(() => null, e => e.message)
+    check('no restore over a save that could not be backed up first', !!refused && read(path.join(hold, 'slot.sav')) === 'level 11!', String(refused))
+    worker.storeInWorker = realStore
+    check('and is backed up again at the next look', await vault.hasNewer(held, [hold]))
+
+    // Google Drive is there for the day the backup drive dies: an empty, new or damaged backup
+    // folder must never empty it.
+    const { createFakeDrive, install } = require('./fake-drive')
+    const drive = createFakeDrive(), undo = install(drive)
+    const googleDrive = require(path.join(root, 'services', 'googleDrive.js'))
+    store.gdrive_token = 'raw:' + Buffer.from('{"refresh_token":"fake"}').toString('base64')
+    await googleDrive.sync()
+    const had = drive.names().filter(n => n.startsWith('Saves/Held Save/'))
+    check('Drive has the backups', had.length >= 4, had.join())
+    const aside = saves + ' (dead drive)'
+    fs.renameSync(saves, aside)
+    fs.mkdirSync(saves)
+    await googleDrive.sync()
+    check('an emptied backup folder does not empty Drive', had.every(n => drive.names().includes(n)), drive.names().join())
+    await vault.snapshotAsync(held, [hold], 'after-play')
+    await googleDrive.sync()
+    check('nor does a new backup after it', had.every(n => drive.names().includes(n)))
+    fs.rmSync(saves, { recursive: true, force: true })
+    fs.renameSync(aside, saves)
+    fs.writeFileSync(pointFile('Held Save', p3.id), 'damaged')
+    await googleDrive.sync()
+    check('nor a damaged restore point', had.every(n => drive.names().includes(n)))
+    const first = vault.listSnapshots(held).find(s => s.id !== p3.id)
+    await vault.removeAsync(held, first.id)
+    await googleDrive.sync()
+    check('a backup deleted in KoZo still leaves Drive', !drive.names().includes('Saves/Held Save/vault/snapshots/' + first.id + '.json'))
+    // Every backup of one game deleted on purpose: here, in the second copy and on Drive.
+    store.backup_copy_dir = path.join(tmp, 'not plugged in')
+    const stop = await vault.removeAll(held).then(() => null, e => e.message)
+    check('deleting all waits for a second copy that is not there', !!stop && exists(saves, 'Held Save', 'vault', 'blobs'), String(stop))
+    const second = path.join(tmp, 'second', 'KoZo Backup')
+    fs.mkdirSync(second, { recursive: true })
+    store.backup_copy_dir = second
+    await vault.syncMirror()
+    const others = drive.names().filter(n => n.startsWith('Saves/') && !n.startsWith('Saves/Held Save/'))
+    const inSecond = exists(second, 'Saves', 'Held Save', 'vault')
+    await vault.removeAll(held)
+    await vault.syncMirror()
+    await googleDrive.sync()
+    check('deleting all of one game takes it off this PC, the second copy and Drive', inSecond && !exists(saves, 'Held Save') && !exists(second, 'Saves', 'Held Save') && !drive.names().some(n => n.startsWith('Saves/Held Save/')), drive.names().join())
+    check('and nothing of another game, nor the save itself', others.length > 0 && others.every(n => drive.names().includes(n)) && exists(hold, 'slot.sav'))
+    await vault.snapshotAsync(held, [hold], 'manual')
+    await googleDrive.sync(); await googleDrive.sync()
+    check('a backup made after that goes up and stays', drive.names().some(n => n.startsWith('Saves/Held Save/vault/snapshots/')))
+    undo()
+    store.gdrive_token = ''
+    store.backup_copy_dir = copyDir
+
+    // Loose saves beside the game itself: those files, never the whole game.
+    const g = path.join(tmp, 'games', 'Loose Game')
+    for (const n of ['a.sav', 'b.sav', 'c.sav', 'game.dat']) write(path.join(g, n), n)
+    for (const n of ['1.sav', '2.sav', '3.sav']) write(path.join(tmp, 'games', 'Loose Game', 'slots', n), n)
+    write(path.join(tmp, 'userData', 'save-manifest.json'), JSON.stringify({ games: [{ n: 'Loose Game', s: [], i: [], f: ['<base>/*.sav', '<base>/slots/*.sav'] }] }))
+    const manifest = require(path.join(root, 'services', 'saveManifest.js'))
+    manifest.dropMemory()
+    const got = manifest.pathsFor({ id: 9203, name: 'Loose Game', install_path: g }).map(x => path.relative(g, x.path)).sort().join()
+    check('loose saves beside the game are backed up without the game', got === 'a.sav,b.sav,c.sav,slots', got)
+  }
+
   console.log('\nFinding cloud folders')
   const fakeHome = path.join(tmp, 'home')
   const appData = path.join(tmp, 'appdata')

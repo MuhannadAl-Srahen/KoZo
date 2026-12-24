@@ -23,12 +23,39 @@ function isDir(p) { try { return fs.statSync(p).isDirectory() } catch { return f
 function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '') }
 
 // Files that are never worth keeping (and folders that only hold them).
-const JUNK_DIRS = /(^|\/)(logs?|cache|caches|shadercache|shader_?cache|shadercaches|pipelinecache|gpucache|code cache|webcache|htmlcache|crash(es|dumps|reports?)?|crashreportclient|temp|tmp|screenshots?|videos?|movies?|webbrowser|cef|blob_storage|local storage|session storage|indexeddb|service worker|d3dscache|nvidia|amd|texturecache|texture_cache|mods?|workshop|binaries|content|paks)(\/|$)/i
-const JUNK_EXT = /\.(log|tmp|dmp|mdmp|etl|pdb|lock|mp4|webm|avi|mkv|exe|dll|pak|ucas|utoc|bik|bk2|wem|bnk|dds|ktx)$/i
+// Raise JUNK_RULES when they change: backups taken under the old rules are tidied once
+// (saveVault.tidyAll).
+const JUNK_RULES = 1
+const JUNK_DIRS = /(^|\/)(logs?|[^/]*caches?|shaders?|vulkan|crash(es|dumps|[ _-]?reports?|pad)?|crashreportclient|backtrace|\.sentry-native|analytics|temp|tmp|screenshots?|videos?|movies?|webbrowser|cef|blob_storage|local storage|session storage|indexeddb|service worker|nvidia|amd|mods?|workshop|binaries|content|paks|downloadeddata|paymentpackage|shopimages)(\/|$)/i
+const JUNK_EXT = /\.(log|tmp|dmp|mdmp|etl|pdb|lock|mp4|webm|avi|mkv|exe|dll|pak|ucas|utoc|bundle|upipelinecache|bik|bk2|wem|bnk|dds|ktx)$/i
+// Named by the SHA-256 of what's in it: something the game downloaded (Path of Exile 2's shop).
+const DOWNLOADED = /(^|\/)[0-9a-f]{64}\.json$/i
 // Whether a file inside a save folder should be left out of backups. Pure.
 function isJunk(relPath) {
   const p = String(relPath || '').replace(/\\/g, '/')
-  return JUNK_EXT.test(p) || JUNK_DIRS.test(p)
+  return JUNK_EXT.test(p) || JUNK_DIRS.test(p) || DOWNLOADED.test(p)
+}
+
+// What a backup keeps of a save folder's files ({ s, p, n }: source, path in it, bytes). Pure.
+// Path of Exile 2 had 400 MB of shop pictures in its "save". A folder with nothing but big
+// pictures is the game's art. Pictures beside other files stay (a save's own thumbnail: The
+// Witcher 3, People Playground), so do small ones (Spore keeps each creature in a PNG) and
+// anything in a save-named folder. When unsure a file is kept: a lost save is worse than a
+// few MB.
+const PICTURE = /\.(png|jpe?g|webp|bmp|tga)$/i
+const ART_AVERAGE = 512 * 1024
+const ART_TOTAL = 5 * 1024 * 1024
+function onlySaves(files) {
+  const kept = files.filter(f => f.p === '' || !isJunk(f.p))
+  const dirOf = (f) => `${f.s}|${f.p.split('/').slice(0, -1).join('/')}`
+  const dirs = new Map()
+  for (const f of kept) {
+    const d = dirs.get(dirOf(f)) || { n: 0, bytes: 0, art: !f.p.split('/').slice(0, -1).some(x => SAVE_DIR.test(x) || /save/i.test(x)) }
+    d.n++; d.bytes += f.n
+    if (!PICTURE.test(f.p)) d.art = false
+    dirs.set(dirOf(f), d)
+  }
+  return kept.filter(f => { const d = dirs.get(dirOf(f)); return !(d.art && d.bytes >= ART_TOTAL && d.bytes / d.n >= ART_AVERAGE) })
 }
 
 // ── 2. Emulator folders ─────────────────────────────────────────────────────
@@ -97,6 +124,7 @@ function unrealProjectNames(game) {
   if (m) names.add(m[1])
   return [...names].filter(n => n && !/^(engine|binaries|win64|game|games)$/i.test(n))
 }
+const gameTop = (installPath) => require('./saveManifest').gameBases(installPath).pop() || null
 function unrealSaveDirs(game) {
   const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
   const parts = String(game?.install_path || '').split(/[\\/]/)
@@ -107,6 +135,13 @@ function unrealSaveDirs(game) {
     for (const d of [path.join(local, n, 'Saved', 'SaveGames'), top && path.join(top, n, 'Saved', 'SaveGames')]) {
       if (d && isDir(d) && safeList(d).some(e => !isJunk(e.name))) out.push(d)
     }
+  }
+  // Or in the game's own folder, whatever the project is called (Phantom Blade Zero).
+  const root = gameTop(game?.install_path)
+  if (root) for (const e of safeList(root)) {
+    if (!e.isDirectory() || /^engine$/i.test(e.name)) continue
+    const d = path.join(root, e.name, 'Saved', 'SaveGames')
+    if (!out.includes(d) && isDir(d) && safeList(d).length) out.push(d)
   }
   return out
 }
@@ -167,7 +202,7 @@ function saveRoots(game) {
     path.join(home, 'AppData', 'LocalLow'),
     path.join(pub, 'Documents'),
   ]
-  if (game.install_path) roots.push(game.install_path)
+  if (game.install_path) roots.push(gameTop(game.install_path))
   return roots
 }
 
@@ -234,17 +269,22 @@ function pickChangedFolders(files, { score, installPath = null }) {
       for (let i = 0; i < Math.min(parts.length, 3); i++) if (score(parts[i]) >= 76) at = i
     }
     if (at < 0) {
-      const s = parts.findIndex(p => SAVE_DIR.test(p))
+      let s = parts.findIndex(p => SAVE_DIR.test(p))
+      // Unreal's Saved holds settings and caches too; the saves are in SaveGames inside it.
+      if (s >= 0 && /^saved$/i.test(parts[s]) && /^savegames$/i.test(parts[s + 1] || '')) s++
       // A save-named folder counts only when it sits under a name match or in
       // the install folder; a bare "Saves" in AppData could be anything's.
       if (s >= 0 && (inInstall || parts.slice(0, s).some(p => score(p) > 0))) at = s
     }
     if (at < 0) continue
     const dir = [f.root, ...parts.slice(0, at + 1)].join('/')
-    const p = picks.get(dir) || { dir, files: 0, saveLike: false }
+    // Windows has one "My Games", however it's written: Documents and Documents\My Games are
+    // both looked through, and the same folder came out twice.
+    const key = path.win32.resolve(dir).toLowerCase()
+    const p = picks.get(key) || { dir, files: 0, saveLike: false }
     p.files++
     if (SAVE_EXT.test(f.rel) || parts.some(x => SAVE_DIR.test(x))) p.saveLike = true
-    picks.set(dir, p)
+    picks.set(key, p)
   }
   return [...picks.values()].sort((a, b) => b.files - a.files).map(p => p.dir)
 }
@@ -261,7 +301,7 @@ async function learnFromSession(game, startedAt, endedAt) {
     const base = buildMatcher(game)
     const code = new Set(unrealProjectNames(game).map(n => n.toLowerCase()))
     const score = (name) => (code.has(String(name).toLowerCase()) ? 100 : base(name))
-    const dirs = pickChangedFolders(files, { score, installPath: game.install_path || null })
+    const dirs = pickChangedFolders(files, { score, installPath: gameTop(game.install_path) })
       .map(d => path.resolve(d.replace(/\//g, path.sep)))
     if (dirs.length) logger.info(`saveDetect: "${game.name}" wrote to`, { dirs })
     return dirs
@@ -342,6 +382,7 @@ function confirmAll({ onlyDue = false } = {}) {
     const now = Date.now()
     let n = 0, looked = 0
     for (const g of games) {
+      if (require('./autoSaveBackup').isOff(g)) continue
       const known = require('./autoSaveBackup').getSavePaths(g).length > 0
       if (onlyDue && known && now - (marks[g.id] || 0) < CONFIRM_EVERY_MS) { n++; continue }
       try { if (slow.time('save finder: one game', () => confirmFor(g)).length) n++ } catch {}
@@ -356,4 +397,4 @@ function confirmAll({ onlyDue = false } = {}) {
   return confirmingAll
 }
 
-module.exports = { unrealProjectNames, unrealSaveDirs, insideBackups, saveBytes, detect, emulatorDirs, steamCloudDirs, confirmFor, confirmAll, learnFromSession, changedFiles, pickChangedFolders, isJunk }
+module.exports = { unrealProjectNames, unrealSaveDirs, insideBackups, saveBytes, detect, emulatorDirs, steamCloudDirs, confirmFor, confirmAll, learnFromSession, changedFiles, pickChangedFolders, isJunk, onlySaves, JUNK_RULES }

@@ -30,12 +30,36 @@ function setSavePaths(gameId, paths) {
   return clean
 }
 
+// Turned off for one game in its Saves window: no automatic backup and no looking for its saves.
+// Back up now and restoring still work, and what it has stays until the player deletes it.
+const isOff = (game) => !!game?.save_backup_off
+function setOff(gameId, off) {
+  require('../db/database').getDb().prepare('UPDATE games SET save_backup_off = ? WHERE id = ?').run(off ? 1 : 0, gameId)
+  logger.info(`autoSaveBackup: save backups turned ${off ? 'off' : 'on'} for game ${gameId}`)
+  if (off) { pending.delete(gameId); return }
+  // On again: backed up now, not at the next play (that one does it when a game is running).
+  try { if (isEnabled() && !require('./processWatcher').isSessionActive()) take({ id: gameId }, 'auto') } catch {}
+}
+
 // Confirmed paths, or what saveDetect finds now (saved as confirmed, so the
 // user sees them in the game's backup window).
 function resolvePaths(game) {
   const confirmed = getSavePaths(game)
   if (confirmed.length) return confirmed
   try { return require('./saveDetect').confirmFor(game) } catch { return [] }
+}
+
+// A backup that can't be written was only a line in the log: the player went on believing their
+// saves were safe. Said once per run (the Backups page says it for as long as it lasts).
+let told = false
+function tellFailed(game, body) {
+  if (told) return
+  told = true
+  try {
+    const n = require('./notifications'), title = "Your game saves aren't being backed up"
+    n.notify({ kind: 'save_backup', title, body: `${game?.name || 'A game'}: ${body}`, open: '/settings?tab=data',
+      overlay: n.overlayNotice({ kind: 'date', header: 'Backups', title, body: `${game?.name || 'A game'}: ${body}` }) }).catch(() => {})
+  } catch {}
 }
 
 const pending = new Map()
@@ -45,14 +69,15 @@ const pending = new Map()
 function take(game, reason, opts = {}, sync = false) {
   // Backups are being moved to another folder: nothing is written into the one on its way out.
   if (require('./saveBackup').isMoving()) { logger.info(`autoSaveBackup: "${game?.name}" ${reason} skipped while backups are being moved`); return sync ? null : Promise.resolve(null) }
-  const failed = (e) => { logger.warn(`autoSaveBackup ${reason} failed for "${game?.name}"`, { message: e.message }); return null }
+  const failed = (e) => { logger.warn(`autoSaveBackup ${reason} failed for "${game?.name}"`, { message: e.message }); if (!sync) tellFailed(game, 'the backup folder could not be written to. Check it in Settings, Backups.'); return null }
   let fresh, paths
   try {
     fresh = require('../db/queries/games').getGame(game.id) || game
+    if (isOff(fresh)) return sync ? null : Promise.resolve(null)
     paths = opts.confirmedOnly ? getSavePaths(fresh) : resolvePaths(fresh)
   } catch (e) { const r = failed(e); return sync ? r : Promise.resolve(r) }
   if (!paths.length) { logger.debug(`autoSaveBackup: "${fresh.name}" has no confirmed save location`); return sync ? null : Promise.resolve(null) }
-  const done = (r) => { if (r?.skipped) logger.debug(`autoSaveBackup: "${fresh.name}" ${reason}: ${r.skipped}`); return r }
+  const done = (r) => { if (r?.skipped === 'low_space' && !sync) tellFailed(fresh, 'the backup drive has less than 2 GB free.'); if (r?.skipped) logger.debug(`autoSaveBackup: "${fresh.name}" ${reason}: ${r.skipped}`); return r }
   const vault = require('./saveVault')
   if (sync) { try { return done(vault.snapshot(fresh, paths, reason, opts)) } catch (e) { return failed(e) } }
   return vault.snapshotAsync(fresh, paths, reason, opts).then(done, failed)
@@ -89,6 +114,7 @@ function backupGameAfterSession(game, session = null) {
     const slowJob = require('../lib/slowJob')
     try {
       const fresh = require('../db/queries/games').getGame(game.id) || game
+      if (isOff(fresh)) return
       const learned = session?.started_at ? await slowJob.track('after-play: folders the game wrote to', require('./saveDetect').learnFromSession(fresh, session.started_at, session.ended_at)) : []
       slowJob.time('after-play: confirm save folders', () => require('./saveDetect').confirmFor(fresh, learned))
     } catch (e) { logger.warn('autoSaveBackup: detection failed', { message: e.message }) }
@@ -109,6 +135,28 @@ function backupGameAfterSession(game, session = null) {
   } catch { run() }
 }
 
+// Saves written while KoZo was off, or found only now: each start, any game whose disk holds a
+// newer save than its last backup is backed up (Need for Speed Heat, played two hours past
+// KoZo closing, waited for the next time it was played). Stops when a game starts.
+async function catchUp() {
+  const vault = require('./saveVault')
+  const games = require('../db/database').getDb().prepare('SELECT * FROM games WHERE save_paths IS NOT NULL').all()
+  for (const g of games) await vault.putBackUnfinished(getSavePaths(g), g)
+  if (!isEnabled()) return 0
+  let n = 0
+  for (const g of games) {
+    if (require('./processWatcher').isSessionActive()) break
+    if (isOff(g)) continue
+    try {
+      if (!(await vault.hasNewer(g, getSavePaths(g)))) continue
+      const r = await take(g, 'auto', { confirmedOnly: true })
+      if (r?.id) n++
+    } catch (e) { logger.warn(`autoSaveBackup: catch-up failed for "${g.name}"`, { message: e.message }) }
+  }
+  if (n) logger.info(`autoSaveBackup: backed up ${n} game(s) whose saves changed while KoZo was off`)
+  return n
+}
+
 // Take every still-queued snapshot now (will-quit).
 function flushPending() {
   if (!pending.size) return 0
@@ -119,4 +167,4 @@ function flushPending() {
   return games.length
 }
 
-module.exports = { isEnabled, beforePlay, beforePlayWithin, backupGameAfterSession, flushPending, getSavePaths, setSavePaths, resolvePaths }
+module.exports = { catchUp, isOff, setOff, isEnabled, beforePlay, beforePlayWithin, backupGameAfterSession, flushPending, getSavePaths, setSavePaths, resolvePaths }

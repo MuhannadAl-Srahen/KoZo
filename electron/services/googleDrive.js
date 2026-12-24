@@ -191,7 +191,7 @@ async function disconnect() {
   }
   for (const k of ['gdrive_token', 'gdrive_email', 'gdrive_folder_id', 'gdrive_last_sync', 'gdrive_error']) settings().setSetting(k, '')
   access = null
-  try { fs.rmSync(statePath(), { force: true }) } catch {}
+  try { fs.rmSync(statePath(), { force: true }); fs.rmSync(gonePath(), { force: true }) } catch {}
   return true
 }
 
@@ -270,7 +270,9 @@ function cloudPrunePlan(games, budget) {
   const droppable = []
   for (const g of games) {
     const newest = [...g.snaps].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0]
-    for (const s of g.snaps) if (s !== newest && AUTO.has(s.reason)) droppable.push({ g, s })
+    // Nor the last big save from before a game was started over (saveVault.bigSave).
+    const big = require('./saveVault').bigSave([...g.snaps].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))))
+    for (const s of g.snaps) if (s !== newest && s.id !== big && AUTO.has(s.reason)) droppable.push({ g, s })
   }
   droppable.sort((a, b) => String(a.s.createdAt).localeCompare(String(b.s.createdAt)))
   for (const { g, s } of droppable) {
@@ -289,6 +291,18 @@ function cloudPrunePlan(games, budget) {
 function statePath() { return path.join(require('electron').app.getPath('userData'), 'drive-state.json') }
 function readState() { try { return JSON.parse(fs.readFileSync(statePath(), 'utf8')) } catch { return { up: {} } } }
 function writeState(st) { try { fs.writeFileSync(statePath(), JSON.stringify(st)) } catch {} }
+
+// What KoZo deleted here on purpose (an old restore point thinned out, one the user deleted, files
+// nothing uses any more), one Drive name a line. Drive drops only these, and what is still here
+// but left out for its size limit. It used to drop whatever wasn't here, so a backup drive that
+// died, was formatted or came back damaged emptied the Drive copy at the next start.
+function gonePath() { return path.join(require('electron').app.getPath('userData'), 'drive-deleted.txt') }
+// `all`: everything under it (a game whose backups were all deleted), noted with a / at the end.
+function noteDeleted(rel, all = false) {
+  if (!settings().getSetting('gdrive_token') || !rel || rel.startsWith('..')) return
+  try { fs.appendFileSync(gonePath(), ['Saves', ...rel.split(/[\\/]/)].join('/') + (all ? '/' : '') + '\n') } catch (e) { logger.warn('googleDrive: could not note a deleted backup', { message: e.message }) }
+}
+function readDeleted() { try { return new Set(fs.readFileSync(gonePath(), 'utf8').split('\n').filter(Boolean)) } catch { return new Set() } }
 
 // Local backups as { name -> abs } plus per-game snapshot info for the plan.
 // Without blocking: it read every restore point and looked at every blob on the main
@@ -426,16 +440,26 @@ async function sync() {
           up++
         }
       }
-      // Remove from Drive only what THIS install put there and no longer
-      // wants (thinned or pruned). A fresh install (empty state) deletes nothing.
+      // Remove from Drive only what THIS install put there and deleted here on purpose
+      // (noteDeleted), or left out for the size limit. A fresh install (empty state) deletes nothing.
+      const drop = readDeleted(), noted = new Set(drop)
+      for (const g of games) for (const sn of g.snaps) {
+        if (plan.keep.has(`${g.key}|${sn.id}`)) continue
+        drop.add(['Saves', g.key, 'vault', 'snapshots', sn.file].join('/'))
+        for (const [h] of sn.blobs) drop.add(['Saves', g.key, 'vault', 'blobs', `${h}.gz`].join('/'))
+      }
+      const folders = [...noted].filter(n => n.endsWith('/'))
+      const folderOf = (name) => folders.find(d => name.startsWith(d))
       let removed = 0
       for (const [name, f] of remote) {
         if (!state.up[name] || name.startsWith('Data/')) continue
-        if (want.has(name) || snapsWanted.has(name)) continue
+        if (!(drop.has(name) || folderOf(name)) || want.has(name) || snapsWanted.has(name)) continue
         // Snapshots first in the same pass doesn't matter: blobs a kept snapshot
         // uses are in `want`.
-        try { await api('delete', `${API}/files/${f.id}`); delete state.up[name]; removed++ } catch {}
+        try { await api('delete', `${API}/files/${f.id}`); delete state.up[name]; removed++ } catch { noted.delete(name); noted.delete(folderOf(name)) }
       }
+      // Done with those; what couldn't be removed, or was deleted meanwhile, waits for the next one.
+      if (noted.size) { try { fs.writeFileSync(gonePath(), [...readDeleted()].filter(n => !noted.has(n)).map(n => n + '\n').join('')) } catch {} }
       writeState(state)
       const result = {
         uploaded: up, uploadedBytes: upBytes, removed, bytes: plan.bytes, over: plan.over, big,
@@ -599,4 +623,4 @@ function status() {
   }
 }
 
-module.exports = { configured, connected, connect, disconnect, sync, syncSoon, restoreDown, status, cloudPrunePlan, localPlan, whatIsThere, otherLibraries, remoteStamp, pickLibraries, missingSaves }
+module.exports = { configured, connected, connect, disconnect, sync, syncSoon, restoreDown, status, cloudPrunePlan, noteDeleted, localPlan, whatIsThere, otherLibraries, remoteStamp, pickLibraries, missingSaves }
