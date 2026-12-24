@@ -22,44 +22,69 @@
     if (saved.accent) document.documentElement.style.setProperty('--a', saved.accent)
   } catch (e) {}
 </script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "Article", "headline": "Achievements for games with no launcher", "description": "Where emulators like Goldberg and CODEX save achievements, why none show up, and how to see them with pop-ups and one list for every PC game.", "url": "https://kozoapp.cloud/achievements-for-non-steam-games.html", "mainEntityOfPage": "https://kozoapp.cloud/achievements-for-non-steam-games.html", "image": ["https://kozoapp.cloud/assets/shots/game-achievements.webp", "https://kozoapp.cloud/assets/og.jpg"], "datePublished": "2026-12-13", "dateModified": "2026-12-24", "inLanguage": "en", "author": {"@type": "Person", "name": "Muhannad Al-Sraheen", "url": "https://github.com/MuhannadAl-Srahen"}, "isPartOf": {"@type": "WebSite", "name": "KoZo", "url": "https://kozoapp.cloud/"}}
+</script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "KoZo", "item": "https://kozoapp.cloud/"}, {"@type": "ListItem", "position": 2, "name": "Achievements for games with no launcher", "item": "https://kozoapp.cloud/achievements-for-non-steam-games.html"}]}
+</script>
 <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
 <main class="doc guide">
-  <a class="doc-brand" href="index.html"><img src="assets/favicon.svg" alt="" width="30" height="26"><span>KoZo</span></a>
+  <a class="doc-brand" href="/"><img src="assets/favicon.svg" alt="" width="30" height="26"><span>KoZo</span></a>
   <h1>Achievements for games with no launcher</h1>
-  <p class="doc-date">Last updated December 13, 2026</p>
+  <p class="doc-date">By Muhannad Al-Sraheen, the maker of KoZo. Last updated December 24, 2026</p>
   <p>A game that runs without Steam can still unlock achievements. An emulator like Goldberg writes them to a small file, but nothing shows them to you: no page, no list, and often no pop-up.</p>
 
   <h2>Where the achievements are saved</h2>
-  <p>The number in these folders is the game's Steam app id.</p>
+  <p>The number in these folders is the game's Steam app id. You can paste the paths with % signs into the address bar of any folder window.</p>
   <ul>
     <li><b>Goldberg</b>: <code>%APPDATA%\Goldberg SteamEmu Saves\&lt;app id&gt;\achievements.json</code></li>
     <li><b>Newer Goldberg versions (GSE)</b>: <code>%APPDATA%\GSE Saves\&lt;app id&gt;\achievements.json</code></li>
-    <li><b>CODEX</b>: <code>C:\Users\Public\Documents\Steam\CODEX\&lt;app id&gt;\achievements.ini</code></li>
+    <li><b>CODEX</b>: <code>C:\Users\Public\Documents\Steam\CODEX\&lt;app id&gt;\achievements.ini</code>, or the same under <code>%APPDATA%\Steam\CODEX</code></li>
+    <li><b>Other emulators in the CODEX style</b> use a folder with their own name in place of CODEX, under <code>C:\Users\Public\Documents\Steam</code>, <code>%ProgramData%\Steam</code> or <code>%APPDATA%\Steam</code>.</li>
   </ul>
   <p>The folder can be somewhere else, because Goldberg's own settings can move it, also to a folder beside the game.</p>
+
+  <h2>How to find a game's app id</h2>
+  <ul>
+    <li>Look for <code>steam_appid.txt</code> in the game's folder or in its <code>steam_settings</code> folder. The number in it is the app id.</li>
+    <li>Or open the game's page in the Steam store. The number in the address, after <code>/app/</code>, is the app id.</li>
+  </ul>
 
   <h2>Why Goldberg achievements don't work</h2>
   <ul>
     <li><b>The list is missing.</b> Goldberg needs a file called <code>achievements.json</code> in the <code>steam_settings</code> folder beside the game. Without it, it doesn't know the game has achievements, and it saves none.</li>
     <li><b>The game hasn't started since.</b> The list is read when the game starts, so restart the game after adding it.</li>
+    <li><b>The list is empty.</b> Some emulators, like RUNE, start their <code>achievements.ini</code> with no achievements in it, and some games then never save an unlock.</li>
     <li><b>The emulator doesn't save them at all.</b> Some don't, and then there is no file for any app to read.</li>
   </ul>
 
-  <h2>See them without setting anything up</h2>
+  <h2>See them in KoZo</h2>
   <p>KoZo is a game tracker for Windows that looks in these folders by itself, next to your Steam achievements.</p>
+  <ol>
+    <li>Add the game. <b>Scan PC</b> finds games with no launcher, or press <b>Add Game</b> and pick the game's .exe file.</li>
+    <li>KoZo reads the app id from the game's files. If the game's page shows no achievements, press the &#8942; menu, choose <b>Edit game</b>, open <b>More options</b> and check the <b>Steam App ID</b>.</li>
+    <li>Play. Each achievement shows as a pop-up over your game when the emulator writes it, with how rare it is.</li>
+    <li>Not sure it works? Choose <b>Check achievements</b> in the &#8942; menu. KoZo looks at the emulator's files and tells you in plain words what it found.</li>
+  </ol>
+  <img class="guide-shot" src="assets/shots/sm/game-achievements.webp" srcset="assets/shots/sm/game-achievements.webp 1200w, assets/shots/game-achievements.webp 2000w" sizes="(max-width: 760px) 94vw, 728px" width="1200" height="765" alt="The Achievements tab of a game's page in KoZo, with the date each achievement was unlocked" loading="lazy">
+
+  <h2>What KoZo fixes by itself</h2>
   <ul>
-    <li>An achievement shows as a pop-up over your game when it's written, with how rare it is.</li>
     <li>If Goldberg's list is missing, KoZo writes it for you, and the game uses it from its next start.</li>
+    <li>If RUNE's list is empty, KoZo fills it in with every achievement locked, only while the game is closed, and keeps a copy of the old file.</li>
+    <li>Achievements you earned before you added the game, or while KoZo was closed, are read too.</li>
     <li>Each game's page shows what you have, what's locked, and which locked one most players get.</li>
-    <li>If an emulator saves nothing, KoZo says so and lets you mark the ones you got by hand.</li>
+    <li>If the emulator has saved nothing after 20 minutes of play, KoZo says so and lets you mark the ones you got by hand with <b>Mark the ones I got</b>.</li>
   </ul>
-  <img class="guide-shot" src="assets/shots/sm/game-achievements.webp" srcset="assets/shots/sm/game-achievements.webp 1200w, assets/shots/game-achievements.webp 2000w" sizes="(max-width: 760px) 94vw, 728px" width="1200" height="765" alt="A game's achievements in KoZo, with the date each one was unlocked" loading="lazy">
 
   <h2>Questions</h2>
   <p><b>Do these count on my Steam profile?</b> No. KoZo only reads them and shows them on your PC. It never writes anything to a Steam account.</p>
   <p><b>Do I need a Steam account or a key?</b> No. Connecting Steam only adds your Steam achievements to the same place.</p>
+  <p><b>Does it read every emulator?</b> It reads the ones that stand in for Steam, like Goldberg, CODEX and others in their style. Emulators that stand in for Epic, GOG or EA aren't read.</p>
+  <p><b>What if I buy the game on Steam later?</b> When the Steam copy is installed, the game's page offers to switch to it. Your hours, sessions and achievements stay, and from then on Steam's achievements are read.</p>
 
   <p class="guide-get"><a class="btn-hex" href="https://github.com/MuhannadAl-Srahen/KoZo/releases/latest">Download KoZo for Windows</a></p>
   <p class="doc-date">Windows 10 and 11. Open source, no account. The installer isn't code signed yet, so Windows may ask you to confirm it.</p>
@@ -69,7 +94,7 @@
     <li><a href="track-playtime-non-steam-games.html">How to track playtime on non-Steam games</a></li>
     <li><a href="game-save-backup.html">Where game saves are, and how to back them up</a></li>
   </ul>
-  <p class="doc-links"><a href="index.html">What KoZo does</a><a href="https://github.com/MuhannadAl-Srahen/KoZo">GitHub</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></p>
+  <p class="doc-links"><a href="/">What KoZo does</a><a href="https://github.com/MuhannadAl-Srahen/KoZo">GitHub</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></p>
 </main>
 </body>
 </html>

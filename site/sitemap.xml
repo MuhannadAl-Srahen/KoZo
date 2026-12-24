@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
-  <url><loc>https://kozoapp.cloud/</loc><lastmod>2026-12-23</lastmod>
+  <url><loc>https://kozoapp.cloud/</loc><lastmod>2026-12-24</lastmod>
     <image:image><image:loc>https://kozoapp.cloud/assets/shots/library.webp</image:loc></image:image>
     <image:image><image:loc>https://kozoapp.cloud/assets/shots/game.webp</image:loc></image:image>
     <image:image><image:loc>https://kozoapp.cloud/assets/shots/big.webp</image:loc></image:image>
@@ -10,13 +10,13 @@
     <image:image><image:loc>https://kozoapp.cloud/assets/shots/profile.webp</image:loc></image:image>
     <image:image><image:loc>https://kozoapp.cloud/assets/shots/year.webp</image:loc></image:image>
   </url>
-  <url><loc>https://kozoapp.cloud/track-playtime-non-steam-games.html</loc><lastmod>2026-12-13</lastmod>
+  <url><loc>https://kozoapp.cloud/track-playtime-non-steam-games.html</loc><lastmod>2026-12-24</lastmod>
     <image:image><image:loc>https://kozoapp.cloud/assets/shots/sessions.webp</image:loc></image:image>
   </url>
-  <url><loc>https://kozoapp.cloud/achievements-for-non-steam-games.html</loc><lastmod>2026-12-13</lastmod>
+  <url><loc>https://kozoapp.cloud/achievements-for-non-steam-games.html</loc><lastmod>2026-12-24</lastmod>
     <image:image><image:loc>https://kozoapp.cloud/assets/shots/game-achievements.webp</image:loc></image:image>
   </url>
-  <url><loc>https://kozoapp.cloud/game-save-backup.html</loc><lastmod>2026-12-13</lastmod></url>
-  <url><loc>https://kozoapp.cloud/privacy.html</loc><lastmod>2026-12-13</lastmod></url>
-  <url><loc>https://kozoapp.cloud/terms.html</loc><lastmod>2026-12-13</lastmod></url>
+  <url><loc>https://kozoapp.cloud/game-save-backup.html</loc><lastmod>2026-12-24</lastmod></url>
+  <url><loc>https://kozoapp.cloud/privacy.html</loc><lastmod>2026-12-24</lastmod></url>
+  <url><loc>https://kozoapp.cloud/terms.html</loc><lastmod>2026-12-24</lastmod></url>
 </urlset>

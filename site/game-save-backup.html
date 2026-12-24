@@ -22,13 +22,19 @@
     if (saved.accent) document.documentElement.style.setProperty('--a', saved.accent)
   } catch (e) {}
 </script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "Article", "headline": "Back up your game saves", "description": "Where PC games keep their save files, how to back them up by hand, and how to back up and restore every game save by itself on Windows.", "url": "https://kozoapp.cloud/game-save-backup.html", "mainEntityOfPage": "https://kozoapp.cloud/game-save-backup.html", "image": "https://kozoapp.cloud/assets/og.jpg", "datePublished": "2026-12-13", "dateModified": "2026-12-24", "inLanguage": "en", "author": {"@type": "Person", "name": "Muhannad Al-Sraheen", "url": "https://github.com/MuhannadAl-Srahen"}, "isPartOf": {"@type": "WebSite", "name": "KoZo", "url": "https://kozoapp.cloud/"}}
+</script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "KoZo", "item": "https://kozoapp.cloud/"}, {"@type": "ListItem", "position": 2, "name": "Back up your game saves", "item": "https://kozoapp.cloud/game-save-backup.html"}]}
+</script>
 <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
 <main class="doc guide">
-  <a class="doc-brand" href="index.html"><img src="assets/favicon.svg" alt="" width="30" height="26"><span>KoZo</span></a>
+  <a class="doc-brand" href="/"><img src="assets/favicon.svg" alt="" width="30" height="26"><span>KoZo</span></a>
   <h1>Back up your game saves</h1>
-  <p class="doc-date">Last updated December 13, 2026</p>
+  <p class="doc-date">By Muhannad Al-Sraheen, the maker of KoZo. Last updated December 24, 2026</p>
   <p>Not every game has cloud saves, and cloud saves don't help when a broken save is copied over the good one. A backup with older versions does.</p>
 
   <h2>Where PC games keep their saves</h2>
@@ -38,9 +44,21 @@
     <li><code>%LOCALAPPDATA%</code>, where many Unreal games use <code>&lt;Game&gt;\Saved\SaveGames</code></li>
     <li><code>%USERPROFILE%\AppData\LocalLow</code>, where many Unity games save</li>
     <li><code>%APPDATA%</code></li>
-    <li><code>userdata</code> in Steam's folder, for some games that use Steam Cloud</li>
+    <li><code>userdata\&lt;number&gt;\&lt;app id&gt;\remote</code> in Steam's folder, for some games that use Steam Cloud</li>
+    <li><code>%LOCALAPPDATA%\Packages\&lt;game&gt;\SystemAppData\wgs</code>, for many games from the Xbox app</li>
     <li>The game's own folder, for some older games</li>
   </ul>
+  <p>Some real examples:</p>
+  <ul>
+    <li><b>Elden Ring</b>: <code>%APPDATA%\EldenRing\&lt;a long number&gt;</code></li>
+    <li><b>Stardew Valley</b>: <code>%APPDATA%\StardewValley\Saves</code></li>
+    <li><b>Hollow Knight</b>: <code>%USERPROFILE%\AppData\LocalLow\Team Cherry\Hollow Knight</code></li>
+    <li><b>Cyberpunk 2077</b>: <code>%USERPROFILE%\Saved Games\CD Projekt Red\Cyberpunk 2077</code></li>
+    <li><b>Skyrim Special Edition</b>: <code>%USERPROFILE%\Documents\My Games\Skyrim Special Edition\Saves</code></li>
+    <li><b>Baldur's Gate 3</b>: <code>%LOCALAPPDATA%\Larian Studios\Baldur's Gate 3\PlayerProfiles\Public\Savegames\Story</code></li>
+    <li><b>Red Dead Redemption 2</b>: <code>%USERPROFILE%\Documents\Rockstar Games\Red Dead Redemption 2\Profiles\&lt;a number&gt;</code></li>
+  </ul>
+  <p>If you moved your Documents folder, the ones under Documents are there instead. For a game that isn't listed, look it up on PCGamingWiki, which lists the save folder for most PC games. Or save in the game, then open the folders above sorted by Date modified, and the newest one is likely it.</p>
 
   <h2>Backing up by hand</h2>
   <ol>
@@ -54,15 +72,33 @@
   <h2>Backing up by itself</h2>
   <p>KoZo is a game tracker for Windows that also looks after your saves. There is nothing to set up.</p>
   <ul>
-    <li>It finds where each game in your library saves, and backs it up before and after you play.</li>
+    <li>It finds where each game in your library saves: from Ludusavi's public list of save folders (built from PCGamingWiki), from Steam Cloud's and the emulator's folders, and from the folders a game writes to while you play.</li>
+    <li>It backs up before and after you play. The backup after waits until you close the game.</li>
     <li>It keeps everything for 7 days, then one a day up to 30 days, then one a week up to 90. A file that didn't change is stored once.</li>
-    <li>Before it puts an old save back, it shows what changes and keeps the one you have now, so you can undo it.</li>
-    <li>It can keep a second copy in Google Drive for Desktop, Dropbox, MEGA, iCloud, or on a USB stick.</li>
+    <li>The backups go to a <b>KoZo Backup</b> folder on a second drive when your PC has one with room, or in Documents when it doesn't. A Windows reinstall usually wipes only C:.</li>
+    <li>It can keep a second copy in Google Drive for Desktop, Dropbox, MEGA, iCloud, or on a USB stick. Choose the folder in <b>Settings</b>, <b>Backups</b>.</li>
+  </ul>
+
+  <h2>Putting a save back</h2>
+  <ol>
+    <li>Close the game. KoZo won't restore a save while the game runs.</li>
+    <li>Open the game's page in KoZo, press the &#8942; menu and choose <b>Save files &amp; backup</b>.</li>
+    <li>Pick a restore point. KoZo shows how many files would change or come back.</li>
+    <li>Press <b>Restore this save</b>. Your current save is backed up first, so you can undo it.</li>
+  </ol>
+  <p>About to try something risky in a game? Press <b>Back up now</b> in the same window. Backups you make that way are never cleared out by the 7, 30 and 90 day rule.</p>
+
+  <h2>If a game isn't backed up</h2>
+  <ul>
+    <li><b>You haven't played it on this PC yet.</b> Play it once, and KoZo starts backing it up.</li>
+    <li><b>The wrong folder, or none.</b> The <b>Save files &amp; backup</b> window lists the folders KoZo found. Press <b>Change</b> to pick the right ones, or use <b>Add a folder</b> there to choose one yourself.</li>
+    <li><b>A very big folder.</b> A folder with over 1 GB in it isn't picked by itself, because that is usually game data, not saves.</li>
+    <li><b>The backup drive is almost full.</b> With less than 2 GB of space left there, KoZo skips the backup instead of filling the drive.</li>
   </ul>
 
   <h2>Questions</h2>
-  <p><b>Are there limits?</b> Yes. A single file over 256 MB is skipped, and the backups stay under a size you choose. Logs, caches and videos are left out.</p>
-  <p><b>Can I move my saves to a new PC?</b> Yes. KoZo can put everything in one file: your library, hours and game saves. Open that file in KoZo on the new PC.</p>
+  <p><b>Are there limits?</b> Yes. A single file over 256 MB is skipped, and the backups stay under a size you choose. Logs, caches, crash dumps and videos are left out.</p>
+  <p><b>Can I move my saves to a new PC?</b> Yes. In <b>Settings</b>, <b>Backups</b>, press <b>Save everything to one file</b>: your library, hours and game saves in one .kozo file. On the new PC, open it with <b>Get everything back</b>.</p>
   <p><b>Is it a promise?</b> No backup is. Keep your own copy of a save you can't afford to lose.</p>
 
   <p class="guide-get"><a class="btn-hex" href="https://github.com/MuhannadAl-Srahen/KoZo/releases/latest">Download KoZo for Windows</a></p>
@@ -73,7 +109,7 @@
     <li><a href="track-playtime-non-steam-games.html">How to track playtime on non-Steam games</a></li>
     <li><a href="achievements-for-non-steam-games.html">Achievements for games with no launcher, like Goldberg</a></li>
   </ul>
-  <p class="doc-links"><a href="index.html">What KoZo does</a><a href="https://github.com/MuhannadAl-Srahen/KoZo">GitHub</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></p>
+  <p class="doc-links"><a href="/">What KoZo does</a><a href="https://github.com/MuhannadAl-Srahen/KoZo">GitHub</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></p>
 </main>
 </body>
 </html>
