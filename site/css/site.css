@@ -305,6 +305,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .ticks li { position: relative; padding-left: 26px; color: color-mix(in srgb, var(--text) 74%, transparent); font-size: 16px; line-height: 1.5; }
 .ticks li::before { content: ''; position: absolute; left: 0; top: 5px; width: 14px; height: 16px; background: var(--a); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
 .ticks b { color: var(--text); font-weight: 650; }
+.sec-guide { font-size: 15px; line-height: 1.5; color: var(--muted); }
+.sec-guide a { padding: 10px 0; color: var(--a); text-underline-offset: 3px; }   /* a finger's height */
 
 /* ── The stage: the honeycomb holds still while the hero leaves over it ───── */
 .stage { position: relative; isolation: isolate; overflow: clip; }
