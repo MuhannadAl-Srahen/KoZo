@@ -596,7 +596,8 @@ Close any program that may be using it and start KoZo again.`)
           if (n) require('./logger').info(`saveVault: imported ${n} older backup(s)`)
         }
         // Before the second copy and Google Drive look at them.
-        await require('./services/saveVault').tidyAll(require('./db/database').getDb().prepare('SELECT id, name FROM games').all())
+        const tidied = await require('./services/saveVault').tidyAll(require('./db/database').getDb().prepare('SELECT id, name FROM games').all())
+        if (tidied?.points) require('./services/autoSaveBackup').tellChanged()
         await require('./services/autoSaveBackup').catchUp()
         step('second copy', () => require('./services/backupCopy').syncNow()).catch(e => require('./logger').warn('backupCopy: startup sync failed', { message: e.message }))
       } catch (e) { require('./logger').warn('saveVault startup failed', { message: e.message }) }

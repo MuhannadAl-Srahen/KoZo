@@ -381,16 +381,22 @@ function appidFromSteamFile(kind, name) {
   return m ? Number(m[1]) : null
 }
 
-function backgroundDirs(steam) {
+function backgroundDirs(steam, accounts) {
   const out = [{ dir: path.join(steam, 'appcache', 'stats'), kind: 'stats' }]
-  try {
-    for (const d of fs.readdirSync(path.join(steam, 'userdata'), { withFileTypes: true })) {
-      if (d.isDirectory() && /^\d+$/.test(d.name) && d.name !== '0') {
-        out.push({ dir: path.join(steam, 'userdata', d.name, 'config', 'librarycache'), kind: 'library' })
-      }
+  for (const d of accounts) {
+    if (d.isDirectory() && /^\d+$/.test(d.name) && d.name !== '0') {
+      out.push({ dir: path.join(steam, 'userdata', d.name, 'config', 'librarycache'), kind: 'library' })
     }
-  } catch {}
+  }
   return out
+}
+function accountDirs(steam) {
+  try { return fs.readdirSync(path.join(steam, 'userdata'), { withFileTypes: true }) } catch { return [] }
+}
+// Every 30 minutes, without waiting for the disk: one look held KoZo still for 3 s on a busy one.
+async function recheckBackground(steam) {
+  const accounts = await fs.promises.readdir(path.join(steam, 'userdata'), { withFileTypes: true }).catch(() => [])
+  if (bg.recheck) armBackground(steam, accounts)   // stopped meanwhile: nothing to watch
 }
 
 function scanAppInBackground(appid) {
@@ -421,8 +427,8 @@ function onSteamFile(dir, kind, name) {
   bg.timers.set(appid, setTimeout(() => { bg.timers.delete(appid); scanAppInBackground(appid) }, 2000))
 }
 
-function armBackground(steam) {
-  for (const { dir, kind } of backgroundDirs(steam)) {
+function armBackground(steam, accounts = accountDirs(steam)) {
+  for (const { dir, kind } of backgroundDirs(steam, accounts)) {
     if (bg.watchers.has(dir)) continue
     try {
       const w = fs.watch(dir, { persistent: false }, (_event, name) => { if (name) onSteamFile(dir, kind, name) })
@@ -439,7 +445,7 @@ function startBackground() {
   if (!steam) return
   armBackground(steam)
   // A new account signed in, or a folder Steam made again.
-  bg.recheck = setInterval(() => armBackground(steam), 30 * 60 * 1000)
+  bg.recheck = setInterval(() => { recheckBackground(steam).catch(() => {}) }, 30 * 60 * 1000)
   bg.recheck.unref?.()
   logger.info('steamStatsWatcher: watching Steam\'s stats folders for unlocks written outside a session', { folders: bg.watchers.size })
 }

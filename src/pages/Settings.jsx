@@ -887,6 +887,7 @@ function SteamTab() {
   // Persisted by achievementSync whenever Steam refuses to hand over unlocks.
   // Library-wide, so it belongs here rather than only on one game's page.
   const [privacyError, setPrivacyError] = useState('')
+  const [keyRefused, setKeyRefused] = useState(false)   // Steam said no to the saved key
   const [privacyChecking, setPrivacyChecking] = useState(false)
 
   useEffect(() => {
@@ -937,6 +938,7 @@ function SteamTab() {
         setSteamUserId(sid)
         setSteamPersona(persona)
         setPrivacyError(res.data?.steam_profile_private || '')
+        setKeyRefused(!!key && res.data?.steam_key_refused === '1')
         steamTabCache = { ...(steamTabCache || {}), apiKey: key, steamUserId: sid, steamPersona: persona }
         // Only re-fetch the profile card if we don't already have it cached.
         if (key && sid && !steamTabCache.profile) loadProfile(key, sid)
@@ -1015,6 +1017,7 @@ function SteamTab() {
     await window.kozo.api.settings.set('steam_api_key', key)
     steamTabCache = { ...(steamTabCache || {}), apiKey: key, profile: null }
     setSaved(true)
+    setKeyRefused(false)
     setTimeout(() => setSaved(false), 2000)
     if (key && steamUserId) loadProfile(key, steamUserId)
   }
@@ -1225,7 +1228,7 @@ function SteamTab() {
 
       {/* Every key and ID, in one place, folded away: only in a copy run from the source, or for keys
           someone saved before. */}
-      {(devCopy || Object.keys(ownKeys).length > 0) && <details data-own-keys className={`${s.section} ${s.foldSection}`}>
+      {(devCopy || Object.keys(ownKeys).length > 0) && <details data-own-keys open={keyRefused || undefined} className={`${s.section} ${s.foldSection}`}>
         <summary className={s.sectionHeader}>
           <IconKey size={15} stroke={1.6} />
           <span>{devCopy ? 'Advanced: keys (only in this development copy)' : 'Advanced: your own keys'}</span>
@@ -1242,6 +1245,7 @@ function SteamTab() {
           Get one at{' '}
           <button type="button" className={s.linkBtn} onClick={() => window.kozo?.api?.shell?.openExternal('https://steamcommunity.com/dev/apikey')}>steamcommunity.com/dev/apikey</button>.
         </p>
+        {keyRefused && testState === 'idle' && <div data-key-refused><StatusLine type="error">Steam refused this key. Paste a new one, or empty the box: KoZo works without a key.</StatusLine></div>}
         {testState !== 'idle' && testState !== 'testing' && <StatusLine type={testState === 'valid' ? 'success' : 'error'}>{testMsg}</StatusLine>}
         {saved && testState === 'idle' && <StatusLine type="success">{apiKey.trim() ? 'Key saved.' : 'Key removed.'}</StatusLine>}
         </>}

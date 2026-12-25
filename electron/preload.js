@@ -407,6 +407,7 @@ contextBridge.exposeInMainWorld('kozo', {
       onAppUpdate: sub('app:update', pass),
       onReleasesChanged: sub('releases:changed', pass),
       onDriveStatus: sub('drive:status', pass),
+      onSavesChanged: sub('saves:changed', pass),
       onCloudChanged: sub('cloud:changed', pass),
       onDriveOffer: sub('drive:offer', pass),
       onDriveNews: sub('drive:news', pass),

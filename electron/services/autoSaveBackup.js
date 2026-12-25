@@ -62,6 +62,11 @@ function tellFailed(game, body) {
   } catch {}
 }
 
+// The Backups page, when it's open, reads its numbers again.
+function tellChanged() {
+  try { for (const w of require('electron').BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('saves:changed', null) } catch {}
+}
+
 const pending = new Map()
 
 // The backup runs off the main process (saveVault.snapshotAsync): it used to hold KoZo still
@@ -77,7 +82,7 @@ function take(game, reason, opts = {}, sync = false) {
     paths = opts.confirmedOnly ? getSavePaths(fresh) : resolvePaths(fresh)
   } catch (e) { const r = failed(e); return sync ? r : Promise.resolve(r) }
   if (!paths.length) { logger.debug(`autoSaveBackup: "${fresh.name}" has no confirmed save location`); return sync ? null : Promise.resolve(null) }
-  const done = (r) => { if (r?.skipped === 'low_space' && !sync) tellFailed(fresh, 'the backup drive has less than 2 GB free.'); if (r?.skipped) logger.debug(`autoSaveBackup: "${fresh.name}" ${reason}: ${r.skipped}`); return r }
+  const done = (r) => { if (r?.id && !sync) tellChanged(); if (r?.skipped === 'low_space' && !sync) tellFailed(fresh, 'the backup drive has less than 2 GB free.'); if (r?.skipped) logger.debug(`autoSaveBackup: "${fresh.name}" ${reason}: ${r.skipped}`); return r }
   const vault = require('./saveVault')
   if (sync) { try { return done(vault.snapshot(fresh, paths, reason, opts)) } catch (e) { return failed(e) } }
   return vault.snapshotAsync(fresh, paths, reason, opts).then(done, failed)
@@ -167,4 +172,4 @@ function flushPending() {
   return games.length
 }
 
-module.exports = { catchUp, isOff, setOff, isEnabled, beforePlay, beforePlayWithin, backupGameAfterSession, flushPending, getSavePaths, setSavePaths, resolvePaths }
+module.exports = { tellChanged, catchUp, isOff, setOff, isEnabled, beforePlay, beforePlayWithin, backupGameAfterSession, flushPending, getSavePaths, setSavePaths, resolvePaths }

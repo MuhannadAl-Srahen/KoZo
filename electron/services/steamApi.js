@@ -70,6 +70,29 @@ async function downloadFile(url, destPath) {
   })
 }
 
+// Steam refused the key itself: 401, or a 403 whose page is about the key= parameter. Any other
+// 403 is a private profile. Pure.
+function keyRefused(status, body) {
+  return status === 401 || (status === 403 && typeof body === 'string' && /key/i.test(body))
+}
+// Steam took or refused the SAVED key (one only being tested doesn't count). A refused key stopped
+// the owned games and the Web API's unlocks for days with nothing but lines in the log: Settings >
+// Connections says it now (steam_key_refused), and one message does, once per key.
+function noteKey(key, refused) {
+  try {
+    const q = require('../db/queries/settings')
+    if (!key || String(key).trim() !== String(q.getSetting('steam_api_key') || '').trim()) return
+    const was = q.getSetting('steam_key_refused') === '1'
+    if (was === refused) return
+    q.setSetting('steam_key_refused', refused ? '1' : '')
+    if (!refused) return
+    logger.warn('steam: the saved Web API key was refused')
+    const n = require('./notifications'), title = 'Steam refused your API key', body = 'Paste a new one in Settings, or empty the box: KoZo works without a key.'
+    n.notify({ kind: 'steam_key', title, body, open: '/settings?tab=accounts',
+      overlay: n.overlayNotice({ kind: 'date', header: 'Steam', title, body }) }).catch(() => {})
+  } catch {}
+}
+
 // Extract Steam App ID from a Steam CDN logo URL
 function extractAppId(logoUrl) {
   const m = logoUrl?.match(/steam\/apps\/(\d+)\//)
@@ -1315,6 +1338,7 @@ async function getPlayerAchievements(appId, apiKey, steamId) {
       'https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/',
       { key: apiKey, steamid: steamId, appid: appId, l: 'english' }
     )
+    noteKey(apiKey, false)
     const stats = data?.playerstats
     if (!stats) return { unlocks: [], error: 'no_response' }
     if (stats.success === false) {
@@ -1334,8 +1358,7 @@ async function getPlayerAchievements(appId, apiKey, steamId) {
     // was rejected — telling the user to change privacy settings would be wrong.
     // Any other 403 is Steam refusing a private profile's data.
     if (status === 401 || status === 403) {
-      const body = e.response?.data
-      if (status === 401 || (typeof body === 'string' && /key/i.test(body))) return { unlocks: [], error: 'invalid_key' }
+      if (keyRefused(status, e.response?.data)) { noteKey(apiKey, true); return { unlocks: [], error: 'invalid_key' } }
       return { unlocks: [], error: 'private' }
     }
     // 400 = this app has no achievement stats at all (unreleased / non-achievement
@@ -1393,6 +1416,7 @@ async function getPlayerSummary(apiKey, steamId) {
       'https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/',
       { key: apiKey, steamids: steamId }
     )
+    noteKey(apiKey, false)
     const player = data?.response?.players?.[0]
     if (!player) return null
     return {
@@ -1405,6 +1429,7 @@ async function getPlayerSummary(apiKey, steamId) {
     }
   } catch (e) {
     logger.warn('getPlayerSummary failed', { message: e.message })
+    if (keyRefused(e.response?.status, e.response?.data)) noteKey(apiKey, true)
     return null
   }
 }
@@ -1427,9 +1452,11 @@ async function getOwnedGames(apiKey, steamId) {
       'https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/',
       { key: apiKey, steamid: steamId, include_appinfo: 1, include_played_free_games: 1, format: 'json' }
     )
+    noteKey(apiKey, false)
     return data?.response?.games ?? []
   } catch (e) {
     logger.warn('getOwnedGames failed', { message: e.message })
+    if (keyRefused(e.response?.status, e.response?.data)) noteKey(apiKey, true)
     return []
   }
 }
@@ -1759,5 +1786,5 @@ module.exports = {
   testApiKey, searchGames, findAppByName, parentArtAppId, refreshGameData, refreshBanners, downloadBanner,
   getStoreArt, getStoreDetails, resolveBannerUrl, resolveSteamId, runGenreBackfill, storeRemoteFallback,
   getSchemaForGame, getSchemaKeyless, schemaFromPublicList, getGlobalAchievementPercentages, getPlayerAchievements, getPlayerAchievementsXml,
-  getPlayerSummary, getOwnedGames, getWishlist,
+  getPlayerSummary, getOwnedGames, getWishlist, keyRefused, noteKey,
 }

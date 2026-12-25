@@ -353,6 +353,9 @@ async function main() {
     undo()
     store.gdrive_token = ''
     check('a second look changes nothing', (await vault.tidyAll([game])) === null)
+    const mark = store.save_junk_rules
+    store.save_junk_rules = '1@1.0.0'
+    check('looked at again after an update, and only then', (await vault.tidyAll([game]))?.points === 0 && store.save_junk_rules === mark)
 
     check('nothing new on disk: no catch-up', !(await vault.hasNewer(game, [live])))
     fs.rmSync(path.join(live, 'slot.sav'))

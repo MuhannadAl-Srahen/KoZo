@@ -106,24 +106,36 @@ function splitGameFolder(installPath) {
 // in the library that currently holds it and names the install dir, so for a
 // Steam game this is authoritative and costs a couple of file reads.
 let _libs = null, _libsAt = 0, _libsFor = null
+// The libraries libraryfolders.vdf names, Steam's own folder first. Pure.
+function librariesFrom(steam, raw) {
+  const out = [steam]
+  for (const m of String(raw || '').matchAll(/"path"\s*"([^"]+)"/gi)) {
+    const p = m[1].replace(/\\\\/g, '\\')
+    if (p && !out.some(x => x.toLowerCase() === p.toLowerCase())) out.push(p)
+  }
+  return out
+}
+// steamLibraries without waiting for the disk, for the rechecks that run every few seconds: with
+// Windows Defender scanning, that one small file held KoZo still for 5 s.
+async function steamLibrariesAsync() {
+  let steam = null
+  try { steam = require('./steamStatsWatcher').getSteamPath() } catch {}
+  if (_libs && _libsFor === steam && Date.now() - _libsAt < 60_000) return _libs
+  if (!steam) return []
+  const raw = await fs.promises.readFile(path.join(steam, 'steamapps', 'libraryfolders.vdf'), 'utf8').catch(() => '')
+  _libs = librariesFrom(steam, raw); _libsAt = Date.now(); _libsFor = steam
+  return _libs
+}
 function steamLibraries() {
   let steam = null
   try { steam = require('./steamStatsWatcher').getSteamPath() } catch {}
   // Kept for a minute (for the same Steam folder): the fast recheck asks every few seconds.
   if (_libs && _libsFor === steam && Date.now() - _libsAt < 60_000) return _libs
-  const out = []
-  _libs = out; _libsAt = Date.now(); _libsFor = steam
-  try {
-    if (!steam) return out
-    out.push(steam)
-    const vdf = path.join(steam, 'steamapps', 'libraryfolders.vdf')
-    const raw = existsSync(vdf) ? fs.readFileSync(vdf, 'utf8') : ''
-    for (const m of raw.matchAll(/"path"\s*"([^"]+)"/gi)) {
-      const p = m[1].replace(/\\\\/g, '\\')
-      if (p && !out.some(x => x.toLowerCase() === p.toLowerCase())) out.push(p)
-    }
-  } catch {}
-  return out
+  if (!steam) return []
+  let raw = ''
+  try { raw = fs.readFileSync(path.join(steam, 'steamapps', 'libraryfolders.vdf'), 'utf8') } catch {}
+  _libs = librariesFrom(steam, raw); _libsAt = Date.now(); _libsFor = steam
+  return _libs
 }
 
 function fromSteamManifest(appId) {
@@ -407,8 +419,9 @@ async function steamState(g) {
 
 // Where Steam has this game now, when that isn't the stored folder: installed again into another
 // Steam library, or under another folder name. null unless Steam has it fully installed.
-async function steamDest(g, libs = steamLibraries()) {
+async function steamDest(g, libs = null) {
   if (!g || !g.steam_app_id) return null
+  libs = libs || await steamLibrariesAsync()
   const sf = steamFolderOf(g.install_path)
   const tail = sf ? sf.tail : splitGameFolder(g.install_path).tail
   const stored = String(g.install_path || '').replace(/[\\/]+$/, '').toLowerCase()
@@ -435,7 +448,8 @@ function pathlessVerdict(apps) {
   if (!list.length || list.some(a => !a || a.acf)) return null   // unreadable, or still downloading
   return 'gone'
 }
-async function pathlessState(g, libs = steamLibraries()) {
+async function pathlessState(g, libs = null) {
+  libs = libs || await steamLibrariesAsync()
   return pathlessVerdict(await Promise.all(libs.map(async (lib) => {
     const apps = path.join(lib, 'steamapps')
     if (!(await exists(apps))) return null
@@ -579,7 +593,7 @@ async function steamNamesFromManifests() {
 
 module.exports = {
   steamNamesFromManifests,
-  reconcile, findNewLocation, hasGameFile, fromSteamManifest, steamLibraries,
+  reconcile, findNewLocation, hasGameFile, fromSteamManifest, steamLibraries, steamLibrariesAsync, librariesFrom,
   recheckMissing, announce, steamState, steamDest, isSteamManaged,
   pathlessVerdict, pathlessState, pickRecheck, fastDelay, throttleDelay, steamFolderOf, parseAcf, isFullyInstalled, splitGameFolder,
 }

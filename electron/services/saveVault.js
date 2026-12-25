@@ -688,11 +688,18 @@ function tidy(game) {
   })
 }
 
-// Every game's, once per change of the rules (at an idle start). Stops for a game, and waits
+// Once per change of the rules and once per KoZo version: an older KoZo, or restore points brought
+// down from another PC, can put the old kind back after the first tidy.
+function rulesMark() {
+  let v = ''
+  try { v = require('electron').app.getVersion() } catch {}
+  return `${JUNK_RULES}@${v}`
+}
+// Every game's (at an idle start). Stops for a game, and waits
 // for a second copy that isn't plugged in (it would bring the old ones back): the next start
 // tries again.
 async function tidyAll(games) {
-  if (settings().getSetting('save_junk_rules') === String(JUNK_RULES)) return null
+  if (settings().getSetting('save_junk_rules') === rulesMark()) return null
   const mirror = mirrorRoot()
   if (mirror && !(await fs.promises.access(mirror).then(() => true, () => false))) return null
   let points = 0, freed = 0, failed = 0
@@ -704,7 +711,7 @@ async function tidyAll(games) {
       if (r.points) logger.info(`saveVault: took files that aren't saves out of "${g.name}"'s backups`, { restorePoints: r.points, freedMb: Math.round(r.freed / 1048576) })
     } catch (e) { failed++; logger.warn(`saveVault: could not tidy "${g.name}"'s backups`, { message: e.message }) }
   }
-  if (!failed) settings().setSetting('save_junk_rules', String(JUNK_RULES))
+  if (!failed) settings().setSetting('save_junk_rules', rulesMark())
   return { points, freed }
 }
 

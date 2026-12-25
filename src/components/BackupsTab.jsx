@@ -85,7 +85,9 @@ export default function BackupsTab({ onManageSaves }) {
     const offPack = window.kozo?.events?.onPackProgress?.((p) => setPackProgress(p))
     const offMove = window.kozo?.events?.onSavesMoveProgress?.((p) => setMoveProgress(p))
     const offCopy = window.kozo?.events?.onBackupCopyStatus?.((st) => setCopy(st))
-    return () => { try { off?.(); offPack?.(); offCopy?.(); offMove?.() } catch {} }
+    // Backups made or tidied while the page is open: it kept showing the numbers it opened with.
+    const offSaves = window.kozo?.events?.onSavesChanged?.(() => { loadOverview(); loadStorage() })
+    return () => { try { off?.(); offPack?.(); offCopy?.(); offMove?.(); offSaves?.() } catch {} }
   }, [])
 
   async function run(key, fn, done) {
@@ -526,7 +528,7 @@ function GameRow({ g, quiet, onOpen }) {
         <span className={`${st.connStatus} ${g.count && !g.off ? st.conn_ok : ''}`}>
           {g.off ? `Backups off${g.count ? ` · ${g.count} older restore point${g.count === 1 ? '' : 's'} kept` : ''}`
             : quiet ? 'No save on this PC yet'
-            : g.count ? `Last backup ${timeAgo(g.latestAt)} · ${g.count} restore point${g.count === 1 ? '' : 's'} · ${fmtSize(g.latestBytes)}`
+            : g.count ? `Last backup ${timeAgo(g.latestAt)} · ${g.count} restore point${g.count === 1 ? '' : 's'} · newest ${fmtSize(g.latestBytes)}${g.count > 1 ? ` · ${fmtSize(g.bytes)} on disk in all` : ''}`
             : 'Saves found. KoZo backs them up when you play.'}
         </span>
       </div>
