@@ -162,6 +162,8 @@ function runMigrations() {
     try { db.exec('ALTER TABLE games ADD COLUMN launch_uri TEXT') } catch (_) {}
     // Confirmed save locations (JSON array of absolute paths) for save backups.
     try { db.exec('ALTER TABLE games ADD COLUMN save_paths TEXT') } catch (_) {}
+    // 1 = the player turned this game's automatic save backups off (its Saves window).
+    try { db.exec('ALTER TABLE games ADD COLUMN save_backup_off INTEGER DEFAULT 0') } catch (_) {}
     // Settings > Data > Storage (services/gameSizes.js): the game folder's size, and when it was counted.
     try { db.exec('ALTER TABLE games ADD COLUMN size_bytes INTEGER') } catch (_) {}
     try { db.exec('ALTER TABLE games ADD COLUMN size_at TEXT') } catch (_) {}

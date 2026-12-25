@@ -513,7 +513,14 @@ handle('saves:find', (gameId) => {
   const game = saveGame(gameId)
   const { findSaveLocations } = require('./services/saveFinder')
   const { getSavePaths } = require('./services/autoSaveBackup')
-  return { game: game.name, locations: findSaveLocations(game), confirmed: getSavePaths(game) }
+  return { game: game.name, locations: findSaveLocations(game), confirmed: getSavePaths(game), off: !!game.save_backup_off }
+})
+// One game's automatic backups, off or on; and every backup it has, deleted (asked twice there).
+handle('saves:setOff', (gameId, off) => { require('./services/autoSaveBackup').setOff(saveGame(gameId).id, !!off); bk(); return true })
+handle('saves:deleteAll', async (gameId) => {
+  const r = await require('./services/saveVault').removeAll(saveGame(gameId))
+  try { require('./services/googleDrive').syncSoon(3000) } catch {}
+  return r
 })
 handle('saves:setPaths', (gameId, paths) => require('./services/autoSaveBackup').setSavePaths(saveGame(gameId).id, paths))
 // Back up now: the confirmed locations, or one given path.
@@ -584,7 +591,7 @@ handle('saves:overview', async () => {
     try { list = vault.listSnapshots(g); bytes = vault.usage(g) } catch {}
     out.push({
       id: g.id, name: g.name, art: g.banner_local_path || null, artUrl: g.banner_url || null,
-      confirmed: paths.length > 0, paths, count: list.length, latestAt: list[0]?.createdAt || null,
+      off: !!g.save_backup_off, confirmed: paths.length > 0, paths, count: list.length, latestAt: list[0]?.createdAt || null,
       latestBytes: list[0]?.bytes || 0, bytes, lastPlayed: g.last_played_at || null,
     })
   }
@@ -602,6 +609,11 @@ handle('saves:storage', async () => {
   const vault = require('./services/saveVault')
   const home = require('./services/backupHome')
   const db = require('./db/database').getDb()
+  // The backup drive isn't there (unplugged, or it died): the page says so.
+  try { require('./services/saveBackup').rootPath() } catch {
+    const at = settingsQ.getSetting('saves_backup_dir') || ''
+    return { missing: true, bytes: 0, root: at, base: path.dirname(at), home: home.base(), apart: false, free: null, capGb: vault.capGb() }
+  }
   const games = db.prepare('SELECT id, name FROM games').all()
   const breathe = require('./lib/yieldEvery').yieldEvery()
   let bytes = 0
@@ -761,7 +773,8 @@ function markDriveNewsSeen(offer) {
 }
 async function checkDriveNews() {
   const drive = require('./services/googleDrive')
-  if (!drive.connected()) { if (driveNews) setDriveNews(null); return null }
+  // A KoZo with no Google client (run from the source) can't ask: Google answered 400 every time.
+  if (!drive.configured() || !drive.connected()) { if (driveNews) setDriveNews(null); return null }
   const stamp = await drive.remoteStamp()
   if (stamp === driveNewsStamp) return driveNews
   driveNewsStamp = stamp
@@ -857,6 +870,7 @@ setTimeout(() => {
 // Save folders from another PC carry its game ids: give them this PC's.
 function adoptSaveFolders(names, backups = []) {
   if (!names?.length) return
+  settingsQ.setSetting('save_junk_rules', '')   // an older KoZo may have made these: tidied at the next start
   const games = require('./db/database').getDb().prepare('SELECT id, name, steam_app_id FROM games').all()
   require('./services/saveBackup').adoptFolders(names, require('./services/libraryMerge').gameResolver(backups, games))
 }
@@ -982,7 +996,7 @@ handle('saves:backupAll', async () => {
   const db = require('./db/database').getDb()
   const { resolvePaths } = require('./services/autoSaveBackup')
   const vault = require('./services/saveVault')
-  const games = db.prepare('SELECT * FROM games WHERE is_archived = 0').all()
+  const games = db.prepare('SELECT * FROM games WHERE is_archived = 0 AND COALESCE(save_backup_off, 0) = 0').all()
   const results = []
   for (const g of games) {
     await new Promise(r => setImmediate(r))   // let the event loop turn between games
@@ -1613,6 +1627,7 @@ ipcMain.on('look:boot', (e) => {
 handle('settings:set', (key, value) => {
   const was = key === 'steam_user_id' ? settingsQ.getSetting(key) : null
   settingsQ.setSetting(key, value)
+  if (key === 'steam_api_key') settingsQ.setSetting('steam_key_refused', '')   // a new key starts clean
   if (key === 'pad_wake_combo') require('./services/controllerWake').setCombo(value)
   if (key === 'pad_wake_hold_ms') require('./services/controllerWake').setHold(value)
   // The window, tray and KoZo's shortcuts take the accent color (appIcon.js).
@@ -3270,7 +3285,7 @@ handle('overlay:test', () => {
 // Paths are per-machine (a restore on a new PC must keep the folders just set up there) and
 // the API key is never exported: keep the local values.
 const LOCAL_SETTINGS = new Set(['steam_foreign_found', 'sync_folder', 'auto_backup_dir', 'saves_backup_dir', 'backup_base', 'backup_copy_dir', 'backup_copy_error', 'steam_api_key', 'steamgriddb_key', 'itad_key',
-  'gdrive_token', 'gdrive_folder_id', 'gdrive_email', 'gdrive_last_sync', 'gdrive_last_result', 'gdrive_error', 'gdrive_client_id', 'gdrive_client_secret', 'install_id', 'backup_defaults_v1', 'drive_news_seen', 'launch_miss_dismissed', 'steam_store_cc',
+  'gdrive_token', 'gdrive_folder_id', 'gdrive_email', 'gdrive_last_sync', 'gdrive_last_result', 'gdrive_error', 'gdrive_client_id', 'gdrive_client_secret', 'install_id', 'backup_defaults_v1', 'drive_news_seen', 'launch_miss_dismissed', 'steam_store_cc', 'steam_key_refused',
   'unknown_games', 'unknown_never', 'pw_evaluated_exes_v2', 'installed_seen', 'drive_restore_pending'])
 
 // The phone sign-in and Google Drive belong to this PC too. KoZo never exports them

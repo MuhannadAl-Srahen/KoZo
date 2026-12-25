@@ -226,3 +226,7 @@
 .newestText strong { font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
 .newestText span { font-size: var(--fs-xs); color: var(--text-muted); }
 .banner .ghostBtn { margin-left: auto; flex-shrink: 0; }
+
+/* This game's backups on or off, first in the window. */
+.offWrap { display: flex; flex-direction: column; gap: var(--sp-6); margin-bottom: var(--sp-16); }
+.offTitle { font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }

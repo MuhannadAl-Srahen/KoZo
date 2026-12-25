@@ -85,7 +85,9 @@ export default function BackupsTab({ onManageSaves }) {
     const offPack = window.kozo?.events?.onPackProgress?.((p) => setPackProgress(p))
     const offMove = window.kozo?.events?.onSavesMoveProgress?.((p) => setMoveProgress(p))
     const offCopy = window.kozo?.events?.onBackupCopyStatus?.((st) => setCopy(st))
-    return () => { try { off?.(); offPack?.(); offCopy?.(); offMove?.() } catch {} }
+    // Backups made or tidied while the page is open: it kept showing the numbers it opened with.
+    const offSaves = window.kozo?.events?.onSavesChanged?.(() => { loadOverview(); loadStorage() })
+    return () => { try { off?.(); offPack?.(); offCopy?.(); offMove?.(); offSaves?.() } catch {} }
   }, [])
 
   async function run(key, fn, done) {
@@ -175,10 +177,12 @@ export default function BackupsTab({ onManageSaves }) {
   }
 
   const list = overview || []
-  const withSaves = list.filter(g => g.confirmed || g.count > 0)
-  const quiet = list.filter(g => !g.confirmed && !g.count)
+  const withSaves = list.filter(g => g.confirmed || g.count > 0 || g.off)
+  const quiet = list.filter(g => !g.confirmed && !g.count && !g.off)
   const backedUp = withSaves.filter(g => g.count > 0)
-  const waiting = withSaves.filter(g => !g.count)
+  const waiting = withSaves.filter(g => !g.count && !g.off)
+  const turnedOff = withSaves.filter(g => g.off)
+  const safe = backedUp.filter(g => !g.off)   // off = its old backups are kept, but it isn't protected
   const lastAt = list.map(g => g.latestAt).filter(Boolean).sort().pop()
   const lowSpace = storage?.free != null && storage.free < 2 * 1024 ** 3
   const driveProblem = drive?.connected && (drive.error || drive.last?.over)
@@ -186,14 +190,16 @@ export default function BackupsTab({ onManageSaves }) {
 
   let title, sub, warn = false
   if (!auto) { title = 'Automatic backups are off'; sub = 'Turn them on so KoZo keeps your saves safe.'; warn = true }
+  else if (storage?.missing) { title = "KoZo can't reach your backup folder"; sub = `New saves aren't being backed up. Plug in the drive that holds ${storage.base}, or pick another place below.`; warn = true }
   else if (lowSpace) { title = 'The backup drive is almost full'; sub = 'New backups wait until there is 2 GB free. Free some space or move the backups.'; warn = true }
   else if (!withSaves.length) { title = 'Ready'; sub = 'KoZo backs up a game\'s saves the first time you play it.' }
-  else if (!backedUp.length) { title = `${waiting.length} game${waiting.length === 1 ? '' : 's'} waiting for a first backup`; sub = 'KoZo knows where the saves are, and backs them up the next time you play.' }
-  else { title = `${backedUp.length} game${backedUp.length === 1 ? '' : 's'} protected`; sub = `Backed up before and after every session${lastAt ? `. Last backup ${timeAgo(lastAt)}` : ''}.${waiting.length ? ` ${waiting.length} more waiting for a first backup.` : ''}` }
+  else if (!safe.length && !waiting.length) { title = 'Backups are off for these games'; sub = 'Open a game below to turn its backups on again.' }
+  else if (!safe.length) { title = `${waiting.length} game${waiting.length === 1 ? '' : 's'} waiting for a first backup`; sub = 'KoZo knows where the saves are, and backs them up the next time you play.' }
+  else { title = `${safe.length} game${safe.length === 1 ? '' : 's'} protected`; sub = `Backed up before and after every session${lastAt ? `. Last backup ${timeAgo(lastAt)}` : ''}.${waiting.length ? ` ${waiting.length} more waiting for a first backup.` : ''}${turnedOff.length ? ` Backups are off for ${turnedOff.length}.` : ''}` }
 
   // Put a save back: the games with backups first (newest first), then the ones waiting for a
   // first backup. Five show, the rest behind Show all; a search finds any.
-  const ordered = [...backedUp].sort((a, x) => String(x.latestAt || '').localeCompare(String(a.latestAt || ''))).concat(waiting)
+  const ordered = [...backedUp].sort((a, x) => String(x.latestAt || '').localeCompare(String(a.latestAt || ''))).concat(waiting, turnedOff.filter(g => !g.count))
   const shown = query.trim() ? ordered.filter(g => matchesSearch(g.name, query)) : showAll ? ordered : ordered.slice(0, 5)
   const open = (g) => onManageSaves?.({ id: g.id, name: g.name })
   const pct = (p) => (p ? ` ${Math.round((p.done / Math.max(1, p.total)) * 100)}%` : '')
@@ -210,7 +216,7 @@ export default function BackupsTab({ onManageSaves }) {
           <div className={st.toggleRow} onClick={() => toggleAuto(!auto)}>
             <div className={st.toggleInfo}>
               {/* Until the saves are counted it doesn't say "Ready": it may not be. */}
-              {overview || !auto || lowSpace
+              {overview || !auto || lowSpace || storage?.missing
                 ? <><div className={st.toggleLabel}>{title}</div><div className={st.toggleDesc}>{sub}</div></>
                 : <><Skeleton w={170} h={14} /><Skeleton w="min(360px, 90%)" h={11} style={{ marginTop: 6 }} /></>}
             </div>
@@ -237,7 +243,7 @@ export default function BackupsTab({ onManageSaves }) {
         <div className={st.sectionHeader}><IconRestore size={15} stroke={1.6} /><span>Put a save back</span></div>
         <p className={st.sectionDesc}>
           Pick a game to see its backups and restore one. The save there now is backed up first, so you can always
-          undo. Close the game before you restore.
+          undo. Close the game before you restore. A game's backups can be turned off there too.
         </p>
         {ordered.length > 5 && (
           <div className={`${st.keyInputWrap} ${b.search} hasRing`}>
@@ -519,9 +525,10 @@ function GameRow({ g, quiet, onOpen }) {
       <span className={`${st.connIcon} ${b.art}`}>{art ? <img src={art} alt="" loading="lazy" onError={() => setBroken(true)} /> : <IconDeviceFloppy size={18} />}</span>
       <div className={st.connText}>
         <strong>{g.name}</strong>
-        <span className={`${st.connStatus} ${g.count ? st.conn_ok : ''}`}>
-          {quiet ? 'No save on this PC yet'
-            : g.count ? `Last backup ${timeAgo(g.latestAt)} · ${g.count} restore point${g.count === 1 ? '' : 's'} · ${fmtSize(g.latestBytes)}`
+        <span className={`${st.connStatus} ${g.count && !g.off ? st.conn_ok : ''}`}>
+          {g.off ? `Backups off${g.count ? ` · ${g.count} older restore point${g.count === 1 ? '' : 's'} kept` : ''}`
+            : quiet ? 'No save on this PC yet'
+            : g.count ? `Last backup ${timeAgo(g.latestAt)} · ${g.count} restore point${g.count === 1 ? '' : 's'} · newest ${fmtSize(g.latestBytes)}${g.count > 1 ? ` · ${fmtSize(g.bytes)} on disk in all` : ''}`
             : 'Saves found. KoZo backs them up when you play.'}
         </span>
       </div>

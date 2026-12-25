@@ -905,6 +905,29 @@ console.log('\nsave detection')
   check('logs, caches and crash dumps are junk', isJunk('Logs/game.log') && isJunk('ShaderCache/a.bin') && isJunk('Crashes/x.dmp') && isJunk('a/output.log'))
   check('save files are not', !isJunk('SaveGames/slot1.sav') && !isJunk('user_0.dat') && !isJunk('Profiles/settings.json'))
   check('game data is never a save', isJunk('Paks/pakchunk0.pak') && isJunk('bin/game.exe') && isJunk('Mods/x/a.json') && isJunk('Binaries/Win64/a.dll'))
+  const { librariesFrom } = require(path.join(__dirname, '..', 'electron', 'services', 'installCheck.js'))
+  check('Steam libraries: each once, Steam first', librariesFrom('C:\\Steam', '"0" { "path" "c:\\\\steam" } "1" { "path" "E:\\\\SteamLibrary" }').join('|') === 'C:\\Steam|E:\\SteamLibrary' && librariesFrom('C:\\Steam', '').length === 1)
+  const { gameBases } = require(path.join(__dirname, '..', 'electron', 'services', 'saveManifest.js'))
+  const tops = [['C:\\Steam\\steamapps\\common\\PBZ\\steam', 'C:\\Steam\\steamapps\\common\\PBZ'], ['C:\\Games\\Cyberpunk 2077\\bin\\x64', 'C:\\Games\\Cyberpunk 2077'],
+    ['C:\\Games\\HITMAN\\Retail', 'C:\\Games\\HITMAN'], ['E:\\Games\\Khazan\\BBQ\\Binaries\\Win64', 'E:\\Games\\Khazan'], ['D:\\Games\\Solo\\Binaries\\Win64', 'D:\\Games\\Solo'], ['E:\\Games\\Nine Sols', 'E:\\Games\\Nine Sols'], ['D:\\bin', 'D:\\bin']]
+  const withEngine = (p) => p === 'E:\\Games\\Khazan\\Engine'
+  check('the game\'s own folder is found from its exe', tops.every(([a, b]) => gameBases(a, withEngine).pop() === b && gameBases(a, withEngine)[0] === a), tops.map(([a]) => gameBases(a, withEngine).pop()).join(' | '))
+  // What the maker's own backups held on 2026-12-24.
+  const junk = ['Shaders/data.mdb', 'VideoCache/a.bk2_key=mlRq', 'MOTDCache/a.png', 'PaymentPackage/a.png', 'ShopImages/a.png', 'ShopData/' + 'a1'.repeat(32) + '.json',
+    'PC_Steam/A/gamedata_all.bundle', 'Saved/X_PCD3D_SM6.upipelinecache', 'Saved/NewsfeedCache/a.jpg', '.sentry-native/metadata', 'vulkan/pipelines.cache', 'crash_reports/a.bin', 'downloadedData/picture/1', 'backtrace/crashpad/settings.dat']
+  check('shaders, caches, shop art and downloads are junk', junk.every(isJunk), junk.filter(p => !isJunk(p)).join(' | '))
+  const real = ['AutoSave-12/sav.dat', 'steam/AS-000.sav', 'PC_Steam/SaveData/0/player.sav', 'SaveGame/wraps/3777206267', '6144/GOWRSAVE0', 'saveData0/Zones/Forager.main.cin',
+    'remote/win64_save/data00-1.bin', 'ExpandedShop.bin', '123456789/Restore_Points1/NODELrestoreData1.dat', 'players/g.cod25.1.0.b0', '0123456789ABCDEF0123456789ABCDEF', 'lief/lief.jaap']
+  check('real saves are not', !real.some(isJunk), real.filter(isJunk).join(' | '))
+  const MB = 1048576
+  const { onlySaves } = require(path.join(__dirname, '..', 'electron', 'services', 'saveDetect.js'))
+  const names = (list) => onlySaves(list).map(f => f.p).join()
+  check('a folder of nothing but big pictures is left out', names([{ s: 0, p: 'Art/a.png', n: 9 * MB }, { s: 0, p: 'Art/b.png', n: 9 * MB }, { s: 0, p: 'slot.sav', n: 5 }]) === 'slot.sav')
+  check('a save keeps its pictures', onlySaves([{ s: 0, p: 'gamesaves/a.png', n: 9 * MB }, { s: 0, p: 'x/a.png', n: 9 * MB }, { s: 0, p: 'x/a.sav', n: 5 }]).length === 3)
+  check('small pictures that are the save stay (Spore)', onlySaves(Array.from({ length: 400 }, (_, i) => ({ s: 0, p: `Creatures/${i}.png`, n: 30000 }))).length === 400)
+  check('a save that is one file stays', onlySaves([{ s: 0, p: '', n: 9 * MB }]).length === 1)
+  const twice = pickChangedFolders([{ root: 'C:/Users/me/Documents/My Games', rel: 'Path of Exile 2/a.ini' }, { root: 'C:/Users/me/Documents', rel: 'My games/Path of Exile 2/a.ini' }], { score: buildMatcher({ name: 'Path of Exile 2' }) })
+  check('one folder written two ways is one', twice.length === 1, twice.join(' | '))
   const root = 'C:/Users/me/AppData/LocalLow'
   const files = [
     { root, rel: 'Team Cherry/Hollow Knight Silksong/user1.dat' },
@@ -937,6 +960,8 @@ console.log('\ndrive budget')
   check('shared files are counted once', p.bytes === 36 * MB, String(p.bytes / MB))
   const tight = cloudPrunePlan(games, 5 * MB)
   check('the newest and manual ones always stay', tight.keep.has('A|new') && tight.keep.has('A|mine') && tight.over, [...tight.keep].join())
+  const over = cloudPrunePlan([{ key: 'B', snaps: [{ id: 'fresh', createdAt: '2026-11-02', reason: 'auto', bytes: 5000, blobs: [['f', MB]] }, { id: 'hours', createdAt: '2026-08-02', reason: 'auto', bytes: 90000, blobs: [['h', 9 * MB]] }] }], 2 * MB)
+  check('Drive keeps the big save from before a game was started over', over.keep.has('B|hours') && over.keep.has('B|fresh'))
 }
 
 // Game-save backups: the smart history and the known save locations list.
@@ -957,6 +982,8 @@ console.log('\nsave backups')
   ]
   const drop = vault.prunePolicy(snaps, now).sort().join()
   check('smart history keeps recent, daily, weekly and manual', drop === 'd,f,g', drop)
+  const over = [{ id: 'new', createdAt: at(0), reason: 'after-play', bytes: 9000 }, { id: 'old2', createdAt: at(200), reason: 'after-play', bytes: 90000 }, { id: 'old1', createdAt: at(210), reason: 'after-play', bytes: 88000 }]
+  check('the save from before starting over survives', vault.prunePolicy(over, now).join() === 'old1', vault.prunePolicy(over, now).join())
   check('the newest backup always survives', !vault.prunePolicy([{ id: 'x', createdAt: at(400), reason: 'auto' }], now).length)
 
   // What a restore may write: restore points also come from .kozo files and picked folders.
@@ -1946,6 +1973,7 @@ console.log('\nsteam privacy')
   check('profile page: friends only counts as closed', steam.privacyFromProfileXml(xml('friendsonly')) === 'private')
   check('profile page: wrapped in CDATA', steam.privacyFromProfileXml('<privacyState><![CDATA[public]]></privacyState>') === 'public')
   check('profile page: no answer', steam.privacyFromProfileXml('<html>busy</html>') === null && steam.privacyFromProfileXml(null) === null)
+  check('a refused key is told from a private profile', steam.keyRefused(401, '') && steam.keyRefused(403, 'verify your <pre>key=</pre> parameter') && !steam.keyRefused(403, { playerstats: {} }) && !steam.keyRefused(500, 'key'))
   check('owned games: a list means open', steam.privacyFromOwnedGames({ response: { game_count: 36, games: [] } }) === 'public')
   check('owned games: no games is still open', steam.privacyFromOwnedGames({ response: { game_count: 0 } }) === 'public')
   check('owned games: an empty answer means closed', steam.privacyFromOwnedGames({ response: {} }) === 'private')

@@ -4,6 +4,7 @@ import {
   IconAlertTriangle, IconCheck, IconPlus, IconX, IconShieldCheck, IconFolderPlus, IconEye, IconArrowBackUp,
 } from '@tabler/icons-react'
 import Modal, { modalStyles as ms } from '../ui/Modal'
+import Switch from '../ui/Switch'
 import { timeAgo } from '../../lib/utils'
 import s from './SaveManagerModal.module.css'
 
@@ -79,6 +80,25 @@ export default function SaveManagerModal({ game, onClose }) {
     window.addEventListener('focus', loadAll)
     return () => window.removeEventListener('focus', loadAll)
   }, [])
+
+  // This game's automatic backups. Turning them off deletes nothing by itself: it asks what to do
+  // with the ones there are (keep them, or delete them here and on Google Drive, asked twice).
+  const [ask, setAsk] = useState(null)   // null | 'keep' | 'sure'
+  async function setOff(off) {
+    setMsg(null); setAsk(null)
+    const res = await window.kozo?.api?.saves?.setOff(game.id, off)
+    if (!res?.ok) { setMsg({ type: 'err', text: res?.error || 'Could not change that' }); return }
+    setFound(f => ({ ...f, off }))
+    if (off && snaps?.length) setAsk('keep')
+  }
+  async function deleteAll() {
+    setBusy('all'); setMsg(null)
+    const res = await window.kozo?.api?.saves?.deleteAll(game.id)
+    setBusy(''); setAsk(null); setUndo(null); setRestoreOf(null)
+    if (res?.ok) setMsg({ type: 'ok', text: "Deleted this game's backups. Your save in the game itself is untouched. If you use Google Drive, they leave it at the next sync." })
+    else setMsg({ type: 'err', text: res?.error || 'Could not delete them' })
+    loadAll()
+  }
 
   async function savePaths(paths) {
     const res = await window.kozo?.api?.saves?.setPaths(game.id, paths)
@@ -187,6 +207,41 @@ export default function SaveManagerModal({ game, onClose }) {
         </div>
       )}
 
+      {/* This game's backups, on or off. */}
+      {found && (
+        <div className={s.offWrap} data-save-backups={found.off ? 'off' : 'on'}>
+          <div className={s.row}>
+            <div className={s.rowInfo}>
+              <strong className={s.offTitle}>Back up this game's saves</strong>
+              <div className={s.meta}>{found.off
+                ? 'Off. KoZo makes no backups of this game by itself. Playtime and achievements still count.'
+                : 'KoZo backs up before and after you play.'}</div>
+            </div>
+            {found.off && !ask && snaps?.length > 0 && <button className={s.ghostBtn} onClick={() => setAsk('sure')}><IconTrash size={13} /> Delete its backups</button>}
+            <Switch checked={!found.off} onChange={on => setOff(!on)} label="Back up this game's saves" />
+          </div>
+          {ask && snaps?.length > 0 && (
+            <div className={s.restoreBox} data-save-backups-ask={ask}>
+              <span>{ask === 'keep'
+                ? `Backups are off. Keep the ${snaps.length} restore point${snaps.length === 1 ? '' : 's'} KoZo already has? You can still restore them.`
+                : `Delete all ${snaps.length} restore point${snaps.length === 1 ? '' : 's'} from this PC, your second copy and Google Drive? This can't be undone. Your save in the game itself stays.`}</span>
+              <span className={s.spacer} />
+              {ask === 'keep' ? (
+                <>
+                  <button className={s.ghostBtn} onClick={() => setAsk('sure')}>Delete them</button>
+                  <button className={s.primaryBtn} onClick={() => setAsk(null)}><IconCheck size={13} /> Keep them</button>
+                </>
+              ) : (
+                <>
+                  <button className={s.ghostBtn} onClick={() => setAsk(null)}>Cancel</button>
+                  <button className={s.dangerBtn} disabled={busy === 'all'} onClick={deleteAll}>{busy === 'all' ? <IconLoader2 size={13} className="spin" /> : <IconTrash size={13} />} Delete all</button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* The newest backup, one click away. */}
       {newest && (
         <div className={s.newestWrap}>
@@ -207,7 +262,7 @@ export default function SaveManagerModal({ game, onClose }) {
         <IconRestore size={15} /> All restore points {snaps?.length > 0 && <span className={s.count}>{snaps.length}</span>}
       </div>
       {snaps === null ? null : snaps.length === 0 ? (
-        <div className={s.empty}>No backups yet. {confirmed.length ? 'Press Back up now, or just play: KoZo backs up before and after every session.' : 'Play the game once on this PC and KoZo starts backing it up.'}</div>
+        <div className={s.empty}>No backups yet. {found?.off ? "They're off for this game." : confirmed.length ? 'Press Back up now, or just play: KoZo backs up before and after every session.' : 'Play the game once on this PC and KoZo starts backing it up.'}</div>
       ) : groups.map(g => (
         <div key={g.k} className={s.day}>
           <div className={s.dayTitle}>{g.k}</div>

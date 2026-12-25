@@ -107,6 +107,29 @@ function libraryRoot(installPath) {
   return m ? m[1] : path.dirname(installPath)
 }
 
+// The folders that can be the game's own ("<base>"): where its exe is, then each one above it up
+// to the game's top folder. The save list means the top one, and the exe is often deeper: the
+// maker's Phantom Blade Zero starts from PBZ\steam and saves in PBZ\ProjectPBZ\Saved, so 42
+// hours were never backed up. Above an Unreal project only when Engine sits there: without it the
+// project is the game, and the folder above holds every other game. Pure but for that look.
+const EXE_DIR = /^(bin|bin32|bin64|binaries|x64|x86|win64|win32|winx64|wingdk|retail|release)$/i
+function gameBases(installPath, isThere = fs.existsSync) {
+  if (!installPath) return []
+  const w = path.win32
+  let dir = w.resolve(String(installPath))
+  const out = [dir]
+  const store = /^(.*?[\\/](?:steamapps[\\/]common|XboxGames)[\\/][^\\/]+)/i.exec(dir)
+  const up = () => { dir = w.dirname(dir); out.push(dir) }
+  if (store) { while (dir.length > store[1].length) up(); return out }
+  while (EXE_DIR.test(w.basename(dir)) && w.dirname(w.dirname(dir)) !== w.dirname(dir)) {
+    const platform = /^(win64|win32|winx64|wingdk)$/i.test(w.basename(dir)) && /^binaries$/i.test(w.basename(w.dirname(dir)))
+    up()
+    // Unreal's <game>\<Project>\Binaries\Win64: the game is above the project.
+    if (platform) { up(); if (isThere(w.join(w.dirname(dir), 'Engine'))) up(); break }
+  }
+  return out
+}
+
 // Placeholder values for one game on this PC.
 function placeholders(game, entry) {
   const home = os.homedir()
@@ -188,10 +211,13 @@ function pathsFor(game) {
   if (!entry) return []
   const ph = placeholders(game, entry)
   const found = new Set()
+  const bases = gameBases(game.install_path)
   for (const pat of entry.f) {
-    const filled = fillPattern(pat, ph)
-    if (!filled) continue
-    for (const p of expandGlob(filled)) found.add(path.resolve(p))
+    for (const base of pat.includes('<base>') && bases.length ? bases : [ph['<base>']]) {
+      const filled = fillPattern(pat, { ...ph, '<base>': base })
+      if (!filled) continue
+      for (const p of expandGlob(filled)) found.add(path.resolve(p))
+    }
   }
   const list = [...found]
   const dirs = list.filter(p => { try { return fs.statSync(p).isDirectory() } catch { return false } })
@@ -201,9 +227,13 @@ function pathsFor(game) {
   const byParent = new Map()
   for (const f of files) { const d = path.dirname(f); byParent.set(d, (byParent.get(d) || 0) + 1) }
   const result = dirs.filter(d => !inside(d))
+  // But never the game's own folder, or one many programs share: 682 games in the list keep
+  // loose saves right beside the game, and three of them brought the whole game along.
+  const wide = new Set([...bases, ...Object.entries(ph).filter(([k, v]) => v && /^<(root|home|win\w+)>$/.test(k)).map(([, v]) => v),
+    path.join(ph['<winDocuments>'], 'My Games'), path.join(ph['<home>'], 'Saved Games'), path.join(ph['<winPublic>'], 'Documents')].map(p => path.resolve(p).toLowerCase()))
   for (const f of files) {
     const d = path.dirname(f)
-    if (byParent.get(d) >= 3) { if (!result.includes(d)) result.push(d) }
+    if (byParent.get(d) >= 3 && !wide.has(d.toLowerCase())) { if (!result.includes(d)) result.push(d) }
     else result.push(f)
   }
   return result.map(p => ({ path: p, name: entry.n }))
@@ -213,4 +243,4 @@ function pathsFor(game) {
 // loadAsync) when a game's saves are looked for.
 function dropMemory() { index = null; return true }
 
-module.exports = { dropMemory, refresh, status, pathsFor, entryFor, compactManifest, fillPattern, normName }
+module.exports = { gameBases, dropMemory, refresh, status, pathsFor, entryFor, compactManifest, fillPattern, normName }
