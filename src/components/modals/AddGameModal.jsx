@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
-  IconSearch, IconPlus, IconCheck, IconAlertTriangle,
+  IconSearch, IconPlus, IconAlertTriangle,
   IconDeviceGamepad2, IconCrosshair, IconFolderOpen, IconX,
 } from '@tabler/icons-react'
 import Modal, { modalStyles as ms } from '../ui/Modal'

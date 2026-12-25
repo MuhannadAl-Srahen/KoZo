@@ -11,7 +11,6 @@ const settingsQ = require('../db/queries/settings')
 const emitter = new EventEmitter()
 
 const POLL_MS              = 5000
-const ORPHAN_CAP_MS        = 4 * 60 * 60 * 1000
 const SLEEP_GAP_MS         = 5 * 60 * 1000
 // How often the in-session heartbeat persists games.last_played_at (each write
 // fsyncs SQLite — see heartbeatSession for why this isn't every tick).

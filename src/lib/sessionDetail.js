@@ -1,4 +1,4 @@
-// What an opened session shows (components/SessionDetail). No imports, so the logic
+// What an opened session shows (components/game/SessionDetail). No imports, so the logic
 // tests can load it.
 
 // Time a session ran but didn't count: away, AFK, or closed between two legs of a

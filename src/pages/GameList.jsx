@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  IconPlus, IconLayoutGrid, IconList, IconLayoutColumns,
-  IconDeviceGamepad2, IconPencil, IconSearch,
+  IconPlus, IconList, IconLayoutColumns,
+  IconDeviceGamepad2, IconSearch,
   IconCheckbox, IconSquare, IconTrash, IconX, IconCheck, IconStar, IconLoader2,
   IconBooks, IconCalendarEvent, IconDice5, IconBrandSteam, IconDiscount2, IconTrendingDown,
 } from '@tabler/icons-react'
@@ -15,7 +15,7 @@ import SearchableSelect from '../components/ui/SearchableSelect'
 import CardSizeSlider from '../components/ui/CardSizeSlider'
 import CardContextMenu from '../components/ui/CardContextMenu'
 import EmptyState from '../components/ui/EmptyState'
-import GeneratedCover from '../components/GeneratedCover'
+import GeneratedCover from '../components/ui/GeneratedCover'
 import useCardZoom from '../lib/useCardZoom'
 import useCardCover from '../lib/useCardCover'
 import InfoModal from '../components/ui/InfoModal'

@@ -43,11 +43,6 @@
 .pickCheck { color: var(--a); }
 
 /* ── The lineup ──────────────────────────────────────────────── */
-.luGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 170px), 1fr));   /* Ctrl+wheel */
-  gap: var(--sp-14, 14px);
-}
 .lu {
   position: relative;
   display: flex;
@@ -737,7 +732,6 @@
 .bdText { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .bdName { max-width: 100%; color: var(--text-primary); font-weight: 700; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bdSub { max-width: 100%; color: var(--text-muted); font-size: var(--fs-2xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bdHours { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); font-size: var(--fs-2xs); font-weight: 700; font-variant-numeric: tabular-nums; }
 .bdActions { display: flex; flex-direction: column; gap: var(--sp-4); opacity: 0; transition: opacity 0.15s ease; }
 .bdCard:hover .bdActions, .bdCard:focus-within .bdActions, .bdCard[data-gpfocus] .bdActions { opacity: 1; }
 .bdEmpty {

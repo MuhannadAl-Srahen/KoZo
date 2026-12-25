@@ -3,7 +3,7 @@
 // "Which program is the game?" Play was pressed and something started, but the file KoZo
 // watches never showed up, so the play isn't being counted. This is how tracking fails:
 // a launcher that starts a game under another name, or a wrong exe. After a wait, KoZo asks
-// in a card in its own window (components/LaunchMissCard), plus a toast when another window
+// in a card in its own window (components/prompts/LaunchMissCard), plus a toast when another window
 // is in front, because that may be the game.
 //
 // Nothing here runs while a session is active. ps-list is the process list every watcher

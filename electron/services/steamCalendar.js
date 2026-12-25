@@ -1,7 +1,7 @@
 'use strict'
 
 // Upcoming, Steam layout: the games Steam's own calendar is built from (pages Upcoming,
-// components/SteamCalendar.jsx SteamWeeks).
+// components/upcoming/SteamCalendar.jsx SteamWeeks).
 //
 // Steam's calendar (store.steampowered.com/personalcalendar) answers only a signed-in store
 // session ("Not logged in" otherwise), and the maker turned that sign-in down. What it shows is,

@@ -289,4 +289,4 @@ async function testKey(value) {
   }
 }
 
-module.exports = { dropMemory, history, testKey, record, toPoints, isYours, withLive, addSeen, mergeSeen, ownIsLong, atLocalPrices, hasKey: () => !!key(), OWN_DAYS }
+module.exports = { dropMemory, history, testKey, record, toPoints, isYours, withLive, addSeen, mergeSeen, ownIsLong, atLocalPrices, OWN_DAYS }

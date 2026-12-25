@@ -150,12 +150,6 @@
 
 .btnSecondary:active { transform: scale(0.98); }
 
-.btnSecondaryActive {
-  border-color: var(--ab) !important;
-  color: var(--a) !important;
-  background: var(--ad) !important;
-}
-
 .btnPrimary {
   display: flex;
   align-items: center;
@@ -274,16 +268,6 @@
   composes: content from '../styles/page.module.css';
 }
 
-.emptyState {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  height: 300px;
-  color: var(--text-muted);
-}
-
 .emptyTitle {
   font-size: var(--fs-base);
   font-weight: 500;
@@ -309,15 +293,6 @@
      the (now 16px, 2-line-capable) name real room. */
   grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 220px), 1fr));   /* Ctrl+wheel: lib/useCardZoom */
   gap: var(--sp-12);
-  contain: layout style;
-}
-
-.smallGrid {
-  display: grid;
-  /* 168px floor (was 132) — at 132 the covers were postage stamps on a 2K
-     monitor; "small" should mean denser, not unreadable. */
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 168px), 1fr));
-  gap: var(--sp-10);
   contain: layout style;
 }
 

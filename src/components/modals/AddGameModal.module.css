@@ -46,11 +46,6 @@
   background: var(--surface-3);
 }
 
-.resultItemSelected {
-  background: var(--ad);
-  border-color: var(--ab);
-}
-
 /* Landscape capsule thumbnail — large enough to actually see the game */
 .resultIcon {
   width: 120px;
@@ -90,11 +85,6 @@
   margin-top: 3px;
 }
 
-.resultCheck {
-  color: var(--a);
-  flex-shrink: 0;
-}
-
 .manualOption {
   display: flex;
   align-items: center;
@@ -112,12 +102,6 @@
 .manualOption:hover {
   background: var(--surface-3);
   color: var(--text-primary);
-}
-
-.manualOptionSelected {
-  background: var(--ad);
-  border-color: var(--ab);
-  color: var(--a);
 }
 
 .searchHint {
@@ -254,15 +238,6 @@
   letter-spacing: 0.06em;
 }
 
-/* The "(optional)" qualifier inside a .label — it must not inherit the label's
-   uppercase/tracking or it reads as part of the field name. */
-.labelNote {
-  color: var(--text-muted);
-  font-weight: 400;
-  text-transform: none;
-  letter-spacing: 0;
-}
-
 .labelRequired::after {
   content: ' *';
   color: var(--error);
@@ -362,30 +337,6 @@
   color: var(--a);
 }
 
-/* Collapsed "Advanced" disclosure in EditGameModal — was ~10 lines of inline
-   style on the element itself. */
-.advancedToggle {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  width: 100%;
-  padding: var(--sp-8) 0;
-  margin-top: var(--sp-2);
-  background: none;
-  border: none;
-  border-top: 1px solid var(--border-subtle);
-  cursor: pointer;
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  transition: var(--t-color);
-}
-
-.advancedToggle:hover { color: var(--text-secondary); }
-
 /* ── Warning ──────────────────────────────────────────────── */
 .warning {
   display: flex;
@@ -444,14 +395,6 @@
 }
 
 /* "Not on Steam" results (SteamGridDB): portrait covers */
-.resultsHeader {
-  margin: var(--sp-8) 0 var(--sp-2);
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
 .resultIconPortrait { width: 46px; }
 
 /* A small text button at the end of a field label (Edit Game: Clear rating). */

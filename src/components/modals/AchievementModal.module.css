@@ -106,11 +106,6 @@
   background: var(--surface-2);
 }
 
-.howToExt {
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
 /* ── Meta row ── */
 .meta {
   display: flex;

@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { IconFolderOpen, IconCrosshair, IconPlayerPlayFilled, IconAlertTriangle, IconCheck, IconFileCode } from '@tabler/icons-react'
 import Modal, { modalStyles as ms } from '../ui/Modal'
 import RunningProcessPicker from '../ui/RunningProcessPicker'
-import GeneratedCover from '../GeneratedCover'
+import GeneratedCover from '../ui/GeneratedCover'
 import { fileUrl, detectLauncherFromPath, KNOWN_SYSTEM_EXES } from '../../lib/utils'
 import s from './MakePlayableModal.module.css'
 

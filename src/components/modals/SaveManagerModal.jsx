@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
   IconDeviceFloppy, IconFolderOpen, IconArchive, IconRestore, IconTrash, IconLoader2,
-  IconAlertTriangle, IconCheck, IconPlus, IconX, IconShieldCheck, IconFolderPlus, IconEye, IconArrowBackUp,
+  IconAlertTriangle, IconCheck, IconX, IconShieldCheck, IconFolderPlus, IconEye, IconArrowBackUp,
 } from '@tabler/icons-react'
 import Modal, { modalStyles as ms } from '../ui/Modal'
 import Switch from '../ui/Switch'

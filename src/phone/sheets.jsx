@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   IconClock, IconTrophy, IconCalendar, IconTrash, IconCheck, IconLoader2, IconDeviceDesktop,
-  IconDeviceMobile, IconLogout, IconSearch, IconStarFilled, IconBrandSteam,
+  IconSearch, IconStarFilled, IconBrandSteam,
 } from '@tabler/icons-react'
 import { formatPlaytime, timeAgo } from '../lib/utils'
 import { LIST_STATUSES, LIST_STATUS_ORDER } from '../lib/cardModel'

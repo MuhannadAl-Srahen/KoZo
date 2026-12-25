@@ -8,7 +8,7 @@ import {
 } from '@tabler/icons-react'
 import { fileUrl, formatMonthKey, formatPlaytime, monthKey, parseGenres } from '../lib/utils'
 import { LIST_STATUSES } from '../lib/cardModel'
-import GeneratedCover from '../components/GeneratedCover'
+import GeneratedCover from '../components/ui/GeneratedCover'
 import ContextMenu from '../components/ui/ContextMenu'
 import InfoModal from '../components/ui/InfoModal'
 import Modal, { modalStyles as ms } from '../components/ui/Modal'

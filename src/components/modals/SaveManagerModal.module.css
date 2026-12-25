@@ -76,29 +76,6 @@
 .tagBlue { composes: chip chipSm chipInfo from '../../styles/controls.module.css'; }
 .tagAccent { composes: chip chipSm chipAccent from '../../styles/controls.module.css'; }
 
-.bkTitle {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  font-size: var(--fs-md);
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.bkSource {
-  font-size: var(--fs-2xs);
-  color: var(--text-disabled);
-  margin-top: var(--sp-2);
-  word-break: break-all;
-}
-
-.rowBtns {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  flex-shrink: 0;
-}
-
 .primaryBtn {
   composes: btn btnActive btnSm from '../../styles/controls.module.css';
 }
@@ -150,27 +127,6 @@
   color: var(--error);
   background: var(--error-bg);
   border: 1px solid var(--error-border);
-}
-
-.restoreNote {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-8);
-  font-size: var(--fs-sm);
-  color: var(--warning);
-  background: var(--warning-bg);
-  border: 1px solid var(--warning-border);
-  border-radius: var(--r-input);
-  padding: var(--sp-8) var(--sp-10);
-  margin-top: var(--sp-12);
-  line-height: var(--lh-base);
-}
-
-.deleteNote {
-  composes: restoreNote;
-  color: var(--error);
-  background: var(--error-bg);
-  border-color: var(--error-border);
 }
 
 /* ── Saves manager (vault) ─────────────────────────────────────── */

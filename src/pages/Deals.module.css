@@ -136,11 +136,6 @@
 .badgeLow { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
 /* New since the last look at My games (the sidebar badge's games). */
 .badgeNew { background: var(--a); color: var(--accent-ink); }
-.badgeNear { background: color-mix(in srgb, var(--a) 14%, transparent); color: var(--a); }
-.badgeAbove { background: var(--surface-3); color: var(--text-muted); }
-.badgeStore { background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); }
-.lowLine { display: flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.lowLine svg { color: var(--success); flex-shrink: 0; }
 .why { font-size: var(--fs-xs); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Price alerts: short rows, so a few alerts don't push the deals down the page. */

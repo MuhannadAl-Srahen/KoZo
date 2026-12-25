@@ -1,0 +1,767 @@
+/* ── Portrait card ──────────────────────────────────────────── */
+/* Design contract: the card is CALM AT REST. The artwork carries one identity
+   chip and one status accent; play/favourite/menu appear on hover. It used to
+   stack up to five pills in one corner (~101px, a third of the cover) plus a
+   32px opaque black disc for the star. */
+.card {
+  position: relative;
+  /* Flex column so the footer can absorb any extra height the grid row gives
+     this card (a neighbour's two-line name) and keep its stats bottom-pinned. */
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2);
+  border-radius: var(--r-card);
+  border: 1px solid var(--card-border, var(--border));
+  overflow: hidden;
+  cursor: pointer;
+  transition: var(--t-border), box-shadow var(--dur-base) var(--ease);
+  /* Skip layout/paint/style for cards scrolled out of view, and let Chromium
+     drop their decoded banner bitmaps from memory — a big library's grid (2
+     <img> per card, one blurred) is the main renderer RAM driver. The
+     intrinsic-size pair is only a placeholder used before a card has ever
+     been rendered once; `auto` means the real measured size is remembered
+     and reused after that, so this doesn't need to be exact per grid density. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px auto 500px;
+}
+
+/* No translateY on hover (CLAUDE.md section 3) — border + elevation instead.
+   The press transform on :active stays; that one is documented. */
+/* Hover carries a faint accent glow on top of the lift — the user liked the
+   glow language and asked for more of it. */
+.card:hover { border-color: var(--border-accent-soft); box-shadow: var(--elev-2), var(--card-hover-glow, var(--glow-1)); }
+
+/* Unavailable/hidden games dim the ARTWORK IMAGES only — the overlaid name and
+   the stats strip keep full contrast so half this library (not installed)
+   doesn't read as broken. */
+.cardDimmed .bannerImg { filter: brightness(0.62) saturate(0.85); }   /* dimmer, never grey */
+.cardSelected {
+  border-color: var(--a);
+  box-shadow: var(--ring-select);
+}
+
+/* LIVE — the one card allowed to glow at rest, so the running game is findable
+   from across the room. Green (the app-wide "running now" colour), never the
+   accent: glow marks life, not decoration. Defined after .card:hover so the
+   live hover keeps the glow while adding the normal lift. */
+.cardLive {
+  border-color: var(--success-border);
+  box-shadow: var(--glow-live);
+}
+.cardLive:hover {
+  border-color: var(--success-border-strong);
+  box-shadow: var(--glow-live), var(--elev-2);
+}
+/* Its playtime is counting right now — read it as a HUD value. metaEmpty is
+   excluded so a just-started game's em-dash doesn't light up as data. */
+.cardLive .playtime:not(.metaEmpty) {
+  color: var(--text-accent-bright);
+  font-weight: 500;
+}
+
+/* ── Banner ─────────────────────────────────────────────────── */
+.banner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 2 / 3;
+}
+
+/* The cover always FILLS the 2:3 card. Steam's real portrait (hashed asset
+   paths included — steamApi.getAppAssets) fits exactly; a game that only has
+   wide art is cropped to fill rather than letterboxed on a blurred backdrop. */
+.bannerImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+/* ── On-art info (name + genres over the cover's bottom scrim) ── */
+/* The look the user asked back for: identity ON the art, stats below it. */
+.artScrim {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 58%;
+  z-index: var(--z-card);
+  pointer-events: none;
+  background: linear-gradient(0deg, var(--scrim-strong) 0%, var(--scrim-soft) 45%, transparent 100%);
+}
+
+.artInfo {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-10) var(--sp-10) 9px;
+  min-width: 0;
+}
+
+.artTitleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  min-width: 0;
+}
+
+/* One line, ellipsised — a wrapping name was tried and rejected:
+   two-line cards towered over their row. The title attribute reveals anything
+   the ellipsis cuts. On-art, so it carries a shadow instead of a plate. */
+.bannerTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: var(--lh-snug);
+  color: var(--on-art);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cardSmall .bannerTitle { font-size: var(--fs-md); }
+.cardSmall .artInfo { padding: var(--sp-8) var(--sp-8) 7px; }
+.cardSmall .bannerGenres { display: none; }
+
+.bannerGenres {
+  font-size: var(--fs-xs);
+  color: var(--on-art-dim);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Status LED — top-left corner of the cover on a dark ring plate, so state
+   reads over any art without a pill stack. */
+.statusLed {
+  position: absolute;
+  top: 9px; left: 9px;
+  z-index: 3;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--state-color, var(--text-muted));
+  box-shadow: 0 0 0 3px var(--scrim-chip), 0 0 10px -1px var(--state-color, transparent);
+}
+
+.stateDotLive {
+  --pulse-name: livePulse;
+  animation: var(--pulse-name) 1.4s var(--ease) infinite;
+}
+
+/* ── Stats strip below the art ──────────────────────────────── */
+/* The whisper of accent in the gradient ties the grid to the theme — it
+   derives from var(--a), so a custom accent re-tints every card. */
+.gameInfo {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--sp-6);
+  padding: var(--sp-8) var(--sp-10) 9px;
+  border-top: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface-accent) 100%);
+  min-width: 0;
+}
+
+.gameInfoSmall { padding: 7px var(--sp-8) var(--sp-8); gap: 5px; }
+
+/* ── Identity chip ──────────────────────────────────────────── */
+/* ONE chip, top-left. It always carries its own opaque plate: the previous
+   version let an inline style override the plate with a 9%-alpha tint, so over
+   bright cover art the chip dissolved into the artwork and looked half-drawn.
+   The launcher colour now shows as a 6px dot, not as the background — a
+   coloured dot reads at any size and can never fight the art behind it. */
+/* Nothing sits on the artwork. Identity, status and stats all live in the
+   footer below it — the cover is never covered. */
+.sourceDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
+}
+
+.liveDot {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
+  --pulse-name: livePulse;
+  animation: var(--pulse-name) 1.4s var(--ease) infinite;
+}
+
+.hiddenBadge {
+  position: absolute;
+  top: var(--sp-8);
+  right: var(--sp-8);
+  z-index: var(--z-card);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  background: var(--scrim-chip);
+  padding: 2px var(--sp-6);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-2xs);
+  color: var(--on-art-dim);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* ── Selection ──────────────────────────────────────────────── */
+.selectedOverlay {
+  position: absolute; inset: 0;
+  background: var(--ad);
+  z-index: 2; pointer-events: none;
+}
+
+.checkbox {
+  position: absolute;
+  top: 8px; right: 8px; z-index: 5;
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.55);
+  background: rgba(0,0,0,0.72);
+  display: flex; align-items: center; justify-content: center;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.checkboxSelected { border-color: var(--a); background: var(--a); color: #09090f; }
+
+/* Achievement progress as a thin HUD line — earned ground in the accent
+   gradient, the rest a neutral track. Rendered only when the game actually
+   has an achievement list, so the footer never implies data that isn't there. */
+.achTrack {
+  width: 100%;
+  height: 3px;
+  border-radius: var(--r-xs);
+  background: var(--neutral-bg);
+  overflow: hidden;
+}
+
+.achFill {
+  height: 100%;
+  border-radius: var(--r-xs);
+  background: linear-gradient(90deg, var(--a), var(--accent-2, var(--text-accent-bright)));
+  box-shadow: 0 0 8px -2px var(--a);
+}
+
+.gameInfoSmall .achTrack { height: 2px; }
+/* No achievements: the empty track still shows, a plain line, so every card
+   keeps the same height. */
+.achTrackNone { opacity: 0.6; }
+
+/* Trophies | last-played date | playtime. Trophies and playtime are never cut: the
+   date takes the room left between them and, when it doesn't fit, it leaves whole
+   (a 3-zone grid cut "14h 27m" to "14h27r" on a 210 px card in Nunito). The trick:
+   the date box is one line high and wraps, with an empty first item, so a date wider
+   than the room wraps onto the hidden second line. Tabular figures stop number jitter. */
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.meta > .trophies, .meta > .playtime { flex: none; }
+
+.lastPlayed {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  height: calc(var(--fs-xs) * 1.5);
+  line-height: 1.5;
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.lastPlayed::before { content: ''; height: 100%; }   /* full height, or the first line is 0 tall and the date shows on the second */
+
+.playtime {
+  display: flex; align-items: center; gap: 4px;
+  justify-self: end;
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+/* "No playtime" must not read as data: the em-dash inherited the accent colour
+   and 500 weight, so an unplayed game showed a purple semi-bold dash. */
+.metaEmpty { color: var(--text-muted); font-weight: 400; }
+
+.trophies {
+  display: flex; align-items: center; gap: 4px;
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.trophies svg, .playtime svg { color: var(--text-muted); }
+
+/* ════════════════════════════════════════════════════════════
+   LIST CARD — individual cards (same family as portrait cards)
+═══════════════════════════════════════════════════════════ */
+
+.listCard {
+  /* Fixed column tracks (thumb | info | fav | play | stats) so conditionally
+     rendered fav/Play buttons never shift the right cluster between rows. */
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 30px 78px auto;
+  column-gap: 12px;
+  padding-right: 16px;
+  align-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  overflow: hidden;
+  cursor: pointer;
+  min-height: 88px;
+  transition: border-color 0.12s, box-shadow 0.12s, background 0.12s;
+  /* No contain-intrinsic-size needed — min-height already gives the browser
+     a placeholder size for offscreen rows, and width comes from the flex
+     column parent regardless of containment. */
+  content-visibility: auto;
+}
+
+.listCard:hover {
+  border-color: var(--border-accent-soft);
+  box-shadow: inset 3px 0 0 var(--a), var(--glow-1);
+  background: var(--surface-3);
+}
+
+.listCardSelected {
+  border-color: var(--a) !important;
+  box-shadow: 0 0 0 2px var(--ab), inset 3px 0 0 var(--a) !important;
+}
+
+/* LIVE row — same glow-at-rest treatment as the grid card, so the running game
+   is findable in either view. Hover keeps the glow and adds the accent bar. */
+.listCardLive {
+  border-color: var(--success-border);
+  box-shadow: var(--glow-live);
+}
+.listCardLive:hover {
+  border-color: var(--success-border-strong);
+  box-shadow: inset 3px 0 0 var(--a), var(--glow-live);
+  background: var(--surface-3);
+}
+
+/* Portrait thumbnail — flush to card left edge */
+.listThumb {
+  width: 58px;
+  height: 78px;
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-3);
+  margin: 8px 0 8px 8px;
+  border-radius: 6px;
+}
+
+/* Thumbnail cover — fills the frame like the grid cards */
+.listThumbImg {
+  width: 100%; height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+  position: absolute; inset: 0;
+  z-index: 1;
+}
+
+/* Green bar on left edge of thumbnail when LIVE.
+   Must out-rank .listThumbImg (z-index 1) — without it the bar paints under any
+   cover that fills the box, i.e. every true portrait. */
+.listLiveBar {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  z-index: 2;
+  background: var(--status-playing);
+  border-radius: 0 2px 2px 0;
+}
+
+/* Selection overlay sits on top of thumbnail — same reason as .listLiveBar. */
+.listSelOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: rgba(0,0,0,0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.1s;
+}
+
+.listSelOverlaySelected {
+  background: var(--ab);
+}
+
+.listCheckbox {
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.65);
+  background: rgba(0,0,0,0.6);
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.listCheckboxSelected { border-color: var(--a); background: var(--a); color: #09090f; }
+
+/* Center info */
+.listInfo {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 12px;
+}
+
+.listName {
+  font-size: var(--fs-base);
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.listSub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The list row sits on a solid surface, not on artwork, so these read as plain
+   text rather than plated pills — but they use the same tokens as the grid card
+   so the two views stay one family. */
+.listSourceBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.listGenre {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.listLivePill {
+  display: flex; align-items: center; gap: var(--sp-4);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  color: var(--status-playing);
+}
+
+/* Neutral, not orange: "not installed" is not a warning, and the orange it used
+   was the exact hex of the On-hold status. */
+.listNotInstalledTag {
+  font-size: var(--fs-xs);
+  color: var(--neutral);
+}
+
+.listStatusTag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.listHiddenTag {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+/* Achievement mini-bar */
+.listAchRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.listAchBar {
+  width: 52px;
+  height: 3px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.listAchFill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--a), var(--text-accent-bright));
+  box-shadow: 0 0 8px -2px var(--a);
+  border-radius: 2px;
+}
+
+.listAchText {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* Right stats — simple inline, no column headers */
+.listStats {
+  /* Fixed sub-columns (playtime | achievements | date), right-aligned so the
+     numbers line up vertically across rows. Tabular figures so the values
+     read as a HUD column instead of jittering between rows. */
+  display: grid;
+  grid-template-columns: 78px 64px 68px;
+  column-gap: 10px;
+  align-items: center;
+  justify-items: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.listStatItem {
+  display: flex; align-items: center; gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.listStatItem svg { color: var(--a); }
+.listStatItemDim svg { color: var(--text-muted); }
+.listStatItemDim { color: var(--text-muted); }
+
+/* Playtime of the LIVE row only — it is ticking up right now. */
+.listStatLive { color: var(--text-accent-bright); font-weight: 500; }
+
+.listDate {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  min-width: 64px;
+  text-align: right;
+}
+
+/* ── Play button ─────────────────────────────────────────────── */
+/* Centred on the artwork and revealed on hover. It used to be a 32px opaque
+   black disc pinned in the corner next to an identical disc for the star. */
+.playBtn {
+  position: absolute;
+  top: 50%; left: 50%;
+  z-index: 3;
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: var(--scrim-chip);
+  color: var(--on-art);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.88);
+  transition: var(--t-opacity), transform var(--dur-base) var(--ease-out),
+              background var(--dur-base) var(--ease), color var(--dur-base) var(--ease),
+              box-shadow var(--dur-base) var(--ease);
+}
+.card:hover .playBtn,
+.playBtn:focus-visible {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+/* Launching is the primary verb of the whole app — the accent fill gets the
+   strong glow so pointing at Play feels like arming it. */
+.playBtn:hover {
+  background: var(--a);
+  color: var(--accent-ink);
+  border-color: transparent;
+  box-shadow: var(--glow-2);
+}
+.playBtn:active { transform: translate(-50%, -50%) scale(0.94); }
+
+/* Favourite star — beside the on-art name. Hover-revealed until set; gold and
+   always visible once set (43% of this library is favourited, so no plate). */
+.favBtn {
+  flex-shrink: 0;
+  width: 22px; height: 22px;
+  border-radius: var(--r-sm);
+  border: none;
+  background: transparent;
+  color: var(--on-art-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: var(--t-opacity), var(--t-color), transform var(--dur-fast) var(--ease);
+}
+.card:hover .favBtn,
+.favBtn:focus-visible { opacity: 1; }
+.favBtn:hover { color: var(--favorite); transform: scale(1.12); }
+.favBtnActive {
+  opacity: 1;
+  color: var(--favorite);
+}
+/* The set star earns a soft gold halo — same glow language, its own colour. */
+.favBtnActive svg {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--favorite) 55%, transparent));
+}
+
+/* Favorite star in the list row */
+.listFavBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px; height: 30px;
+  border-radius: var(--r-input);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: var(--t-color), var(--t-border), var(--t-bg);
+}
+.listFavBtn:hover { color: var(--favorite); border-color: var(--warning-border); }
+.listFavBtnActive { color: var(--favorite); }
+
+/* Star "pop" when a game is favorited — runs once as the active class is added.
+   Applied to the icon so it doesn't fight the button's own positioning transform. */
+@keyframes starPop {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.4); }
+  100% { transform: scale(1); }
+}
+.favBtnActive svg,
+.listFavBtnActive svg { animation: starPop 0.3s ease; }
+
+/* Tactile press feedback on click — subtle scale-down, snappier than the hover. */
+.card:active   { transform: scale(0.985); transition: transform 0.07s ease; }
+.listCard:active { transform: scale(0.992); transition: transform 0.07s ease; }
+
+.listPlayBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.listPlayBtn:hover {
+  background: var(--a);
+  color: var(--accent-ink);
+  border-color: var(--a);
+  box-shadow: var(--glow-1);
+}
+
+/* Small cards (Ctrl + mouse wheel can shrink them a lot): names get two lines
+   instead of being cut short, and the footer drops the date so trophies and
+   playtime still fit. The card is the size container. */
+.card { container-type: inline-size; }
+@container (max-width: 190px) {
+  .bannerTitle {
+    font-size: var(--fs-sm);
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .bannerGenres { display: none; }
+  .lastPlayed { visibility: hidden; }
+  .meta { gap: var(--sp-4); }
+}
+
+/* Play plan month ("Nov 2026"), same chip as the Game List cards */
+.planChip {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 1px var(--sp-6);
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--a) 22%, rgba(8, 8, 14, 0.6));
+  border: 1px solid var(--ab);
+  color: var(--on-art);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+
+/* Settings → Appearance → Card details (attributes on <html>) */
+:global(html[data-hide-genres]) .bannerGenres { display: none; }
+:global(html[data-hide-stats]) .meta { display: none; }
+:global(html[data-hide-progress]) .achTrack { display: none; }
+:global(html[data-hide-stats][data-hide-progress]) .gameInfo { display: none; }
+:global(html[data-hide-status-dot]) .statusLed { display: none; }
+:global(html[data-hide-plan-chip]) .planChip { display: none; }
+
+/* ── Animations (Settings → Appearance → Animations, styles/motion.css) ── */
+/* The art zooms inside its frame; the card itself never moves (it sits in a
+   scrolling grid that would cut a lifted card). */
+.bannerImg { transition: transform 0.45s var(--ease-out); }
+:global(html[data-motion="soft"]) .card:hover .bannerImg,
+:global(html[data-motion="soft"]) .card[data-gpfocus] .bannerImg { transform: scale(1.04); }
+:global(html[data-motion="heavy"]) .card:hover .bannerImg,
+:global(html[data-motion="heavy"]) .card[data-gpfocus] .bannerImg { transform: scale(1.08); }
+/* Controller ring: the card keeps its glow under the inset ring. */
+.card[data-gpfocus] { border-color: var(--a); box-shadow: var(--elev-2), 0 0 0 1px color-mix(in srgb, var(--a) 35%, transparent), 0 0 26px color-mix(in srgb, var(--a) 42%, transparent); }
+:global(html[data-motion="heavy"]) .card:hover:not(.cardLive) {
+  border-color: var(--ab);
+  box-shadow: var(--elev-2), 0 0 0 1px color-mix(in srgb, var(--a) 45%, transparent), 0 0 18px color-mix(in srgb, var(--a) 28%, transparent);
+}
+
+/* ── Card style (Settings → Appearance → Game cards) ─────────── */
+/* Poster: only the cover; the name and stats come up on hover or focus. */
+:global(html[data-card-style="poster"]) .gameInfo { display: none; }
+:global(html[data-card-style="poster"]) .artInfo,
+:global(html[data-card-style="poster"]) .artScrim { opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+:global(html[data-card-style="poster"]) .card:hover .artInfo,
+:global(html[data-card-style="poster"]) .card:hover .artScrim,
+:global(html[data-card-style="poster"]) :global([data-gpfocus]) .artInfo,
+:global(html[data-card-style="poster"]) :global([data-gpfocus]) .artScrim { opacity: 1; }
+
+/* Glass: the name and the stats share one tinted band over the art. */
+:global(html[data-card-style="glass"]) .card { display: block; }
+:global(html[data-card-style="glass"]) .artScrim { height: 42%; }
+:global(html[data-card-style="glass"]) .artInfo { bottom: 52px; }
+:global(html[data-card-style="glass"]) .gameInfo {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
+  border-top: 1px solid color-mix(in srgb, var(--a) 35%, transparent);
+  background: linear-gradient(0deg, color-mix(in srgb, var(--surface-1) 94%, transparent), color-mix(in srgb, var(--surface-1) 72%, transparent));
+}
+:global(html[data-card-style="glass"]) .cardSmall .artInfo { bottom: 44px; }
+
+/* Minimal: cover and name, nothing else. */
+:global(html[data-card-style="minimal"]) .gameInfo,
+:global(html[data-card-style="minimal"]) .bannerGenres { display: none; }
+
+/* A dimmer picture alone was easy to miss on a game that's gone from this PC. */
+.notInstalledChip {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 1px var(--sp-6);
+  border-radius: var(--r-pill);
+  background: rgba(8, 8, 14, 0.72);
+  border: 1px solid var(--border);
+  color: var(--on-art);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}

@@ -1,4 +1,4 @@
-// The price history chart's arithmetic (components/PriceChart.jsx), pure so it can be checked
+// The price history chart's arithmetic (components/game/PriceChart.jsx), pure so it can be checked
 // without a window. A price holds from the day it changed until the next change, so the line is
 // made of steps, never slopes: a slope would show prices the game never had.
 

@@ -4,13 +4,13 @@ import {
   IconDiscount2, IconRefresh, IconThumbUp, IconTrendingDown, IconClock, IconBuildingStore, IconPlus, IconCheck,
   IconSparkles, IconListCheck, IconBrandSteam, IconBell, IconSearch, IconX, IconLoader2, IconTrash,
 } from '@tabler/icons-react'
-import SteamGameModal from '../components/SteamGameModal'
-import GamePrices, { lowestLine } from '../components/GamePrices'
-import GeneratedCover from '../components/GeneratedCover'
+import SteamGameModal from '../components/game/SteamGameModal'
+import GamePrices, { lowestLine } from '../components/game/GamePrices'
+import GeneratedCover from '../components/ui/GeneratedCover'
 import ContextMenu from '../components/ui/ContextMenu'
 import UndoBar from '../components/ui/UndoBar'
 import InfoModal from '../components/ui/InfoModal'
-import { storeMenuItems, alertAtLowest } from '../components/storeMenu'
+import { storeMenuItems, alertAtLowest } from '../components/game/storeMenu'
 import EmptyState from '../components/ui/EmptyState'
 import { Skeleton } from '../components/ui/Skeleton'
 import useCardZoom from '../lib/useCardZoom'
@@ -259,7 +259,7 @@ export default function Deals() {
   const [open, setOpen] = useState(null)
   const [openTab, setOpenTab] = useState('overview')
   const navigate = useNavigate()
-  // Right-click on a card (components/storeMenu.js), and what "Tell me at its lowest price" did.
+  // Right-click on a card (components/game/storeMenu.js), and what "Tell me at its lowest price" did.
   const [menu, setMenu] = useState(null)        // { x, y, g }
   const [undo, setUndo] = useState(null)
   const [menuError, setMenuError] = useState(null)

@@ -1,0 +1,523 @@
+.wrap { display: flex; flex-direction: column; gap: var(--sp-16); }
+
+/* ── Toolbar ─────────────────────────────────────────────────── */
+.nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-8);
+}
+.monthLabel {
+  min-width: 160px;
+  text-align: center;
+  font-size: var(--fs-lg, 18px);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.spacer { flex: 1; }
+
+.navBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-4);
+  border: 1px solid var(--neutral-border);
+  background: var(--neutral-bg);
+  color: var(--text-secondary);
+  border-radius: var(--r-md);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition: var(--t-control);
+}
+.navBtn { padding: var(--sp-6); }
+.navBtn:hover { background: var(--neutral-bg-hover); color: var(--text-primary); }
+
+.viewToggle {
+  display: inline-flex;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: var(--r-input);
+  background: var(--neutral-bg);
+}
+.viewBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding: var(--sp-4) var(--sp-12);
+  border: none;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.viewBtn:hover { color: var(--text-primary); }
+.viewBtnActive { background: var(--ad); color: var(--a); }
+
+.muted { color: var(--text-muted); font-size: var(--fs-xs); }
+
+/* ── Days view: a poster wall per release day ────────────────── */
+/* Every section head (a day in Strip and Week, Tracked's groups, TBA's years, "Sometime in") is the
+   Steam layout's date bar, so the layouts look like one page (the maker: "all the views look
+   different from each other"). Opaque toward the page color: it sticks while the cards scroll. */
+.dayHead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-10);
+  min-height: 32px;
+  padding: 0 var(--sp-10);
+  border-radius: var(--r-xs, 4px);
+  background: linear-gradient(90deg, color-mix(in srgb, black 85%, var(--surface-1)), var(--bg));
+}
+
+.posterGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 150px), 1fr));   /* Ctrl+wheel */
+  gap: var(--sp-12);
+}
+
+/* Poster card */
+.poster {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  border: 1px solid var(--neutral-border);
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+/* Lift by shadow, never translateY (a transformed ancestor traps fixed children). */
+.poster:hover {
+  border-color: var(--ab);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+/* Track: one button in three sizes (TrackControl variant). */
+.track {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  border: 1px solid var(--neutral-border);
+  background: var(--neutral-bg);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.track:hover { border-color: var(--ab); color: var(--a); background: var(--ad); }
+.track:disabled { opacity: 0.6; cursor: default; }
+.track_pill { height: 28px; padding: 0 12px; border-radius: var(--r-pill); font-size: var(--fs-xs); }
+.track_big { height: 36px; padding: 0 18px; border-radius: var(--r-pill); font-size: var(--fs-sm); }
+.track_icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: var(--scrim-chip);
+  color: var(--on-art);
+}
+.trackOn, .trackOn:hover { background: var(--a); border-color: var(--a); color: var(--accent-ink); }
+.trackOn:hover { filter: brightness(1.1); }
+.trackConfirm, .trackConfirm:hover { background: var(--error); border-color: var(--error); color: #fff; filter: none; }
+.iconBtn {
+  display: inline-flex;
+  padding: var(--sp-6);
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--r-md);
+  background: var(--neutral-bg);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.iconBtn:hover { color: var(--text-primary); background: var(--neutral-bg-hover); }
+
+/* No portrait: the wide art is shown whole over a blurred, darkened copy of
+   itself, so titles are never cropped. The span takes the cover's own box. */
+.coverWide { display: block; overflow: hidden; background: var(--surface-3); }
+.coverWideBg, .coverWideFg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.coverWideBg { object-fit: cover; filter: blur(14px) brightness(0.45) saturate(1.2); transform: scale(1.2); }
+.coverWideFg { object-fit: contain; object-position: center 38%; }
+/* Art still loading: a shimmer in the cover's box */
+.coverPending { display: block; }
+/* No picture: the Steam mark in the middle. div. so a card's own picture class (UpcomingCard's
+   .art is display: block, loaded later) can't put it back at the top (the maker: "why the
+   steam icon is not in the center"). */
+div.coverEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-disabled);
+}
+
+/* ── Month view: a big grid with art in every release day ────── */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(130px, 1fr));
+  gap: var(--sp-6);
+  min-width: 920px;
+}
+.weekday {
+  padding: var(--sp-4) var(--sp-6);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+.day {
+  position: relative;
+  min-height: 176px;
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  border: 1px solid var(--neutral-border);
+  overflow: hidden;
+}
+.dayOutside { opacity: 0.3; }
+.dayToday { border-color: var(--a); box-shadow: 0 0 0 1px var(--ab); }
+
+/* ── TBA shelf button in the top bar ─────────────────────────── */
+.tbaCount {
+  padding: 0 var(--sp-6);
+  border-radius: var(--r-pill);
+  background: var(--neutral-bg-hover);
+  font-size: var(--fs-2xs);
+}
+
+/* ── Wide store card (Strip, Week) ───────────────────────────── */
+.wide {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  border: 1px solid var(--neutral-border);
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.wide:hover { border-color: var(--ab); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35); }
+.wideArt { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* ── Strip view ──────────────────────────────────────────────── */
+.stripWrap { display: flex; align-items: stretch; gap: var(--sp-6); }
+.stripArrow {
+  flex-shrink: 0;
+  width: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.stripArrow:hover { color: var(--a); border-color: var(--ab); }
+.strip {
+  flex: 1;
+  display: flex;
+  gap: var(--sp-6);
+  overflow-x: auto;
+  padding: 3px 2px var(--sp-6);
+  scroll-snap-type: x proximity;
+}
+.chip {
+  position: relative;
+  flex: 0 0 auto;
+  width: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: var(--sp-8) var(--sp-4);
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-family: inherit;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.chip:hover:not(:disabled) { border-color: var(--ab); color: var(--text-primary); }
+.chipEmpty { opacity: 0.4; cursor: default; }
+
+/* ── Steam view: day columns, like the store's calendar ──────── */
+.steamDay {
+  display: flex;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--surface-2) 80%, transparent);
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+/* Steam's calendar: Monday to Friday, one row per week (SteamView). */
+.steamWeeks { display: flex; flex-direction: column; gap: var(--sp-10); }
+.steamWeekHead { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-10); }
+.steamWeekHead span {
+  padding: var(--sp-6) 0 var(--sp-8);
+  border-bottom: 1px solid var(--neutral-border);
+  text-align: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.steamWeek {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--sp-10);
+  align-items: stretch;
+  /* The weeks grow as you scroll: rows off screen aren't drawn, so their covers
+     don't sit in memory as drawn pictures. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 380px;
+}
+.steamWeek .steamDay { min-height: 150px; }
+.steamDayPast { opacity: 0.45; }
+.steamDayHead {
+  padding: var(--sp-8) var(--sp-10);
+  background: linear-gradient(90deg, var(--surface-3), transparent);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+.steamDayToday { color: var(--a); background: linear-gradient(90deg, var(--ad), transparent); }
+.steamDayList { display: flex; flex-direction: column; gap: var(--sp-8); padding: var(--sp-8); }
+.steamCapFrame { position: relative; border-radius: var(--r-md); overflow: hidden; }
+.capTrack { position: absolute; top: var(--sp-6); right: var(--sp-6); opacity: 0; transition: opacity 0.15s ease; }
+.steamMore {
+  align-self: stretch;
+  padding: var(--sp-6) var(--sp-10);
+  border: 1px dashed var(--neutral-border);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.steamMore:hover { color: var(--a); border-color: var(--ab); }
+.posterGrid .steamMore { align-self: center; }
+
+/* ── Week view ───────────────────────────────────────────────── */
+.weekRows { display: flex; flex-direction: column; gap: var(--sp-8); }
+.weekRow {
+  display: flex;
+  gap: var(--sp-12);
+  padding: var(--sp-10);
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+
+/* The day popup ("+N more"): bigger posters with room around them. */
+.dayModalGrid {
+  --card-min: 180px;
+  gap: var(--sp-16);
+  padding: var(--sp-8) var(--sp-4);
+}
+
+/* ── Like my games: match %, the reason, quiet days ─────────── */
+.match {
+  position: absolute;
+  z-index: 2;
+  padding: 2px var(--sp-8);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-2xs);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.match_high { background: color-mix(in srgb, var(--success) 22%, rgba(10, 10, 18, 0.9)); color: var(--success); }
+.match_mid { background: color-mix(in srgb, var(--a) 22%, rgba(10, 10, 18, 0.9)); color: var(--a); }
+.match_low { background: rgba(10, 10, 18, 0.88); color: var(--text-secondary); }
+.matchOnCap { top: var(--sp-6); left: var(--sp-6); }
+.moreRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-6);
+  min-height: 48px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+/* Upcoming's search, done with nothing found: the row stays (it loads later weeks) but takes no room.
+   The page's empty state says the rest. */
+.moreRow:empty { min-height: 1px; }
+
+/* ── Tracked view ─────────────────────────────────────────────── */
+
+/* Picks loading: a shimmering cap the size of a real one. */
+
+/* The cover with its match chip and track button: stays dark in the Light theme (customize.css .kz-dark). */
+.steamCapFrame { composes: kz-dark from global; }
+/* Match chips on covers: stays dark in the Light theme (customize.css .kz-dark). */
+.match { composes: kz-dark from global; }
+
+/* ── Steam layout: Steam's own calendar (SteamWeeks) ─────────────────────────
+   Measured from Steam's page: weekday names centred over a short line, darker day boxes
+   with a dark date bar, today lit, one game as a tall cover, two to four stacked wide. */
+.calWrap { display: flex; flex-direction: column; gap: var(--sp-16); }
+.calBody { display: flex; flex-direction: column; gap: var(--sp-16); }
+.calHead { display: flex; flex-direction: column; gap: var(--sp-10); }
+.calTitleRow { display: flex; align-items: baseline; gap: var(--sp-12); flex-wrap: wrap; }
+.calTitle { margin: 0; font-size: var(--fs-lg); font-weight: 700; color: var(--text-primary); }
+.calControls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-12) var(--sp-16); }
+/* While searching: the choices fold into this button at the end of the title line. */
+.choicesBtn {
+  align-self: center; margin-left: auto;
+  display: inline-flex; align-items: center; gap: var(--sp-6);
+  height: 30px; padding: 0 var(--sp-10);
+  border: 1px solid var(--border-subtle); border-radius: var(--r-input);
+  background: var(--neutral-bg); color: var(--text-secondary);
+  font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.choicesBtn:hover { color: var(--text-primary); }
+.choicesBtn[aria-expanded="true"] { color: var(--text-primary); border-color: color-mix(in srgb, var(--a) 40%, transparent); }
+.choicesCount {
+  min-width: 18px; padding: 0 5px; border-radius: var(--r-pill);
+  background: var(--a); color: var(--accent-ink);
+  font-size: var(--fs-2xs); font-weight: 700; line-height: 18px; text-align: center;
+}
+.choicesBtn svg:last-child { transition: transform 0.15s ease; }
+.choicesOpen { transform: rotate(180deg); }
+.calField { display: flex; flex-direction: column; gap: 4px; }
+.calField > span:first-child {
+  font-size: var(--fs-2xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted);
+}
+.calSelect { display: block; width: 190px; }
+.calSwitch { display: inline-flex; align-items: center; gap: var(--sp-8); height: 32px; font-size: var(--fs-sm); color: var(--text-secondary); cursor: pointer; }
+.calLink { color: var(--a); }
+
+.calWeeks { display: flex; flex-direction: column; gap: var(--sp-24); }
+.calWeekHead { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-8); }
+.calWeekHead span {
+  text-align: center; font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; color: var(--text-secondary);
+}
+.calWeekHead span::after {
+  content: ''; display: block; width: 64%; height: 1px; margin: var(--sp-8) auto 0; background: var(--border);
+}
+.calWeek { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-8); align-items: stretch; content-visibility: auto; contain-intrinsic-size: auto 340px; }
+.calDay {
+  display: flex; flex-direction: column; min-width: 0; min-height: 120px;
+  border-radius: var(--r-xs, 4px);
+  background: color-mix(in srgb, var(--surface-1) 70%, black);
+  padding-bottom: var(--sp-8);
+}
+.calDayHead {
+  height: 28px; display: flex; align-items: center; padding: 0 var(--sp-8);
+  border-radius: var(--r-xs, 4px) var(--r-xs, 4px) 0 0;
+  font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-primary);
+  background: linear-gradient(90deg, color-mix(in srgb, black 85%, var(--surface-1)), transparent);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.calDayToday {
+  background: color-mix(in srgb, var(--a) 14%, var(--surface-1));
+  outline: 1px solid color-mix(in srgb, var(--a) 60%, transparent);
+}
+.calDayToday .calDayHead { background: var(--a); color: var(--accent-ink); }
+.calDayList { display: flex; flex-direction: column; gap: var(--sp-10); padding: var(--sp-8) var(--sp-8) 0; }
+.calCap { position: relative; }
+.calCapHit {
+  position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r-xs, 4px);
+  overflow: hidden; background: var(--surface-2); cursor: pointer; aspect-ratio: 616 / 353;
+}
+.calCapTall { aspect-ratio: 374 / 448; }
+.calCapImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; transition: transform 0.45s var(--ease-out); }
+/* Hover, like the Library's cards: the art zooms inside its frame (the card never moves, so a day
+   box or the page's edge can't cut it), brighter, and with Heavy an accent glow. It used to be a
+   plain brightness jump with nothing moving. */
+.calCapHit { transition: filter 0.2s ease, box-shadow 0.2s ease; }
+:global(html[data-motion]) .calCap:hover .calCapHit, .calCapHit:focus-visible { filter: brightness(1.08); }
+:global(html[data-motion="soft"]) .calCap:hover .calCapImg, :global(html[data-motion="soft"]) .calCapHit:focus-visible .calCapImg { transform: scale(1.04); }
+:global(html[data-motion="heavy"]) .calCap:hover .calCapImg, :global(html[data-motion="heavy"]) .calCapHit:focus-visible .calCapImg { transform: scale(1.08); }
+:global(html[data-motion="heavy"]) .calCap:hover .calCapHit { box-shadow: 0 0 0 1px color-mix(in srgb, var(--a) 45%, transparent), 0 0 18px color-mix(in srgb, var(--a) 28%, transparent); }
+:global(html[data-motion="heavy"]) .capTracked:hover .calCapHit { box-shadow: 0 0 0 2px var(--a), 0 0 18px color-mix(in srgb, var(--a) 28%, transparent); }
+/* A game that joins a day box after the box came in (another tag, Game count) fades in: only that
+   one (data-late, SteamWeeks), not every capsule on each visit. */
+@keyframes capFade { from { opacity: 0; } }
+:global(html[data-motion="soft"]) .calDayList > .calCap[data-late], :global(html[data-motion="heavy"]) .calDayList > .calCap[data-late] { animation: capFade 0.22s var(--ease-out) backwards; }
+.calCap:hover .capTrack, .calCap:focus-within .capTrack { opacity: 1; }
+.calTag {
+  position: absolute; top: var(--sp-8); left: 0; z-index: 1;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 6px; border-radius: 0 var(--r-xs, 4px) var(--r-xs, 4px) 0;
+  background: #d3deea; color: #10161f;
+  font-size: var(--fs-2xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+}
+.calChip {
+  composes: kz-dark from global;
+  position: absolute; bottom: var(--sp-6); right: var(--sp-6); z-index: 1;
+  padding: 1px 6px; border-radius: var(--r-xs, 4px);
+  background: color-mix(in srgb, black 70%, transparent); color: #fff;
+  font-size: var(--fs-2xs); font-weight: 700;
+}
+.calMore {
+  align-self: center; position: relative; z-index: 1;
+  padding: 2px 10px; border: 0; border-radius: var(--r-sm);
+  background: var(--surface-3); color: var(--text-secondary);
+  font: inherit; font-size: var(--fs-2xs); font-weight: 600; cursor: pointer;
+}
+.calMore:hover { color: var(--text-primary); }
+
+/* Light: the boxes and their date bars in the light surfaces, so the dates stay readable. */
+:global(:root[data-theme="light"]) .calDay { background: var(--surface-2); }
+:global(:root[data-theme="light"]) .calDayHead { background: linear-gradient(90deg, var(--surface-3), transparent); }
+:global(:root[data-theme="light"]) .calDayToday { background: color-mix(in srgb, var(--a) 10%, var(--surface-1)); }
+
+/* ── One card for every layout (CapCard in SteamCalendar.jsx) ──────────────── */
+.sections { display: flex; flex-direction: column; gap: var(--sp-20, 20px); }
+.capGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 260px), 1fr)); gap: var(--sp-14, 14px) var(--sp-12); }
+.calCap { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.capTracked .calCapHit { box-shadow: 0 0 0 2px var(--a); }
+.capTracked .capTrack { opacity: 1; }
+.capWhen {
+  composes: kz-dark from global;
+  position: absolute; left: var(--sp-6); bottom: var(--sp-6); z-index: 1;
+  padding: 1px 7px; border-radius: var(--r-xs, 4px);
+  background: color-mix(in srgb, black 72%, transparent); color: #fff;
+  font-size: var(--fs-2xs); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.capCaption {
+  display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 0 2px;
+  border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.capCaption:hover .capName { text-decoration: underline; }
+.capName { font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.capSub { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: none; }
+:global(:root[data-theme="light"]) .dayHead { background: linear-gradient(90deg, var(--surface-3), var(--bg)); }
+
+/* ── Tracked and TBA: grids of the capsule, grouped ─────────────────────────────
+   A group's name, a thin line to its count; the black bars across the page looked heavy. */
+.groupHead {
+  display: flex; align-items: center; gap: var(--sp-12);
+  font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-secondary);
+}
+.groupHead::after { content: ''; order: 1; flex: 1; height: 1px; background: var(--border); }
+/* How long until it, on the picture: green once out, the accent within a week. */
+.capWhen_out { background: color-mix(in srgb, #16a34a 88%, black); color: #fff; }
+.capWhen_soon { background: var(--a); color: var(--accent-ink); }
+
+/* ── Loading: each view's own shape (CalendarSkeleton, CapGridSkeleton in SteamCalendar.jsx) ──
+   The same boxes as the loaded views, with capsules that shimmer. Own class names for the rows
+   and cards, so nothing that looks for a loaded week or capsule finds a skeleton. */
+.skWeek { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-8); align-items: stretch; }
+.skCap { width: 100%; aspect-ratio: 616 / 353; border-radius: var(--r-xs, 4px); }
+.skCapTall { width: 100%; aspect-ratio: 374 / 448; border-radius: var(--r-xs, 4px); }
+.skCard { display: flex; flex-direction: column; gap: 7px; min-width: 0; }

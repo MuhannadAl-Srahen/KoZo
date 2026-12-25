@@ -1,5 +1,5 @@
 'use strict'
-// Smart suggestions: one small card in KoZo's corner at a time (components/SuggestionCard.jsx).
+// Smart suggestions: one small card in KoZo's corner at a time (components/prompts/SuggestionCard.jsx).
 // The maker's ask: "when I put a game as playing ... ask me if I want to plan it for the month",
 // and "if there is more, bring it in". Five kinds:
 //   plan   a game became Playing and isn't in this month's Play Plan: plan it (or move it here).

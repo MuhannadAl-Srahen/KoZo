@@ -7,7 +7,7 @@ import Modal, { modalStyles as ms } from '../ui/Modal'
 import ContextMenu from '../ui/ContextMenu'
 import { LAUNCHERS, fileUrl, exeLooksLikeTool } from '../../lib/utils'
 import { LIBRARY_STATUSES } from '../../lib/cardModel'
-import { bytesText } from '../StorageTab'
+import { bytesText } from '../settings/StorageTab'
 import s from './ScanResultModal.module.css'
 
 const BANNER_BG = ['#1a0f2e','#0f1e3a','#0f2a1e','#2a1a0a','#2a0f0f','#1e1a0a','#1a2a0a','#0a1a2a']

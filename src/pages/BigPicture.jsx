@@ -6,17 +6,17 @@ import {
   IconAdjustments,
 } from '@tabler/icons-react'
 import { fileUrl, formatPlaytime, timeAgo, parseGenres, formatDateTime } from '../lib/utils'
-import GeneratedCover from '../components/GeneratedCover'
-import HoneycombLogo from '../components/HoneycombLogo'
+import GeneratedCover from '../components/ui/GeneratedCover'
+import HoneycombLogo from '../components/ui/HoneycombLogo'
 import ContextMenu from '../components/ui/ContextMenu'
 import InfoModal from '../components/ui/InfoModal'
 import PickForMeModal from '../components/modals/PickForMeModal'
 import RateGameModal from '../components/modals/RateGameModal'
-import OnScreenKeyboard from '../components/OnScreenKeyboard'
+import OnScreenKeyboard from '../components/bigpicture/OnScreenKeyboard'
 import AchImg from '../components/ui/AchImg'
 import { ratingColor } from '../components/ui/RatingPicker'
 import { setZoomLock, useAppearance, DEFAULT_BIG_PICTURE } from '../context/AppearanceContext'
-import BigPictureCustomize from '../components/BigPictureCustomize'
+import BigPictureCustomize from '../components/bigpicture/BigPictureCustomize'
 import { posterOf, useHeroArt } from '../lib/heroArt'
 import useCardCover from '../lib/useCardCover'
 import s from './BigPicture.module.css'
@@ -465,7 +465,7 @@ export default function BigPicture() {
     }
   }
 
-  // Customize (components/BigPictureCustomize.jsx): saved in appearance.bigPicture.
+  // Customize (components/bigpicture/BigPictureCustomize.jsx): saved in appearance.bigPicture.
   const { prefs: look } = useAppearance()
   const bp = { ...DEFAULT_BIG_PICTURE, ...(look.bigPicture || {}) }
   const [customizing, setCustomizing] = useState(false)

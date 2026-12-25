@@ -3,7 +3,7 @@ import {
   IconHome, IconLayoutGrid, IconList, IconTag, IconCalendar, IconRefresh, IconBrandSteam, IconDeviceDesktop, IconX,
   IconSettings, IconCircleCheckFilled, IconAlertTriangle, IconArrowDown,
 } from '@tabler/icons-react'
-import HoneycombLogo from '../components/HoneycombLogo'
+import HoneycombLogo from '../components/ui/HoneycombLogo'
 import { applyAccent } from '../context/AccentColorContext'
 import * as api from './api'
 import { pendingRows, settleOps, failedNote } from './pending'

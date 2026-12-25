@@ -5,7 +5,7 @@ import {
   IconBrandSteam, IconListCheck, IconDeviceGamepad2, IconPlayerPause, IconClockHour4, IconX, IconSearch,
 } from '@tabler/icons-react'
 import { fileUrl, formatPlaytime, formatDate } from '../lib/utils'
-import GeneratedCover from '../components/GeneratedCover'
+import GeneratedCover from '../components/ui/GeneratedCover'
 import EmptyState from '../components/ui/EmptyState'
 import RateGameModal from '../components/modals/RateGameModal'
 import FinishedGameModal from '../components/modals/FinishedGameModal'

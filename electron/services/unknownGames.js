@@ -7,7 +7,7 @@
 // Now processWatcher's own scans (no new process, no timer) tell this file what is running:
 //   - gameSigns decides from the folder and the file itself whether it is a game;
 //   - each play's start, end and away time are kept (setting `unknown_games`, this PC only);
-//   - a corner card (components/UnknownGameCard.jsx) asks until it is answered;
+//   - a corner card (components/prompts/UnknownGameCard.jsx) asks until it is answered;
 //   - once the game is in the Library, claim() turns its plays into normal sessions.
 
 const fs = require('fs')

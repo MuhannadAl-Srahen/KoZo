@@ -595,8 +595,8 @@ function purgeForeignStatsUnlocks() {
 //     "Retail" (fixed: deriveGameNameFromPath in src/lib/utils.js).
 //   • pcScanner's exe picker fell back to "largest file", which handed back
 //     StellarBlade's crs-handler.exe (fixed: isHelperExe + acronym matching).
-// Each entry only fires if the row STILL matches exactly what was diagnosed —
-// the same double-guard trackingSelfTest uses — so this can never rewrite a
+// Each entry only fires if the row STILL matches exactly what was diagnosed,
+// so this can never rewrite a
 // row the user has already corrected by hand.
 const EXE_MISATTRIBUTION_FIXES = [
   {

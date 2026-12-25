@@ -157,19 +157,6 @@ function endSession(id) {
   return getSession(id)
 }
 
-function getSessionsStats(gameId, days = 7) {
-  const since = new Date(Date.now() - days * 86400000).toISOString()
-  return getDb().prepare(`
-    SELECT
-      DATE(started_at) AS day,
-      SUM(duration_seconds) AS total_seconds
-    FROM sessions
-    WHERE game_id = ? AND ended_at IS NOT NULL AND started_at >= ?
-    GROUP BY day
-    ORDER BY day ASC
-  `).all(gameId, since)
-}
-
 function getWeeklyPlaytime() {
   const since = new Date(Date.now() - 7 * 86400000).toISOString()
   return getDb().prepare(`
@@ -179,4 +166,4 @@ function getWeeklyPlaytime() {
   `).get(since)
 }
 
-module.exports = { MIN_SESSION_SEC, listSessions, getSession, getActiveSessions, startSession, resumeOrStartSession, endSession, getSessionsStats, getWeeklyPlaytime }
+module.exports = { MIN_SESSION_SEC, listSessions, getSession, getActiveSessions, startSession, resumeOrStartSession, endSession, getWeeklyPlaytime }

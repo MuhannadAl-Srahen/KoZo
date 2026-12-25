@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import GeneratedCover from '../GeneratedCover'
+import GeneratedCover from './GeneratedCover'
 import { fileUrl } from '../../lib/utils'
 import s from './CoverThumb.module.css'
 

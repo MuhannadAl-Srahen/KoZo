@@ -7,7 +7,7 @@ import { formatDate, formatPlaytime, localDayKey, fmtDate } from '../lib/utils'
 import { useNavigate } from 'react-router-dom'
 import EmptyState from '../components/ui/EmptyState'
 import CoverThumb from '../components/ui/CoverThumb'
-import PlaytimeTreemap from '../components/PlaytimeTreemap'
+import PlaytimeTreemap from '../components/stats/PlaytimeTreemap'
 import { Skeleton, PanelSkeleton, ChartSkeleton } from '../components/ui/Skeleton'
 import s from './Statistics.module.css'
 

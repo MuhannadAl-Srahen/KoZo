@@ -667,18 +667,6 @@ button.monthPicked { background: color-mix(in srgb, var(--a) 12%, transparent); 
 }
 
 /* ── Sessions tab ────────────────────────────────────────────────────── */
-.chartSection {
-  margin-bottom: var(--sp-16);
-}
-
-.chartTitle {
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--text-muted);
-  margin-bottom: var(--sp-10);
-  font-weight: 500;
-}
 
 .chart {
   display: flex;
@@ -695,41 +683,6 @@ button.monthPicked { background: color-mix(in srgb, var(--a) 12%, transparent); 
   justify-content: flex-end;
   gap: var(--sp-4);
   height: 100%;
-}
-
-.chartBarFill {
-  width: 100%;
-  max-width: 48px;   /* seven bars across an ultrawide would be slabs otherwise */
-  /* Mixed into surface-3 (not transparent) so the bars stay opaque; the ramp
-     brightens toward the top like a filling meter. */
-  background: linear-gradient(to top,
-    color-mix(in srgb, var(--a) 26%, var(--surface-3)),
-    color-mix(in srgb, var(--a) 58%, var(--surface-3)));
-  border-radius: var(--r-xs) var(--r-xs) 0 0;
-  min-height: 2px;
-  transition: height var(--dur-slower) var(--ease);
-}
-
-/* Today burns brightest — full accent into the bright HUD tint. */
-.chartBarToday .chartBarFill {
-  background: linear-gradient(to top, var(--a), var(--text-accent-bright));
-}
-
-/* Empty days stay faint neutral stubs — an accent sliver would read as data.
-   After .chartBarToday so an unplayed today is also just a stub. */
-.chartBarZero .chartBarFill {
-  background: var(--border);
-}
-
-.chartBarLabel {
-  font-size: var(--fs-2xs);
-  color: var(--text-muted);
-  text-align: center;
-  white-space: nowrap;
-}
-
-.chartBarToday .chartBarLabel {
-  color: var(--a);
 }
 
 .sessionList {

@@ -67,15 +67,6 @@ function deleteGame(id) {
   getDb().prepare('DELETE FROM games WHERE id = ?').run(id)
 }
 
-function getLibraryStats() {
-  return getDb().prepare(`
-    SELECT
-      COUNT(*) AS total_games,
-      SUM(total_playtime_seconds) AS total_playtime_seconds
-    FROM games
-  `).get()
-}
-
 // Every finished game: Library games, plus Game List games only marked finished
 // there. The Finished page and Your year both read this, so they always agree.
 // A game removed from the Library (archived, history kept) is still a game you
@@ -145,4 +136,4 @@ function playedLately(days = 30) {
   `).all(since)
 }
 
-module.exports = { listGames, listGamesWithStats, getGame, addGame, updateGame, deleteGame, getLibraryStats, listFinishedGames, placeKept, orderFinished, playedLately }
+module.exports = { listGames, listGamesWithStats, getGame, addGame, updateGame, deleteGame, listFinishedGames, placeKept, orderFinished, playedLately }

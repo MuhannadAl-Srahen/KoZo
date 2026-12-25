@@ -275,12 +275,6 @@ function achievementProgress(schemaRoot, statsRoot) {
   return out
 }
 
-/** Set-only view of unlockedWithTimes, for callers that don't need timestamps. */
-function unlockedApiNames(schemaRoot, statsRoot) {
-  const m = unlockedWithTimes(schemaRoot, statsRoot)
-  return m === null ? null : new Set(m.keys())
-}
-
 // The other way round, for the tests only: a plain object as a binary KeyValues buffer (objects,
 // strings and 32-bit numbers), so a test can write a pretend Steam stats file.
 function encodeBinaryKV(obj) {
@@ -300,5 +294,5 @@ function encodeBinaryKV(obj) {
 
 module.exports = {
   parseBinaryKV, extractAchievementBits, extractStatValues,
-  extractAchievementTimes, unlockedWithTimes, unlockedApiNames, encodeBinaryKV, achievementProgress,
+  extractAchievementTimes, unlockedWithTimes, encodeBinaryKV, achievementProgress,
 }

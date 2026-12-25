@@ -68,7 +68,7 @@ function pickPad() {
   return pads.find(g => g.mapping === 'standard') || pads[0] || null
 }
 
-// The hint bar (components/GamepadHints.jsx) follows this.
+// The hint bar (components/bigpicture/GamepadHints.jsx) follows this.
 function announce() {
   const kind = !_scopeEl ? 'page' : _scopeEl.getAttribute('role') === 'menu' ? 'menu' : 'dialog'
   window.dispatchEvent(new CustomEvent('kozo:gamepad', { detail: { active: _active, scope: kind } }))
@@ -501,8 +501,6 @@ function stopPolling() {
   _bDownAt = 0
   _bFired = false
 }
-
-export function isGamepadActive() { return _active }
 
 export function initGamepadNav({ navigate, onBigPicture }) {
   _navigate = navigate

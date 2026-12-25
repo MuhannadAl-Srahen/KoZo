@@ -1,6 +1,6 @@
 import React from 'react'
 import { IconPlayerPlayFilled, IconStar, IconEye, IconEyeOff, IconCircleOff, IconPencil, IconTrash, IconBrandSteam, IconArchive, IconArrowBackUp, IconCircleDot, IconSparkles } from '@tabler/icons-react'
-import { STATUS_META } from '../GameCard'
+import { STATUS_META } from '../game/GameCard'
 import { fileUrl } from '../../lib/utils'
 import ContextMenu from './ContextMenu'
 

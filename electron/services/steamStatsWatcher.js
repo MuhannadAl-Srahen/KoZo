@@ -17,8 +17,6 @@ const logger = require('../logger')
 // parse missed. If parsing fails (format quirk), we fall back to a Web API
 // sync burst instead.
 
-const STEAMID64_BASE = 76561197960265728n
-
 // gameId → { watcher, statsFile, schemaFile, sessionId }
 const watchers = new Map()
 // gameId → per-game scan debounce timer
@@ -75,17 +73,6 @@ async function warmSteamPath() {
     (fs.existsSync('C:\\Program Files (x86)\\Steam') ? 'C:\\Program Files (x86)\\Steam' : null)
   if (cachedSteamPath === undefined) cachedSteamPath = found
   return cachedSteamPath
-}
-
-// SteamID64 (stored in settings) → account id used in the stats filename.
-function getAccountId() {
-  try {
-    const raw = require('../db/queries/settings').getSetting('steam_user_id')
-    if (!raw || !/^\d+$/.test(String(raw).trim())) return null
-    const id64 = BigInt(String(raw).trim())
-    if (id64 <= STEAMID64_BASE) return null
-    return (id64 - STEAMID64_BASE).toString()
-  } catch { return null }
 }
 
 // Every account on this PC, each with its mode (services/steamAccounts.js). Reading "any
