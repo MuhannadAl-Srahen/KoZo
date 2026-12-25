@@ -1,20 +1,18 @@
-KoZo 1.18.0
+KoZo 1.19.0
 
-More achievement files read for games with no launcher, a new look for Activity, and no more freeze on a game's page.
+Save backups now hold only your real saves, restoring is safer, and KoZo uses less memory while you play.
 
-New in 1.18.0
-• Playtime by game: Activity shows your most played games as a wall of their art, each one sized by the time you played it.
-• More achievement files: KoZo reads more emulator files for games with no launcher, including EMPRESS, OnlineFix, RAZOR1911, RLD! and emulators that save under AppData\Steam.
-• RUNE achievements: when RUNE starts with an empty list, KoZo fills it in while the game is closed, so the game can save your unlocks.
-• KoZo's own messages: release, price and sale news shows as KoZo's message by default, waits until you are at the PC, and opens its page when clicked. Windows notifications are still a choice in Settings, General.
-• Google Drive: getting your saves back from another PC runs in the background with a bar you can hide, and picks up again after a restart.
-• Discounts: cards show the name, genres, reviews and price, and games you already own are left out. Right click a game to mark it as yours.
-• Price chart: where Steam's price history isn't known for your country, the chart shows past sales at the prices here.
+New in 1.19.0
+• Only your saves: backups leave out shaders, shop pictures, caches and logs, so they take less space. Older backups are cleaned up once by themselves, on this PC, in your second copy and on Google Drive.
+• Backups off for one game: a switch in the game's Saves window stops its automatic backups. You choose whether to keep the backups it already has or delete them.
+• Backups page: each game shows the size of its newest backup and what all its backups take on disk, always up to date.
+• Badges: a new look on your Profile that matches KoZo, in your accent color. The ones still to earn come after, closest first.
+• Less memory: when a game starts, KoZo's hidden window goes away at once and gives its memory back. Open KoZo again within 2 minutes and you are on the same page.
 
-Fixed in 1.18.0
-• Game page freeze: opening a game's page no longer freezes KoZo while Windows checks a big game file.
-• Moved games: a game moved to another drive no longer keeps getting marked as uninstalled because of files left in its old folder.
-• Updates: an update never restarts KoZo while it downloads your saves or moves your backups.
-• Uninstalled games: KoZo only asks about games that were installed on this PC.
-• Scan PC: a scan always says how it ended, and stops looking in one folder after 5 minutes.
-• Look: numbers and panels sit in boxes again on Activity, Achievements, Profile and Play Plan.
+Fixed in 1.19.0
+• Missing saves: KoZo finds saves inside the game's folder that it missed before, and backs up saves made while KoZo was closed.
+• Restoring: a restore checks every file first and puts your save back as it was if something goes wrong or the PC turns off halfway.
+• Google Drive: an empty or broken backup drive no longer makes KoZo delete the copy on Google Drive.
+• Failed backups: KoZo tells you when a backup can't be written, and saves that another program is using are kept too.
+• Short freezes: KoZo no longer stops for a few seconds after a start or while it checks Steam's folders on a busy disk.
+• Steam key: KoZo tells you when Steam refuses your saved key, once and in Settings, Connections.
