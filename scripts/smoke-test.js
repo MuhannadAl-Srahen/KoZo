@@ -3670,6 +3670,20 @@ app.whenReady().then(async () => {
     check('move: no errors in the window', errors.length === before, errors.slice(before).join(' | '))
   }
 
+  // A game starting with KoZo in the tray: the window goes at once, not a minute into the game, and
+  // opened again soon after it comes back to the page it was on.
+  // Last of all: the checks above hold on to the window this one replaces.
+  if (want('tray')) {
+    await go('#/finished', 1500)
+    check('game start: a window on screen is left alone', main.unloadForGame() === false && !!main.getMainWindow())
+    main.getMainWindow().hide(); await sleep(300)
+    main.unloadForGame()
+    check('game start: the window in the tray goes at once', !main.getMainWindow())
+    await new Promise(r => main.getOrCreateMainWindow(r)); await sleep(2500)
+    const again = main.getMainWindow()
+    check('game start: opened again soon after, it is on the same page', !!again && /#\/finished/.test(again.webContents.getURL()), again?.webContents.getURL())
+  }
+
   check('no renderer errors overall', errors.length === 0, errors.join(' | '))
   finish(fail ? 1 : 0)
 }).catch((e) => { check('smoke test ran', false, e.stack || e.message); finish(1) })

@@ -77,7 +77,7 @@ async function iconFor({ artPath, artUrl }) {
   if (!artUrl) return undefined
   if (iconCache.has(artUrl)) return iconCache.get(artUrl)
   try {
-    const r = await require('axios').get(artUrl, { responseType: 'arraybuffer', timeout: 4000 })
+    const r = await require('../lib/axios').get(artUrl, { responseType: 'arraybuffer', timeout: 4000 })
     const raw = nativeImage.createFromBuffer(Buffer.from(r.data))
     if (raw.isEmpty()) return undefined
     const img = small(raw)

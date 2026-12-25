@@ -58,7 +58,7 @@ function forTyped(query, items) {
 
 async function get(pathname, params) {
   if (process.env.KOZO_SMOKE) return null   // a test library's made-up names must not find real art
-  const res = await require('axios').get(API + pathname, {
+  const res = await require('../lib/axios').get(API + pathname, {
     params, timeout: 15000, headers: { Accept: 'application/json', 'User-Agent': 'KoZo' }, validateStatus: () => true,
   })
   if (res.status === 404) return null

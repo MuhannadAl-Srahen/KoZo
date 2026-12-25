@@ -427,7 +427,7 @@ const within = (promise, ms) => Promise.race([
 ])
 
 async function fetchBuild(appid) {
-  const r = await require('axios').get(`https://api.steamcmd.net/v1/info/${appid}`, {
+  const r = await require('../lib/axios').get(`https://api.steamcmd.net/v1/info/${appid}`, {
     timeout: WAIT_MS, headers: { 'User-Agent': 'KoZo' },
   })
   const pub = r.data?.data?.[appid]?.depots?.branches?.public

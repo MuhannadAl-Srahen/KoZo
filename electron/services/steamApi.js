@@ -5,7 +5,7 @@ const logger = require('../logger')
 
 let _axios = null
 function getAxios() {
-  if (!_axios) _axios = require('axios')
+  if (!_axios) _axios = require('../lib/axios')
   return _axios
 }
 

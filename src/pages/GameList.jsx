@@ -3,7 +3,7 @@ import {
   IconPlus, IconLayoutGrid, IconList, IconLayoutColumns,
   IconDeviceGamepad2, IconPencil, IconSearch,
   IconCheckbox, IconSquare, IconTrash, IconX, IconCheck, IconStar, IconLoader2,
-  IconBooks, IconCalendarEvent, IconDice5, IconBrandSteam, IconDiscount2,
+  IconBooks, IconCalendarEvent, IconDice5, IconBrandSteam, IconDiscount2, IconTrendingDown,
 } from '@tabler/icons-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { getBannerBg, parseGenres, formatMonthKey, fileUrl } from '../lib/utils'
@@ -74,7 +74,7 @@ function SaleBadge({ sale }) {
     <span className={s.saleBadge} title={saleTitle(sale)} data-sale-chip="">
       <span className={s.saleBadgePct}>-{sale.pct}%</span>
       {sale.finalText && <span className={s.saleBadgePrice}>{sale.originalText && <s>{sale.originalText}</s>}{sale.finalText}</span>}
-      {sale.lowest && <span className={s.saleBadgeLow}>Lowest ever</span>}
+      {sale.lowest && <span className={s.saleBadgeLow}><IconTrendingDown size={12} stroke={2.2} /> Lowest ever</span>}
     </span>
   )
 }

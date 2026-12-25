@@ -185,7 +185,7 @@ async function fetchLatestRelease() {
   const pub = Array.isArray(pkg.build?.publish) ? pkg.build.publish[0] : pkg.build?.publish
   if (!pub?.owner || !pub?.repo || /replace_me/i.test(pub.owner)) return { notConfigured: true }
   const repo = `${pub.owner}/${pub.repo}`
-  const axios = require('axios')
+  const axios = require('../lib/axios')
   const r = await axios.get(`https://api.github.com/repos/${repo}/releases/latest`, {
     timeout: 10_000,
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'KoZo' },
@@ -365,7 +365,7 @@ async function fetchReleaseNotes(version) {
   const pkg = require('../../package.json')
   const pub = Array.isArray(pkg.build?.publish) ? pkg.build.publish[0] : pkg.build?.publish
   if (!pub?.owner || !pub?.repo) return null
-  const axios = require('axios')
+  const axios = require('../lib/axios')
   const r = await axios.get(`https://api.github.com/repos/${pub.owner}/${pub.repo}/releases/tags/v${version}`, {
     timeout: 10_000,
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'KoZo' },

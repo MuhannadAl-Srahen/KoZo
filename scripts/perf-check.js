@@ -379,6 +379,11 @@ app.whenReady().then(async () => {
       })
     })
     const id = db.prepare(`INSERT INTO games (name, exe_name, install_path, source, is_installed, save_paths) VALUES (?,?,?,?,1,?)`).run('Perf Session Game', exe, path.dirname(path.dirname(dir)), 'manual', JSON.stringify([saveDir])).lastInsertRowid
+    // An evening's look around first, so there is something to let go of.
+    if (trayOn) {
+      for (const h of ['#/game-list', '#/upcoming', '#/deals', '#/profile', '#/']) { await ev(`location.hash = ${JSON.stringify(h)}; true`); await sleep(3000) }
+      console.log(`Memory before the game, window open: ${await memNow()}`)
+    }
     const t0 = performance.now()
     const st = []
     { let last = performance.now(); setInterval(() => { const now = performance.now(); if (now - last - 20 > 80) st.push({ at: +((now - t0) / 1000).toFixed(1), ms: ms(now - last - 20) }); last = now }, 20).unref() }

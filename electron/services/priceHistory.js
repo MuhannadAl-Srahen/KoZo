@@ -37,7 +37,7 @@ const OWN_DAYS = 14                    // KoZo's own record is a chart once it c
 const SEEN_GAMES = 2000                // games in KoZo's own record
 const SEEN_POINTS = 60                 // changes kept per game and country
 
-function axios() { return require('axios') }
+function axios() { return require('../lib/axios') }
 function settings() { return require('../db/queries/settings') }
 
 function key() {

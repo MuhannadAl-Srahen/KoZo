@@ -670,7 +670,6 @@ async function tick() {
         // warm(), not getOrCreate(): it also arms the idle teardown so a
         // launch that never becomes a session can't leak the renderer. `show`
         // moves the window's first appearance to the loading screens too.
-        try { require('../overlayWindow').warm({ show: true }) } catch {}
         // Settings > General > "Hide KoZo in the tray when a game starts" (off by default). A
         // Play from KoZo nudges the scan, so this lands a couple of seconds after the press; a
         // game started anywhere else counts too. Big Picture minimizes after its own Play.
@@ -683,6 +682,13 @@ async function tick() {
             if (win && !win.isDestroyed() && win.isVisible()) win.hide()
           } catch {}
         }
+        // In the tray (just now, or already): its window and what it drew go first, then the
+        // overlay starts, half a second later when the graphics process is a new one.
+        let fresh = false
+        try { fresh = require('../main').unloadForGame() } catch {}
+        const warm = () => { try { require('../overlayWindow').warm({ show: true }) } catch {} }
+        if (fresh) setTimeout(warm, 500)
+        else warm()
         // Cracked game → attach the live achievement file watcher NOW (~one poll
         // after the exe appears) instead of after the sensitivity window, so an
         // unlock in the opening seconds still surfaces instantly. Idempotent —

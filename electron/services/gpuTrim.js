@@ -30,18 +30,19 @@ let timer = null
 let lastAt = 0
 
 // Pure: should the graphics process be restarted now?
-function shouldTrim({ now, lastAt, windowShown, sessionActive, compositing, mb }) {
+// `starting`: a game was seen this instant and the overlay isn't up yet (forGame below).
+function shouldTrim({ now, lastAt, windowShown, sessionActive, starting, compositing, mb }) {
   if (now - lastAt < MIN_GAP_MS) return false
-  if (windowShown || sessionActive) return false
+  if (windowShown || (sessionActive && !starting)) return false
   if (!String(compositing || '').startsWith('enabled')) return false   // software drawing: nothing to free
   return mb >= MIN_MB
 }
 
-function run() {
-  timer = null
+function run({ starting = false } = {}) {
+  clearTimeout(timer); timer = null
   try {
     const gpu = app.getAppMetrics().find(m => m.type === 'GPU')
-    if (!gpu) return
+    if (!gpu) return false
     const kb = gpu.memory?.privateBytes ?? gpu.memory?.workingSetSize ?? 0
     const mb = Math.round(kb / 1024)
     let sessionActive = false
@@ -51,23 +52,32 @@ function run() {
       lastAt,
       windowShown: BrowserWindow.getAllWindows().some(w => !w.isDestroyed() && w.isVisible()),
       sessionActive,
+      starting,
       compositing: app.getGPUFeatureStatus()?.gpu_compositing,
       mb,
     })
-    if (!ok) return
+    if (!ok) return false
     lastAt = Date.now()
     process.kill(gpu.pid)
     logger.info(`gpuTrim: restarted the graphics process to free ${mb} MB`)
+    return true
   } catch (e) {
     logger.debug('gpuTrim: skipped', { message: e.message })
+    return false
   }
 }
+
+// A game is starting and KoZo's window has just gone to the tray for it: what the window drew
+// (99 MB on a copy of the maker's library after five pages) stayed for the whole game, because
+// nothing is freed once one runs. This is the one safe moment: the game is on its loading
+// screens and the overlay isn't on screen yet.
+function forGame() { return run({ starting: true }) }
 
 // Called when the main window unloads and when the overlay is torn down.
 function schedule() {
   clearTimeout(timer)
-  timer = setTimeout(run, WAIT_MS)
+  timer = setTimeout(() => run(), WAIT_MS)
   if (timer.unref) timer.unref()
 }
 
-module.exports = { schedule, shouldTrim, MIN_GAP_MS, MIN_MB }
+module.exports = { schedule, forGame, shouldTrim, MIN_GAP_MS, MIN_MB }
