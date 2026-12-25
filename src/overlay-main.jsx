@@ -4,7 +4,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import OverlayApp from './OverlayApp'
-import ErrorBoundary from './components/ErrorBoundary'
+import ErrorBoundary from './components/layout/ErrorBoundary'
 import './styles/overlay-base.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(

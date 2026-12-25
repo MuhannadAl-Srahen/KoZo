@@ -432,9 +432,6 @@
   justify-content: center;
   flex-shrink: 0;
 }
-.statBody {
-  min-width: 0;
-}
 .statValue {
   font-size: var(--fs-xl);
   font-weight: 700;

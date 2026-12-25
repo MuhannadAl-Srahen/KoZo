@@ -15,8 +15,23 @@ const strictScripts = {
   },
 }
 
+// axios as one file for the background process (electron/lib/axios.js says why).
+const packAxios = {
+  name: 'kozo-pack-axios',
+  apply: 'build',
+  async closeBundle() {
+    const { build } = await import('rolldown')
+    await build({
+      input: path.resolve(__dirname, 'node_modules/axios/dist/node/axios.cjs'),
+      platform: 'node',
+      output: { file: path.resolve(__dirname, 'renderer-dist/main/axios.cjs'), format: 'cjs', codeSplitting: false },
+      logLevel: 'warn',
+    })
+  },
+}
+
 export default defineConfig({
-  plugins: [react(), strictScripts],
+  plugins: [react(), strictScripts, packAxios],
   base: './',
   build: {
     outDir: 'renderer-dist',

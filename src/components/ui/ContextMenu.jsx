@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { IconCheck, IconChevronRight } from '@tabler/icons-react'
-import GeneratedCover from '../GeneratedCover'
+import GeneratedCover from './GeneratedCover'
 import s from './ContextMenu.module.css'
 
 /**

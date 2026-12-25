@@ -5,7 +5,7 @@ const logger = require('../logger')
 
 let _axios = null
 function getAxios() {
-  if (!_axios) _axios = require('axios')
+  if (!_axios) _axios = require('../lib/axios')
   return _axios
 }
 
@@ -1461,42 +1461,6 @@ async function getOwnedGames(apiKey, steamId) {
   }
 }
 
-// Turn whatever the user pasted — a SteamID64, a full profile URL, or a custom
-// vanity name — into a canonical SteamID64. No third-party sites: profile URLs
-// with the numeric ID are parsed locally, and custom names are resolved through
-// Steam's own ResolveVanityURL API. Returns { steamId } or { error }.
-async function resolveSteamId(input, apiKey) {
-  const raw = (input || '').trim()
-  if (!raw) return { error: 'empty' }
-
-  // steamcommunity.com/profiles/<64-bit id>
-  let m = raw.match(/profiles\/(\d{17})/)
-  if (m) return { steamId: m[1] }
-
-  // A bare 17-digit SteamID64
-  if (/^\d{17}$/.test(raw)) return { steamId: raw }
-
-  // steamcommunity.com/id/<vanity>  → or treat a plain word as a vanity name
-  m = raw.match(/\/id\/([^/?#]+)/)
-  let vanity = m ? m[1] : (/^[A-Za-z0-9_.-]+$/.test(raw) ? raw : null)
-  if (!vanity) return { error: 'unrecognized' }
-  if (!apiKey) return { error: 'no_api_key' }
-
-  try {
-    const data = await getJSON(
-      'https://api.steampowered.com/ISteamUser/ResolveVanityURL/v0001/',
-      { key: apiKey, vanityurl: vanity }
-    )
-    if (data?.response?.success === 1 && data.response.steamid) {
-      return { steamId: data.response.steamid }
-    }
-    return { error: 'not_found' }
-  } catch (e) {
-    logger.warn('resolveSteamId failed', { message: e.message })
-    return { error: e.message || 'network_error' }
-  }
-}
-
 // ── Keyless achievements (community XML feed) ────────────────────────────────
 // Public Steam profiles expose per-game achievements at
 //   steamcommunity.com/profiles/<id64>/stats/<appid>/achievements?xml=1
@@ -1784,7 +1748,7 @@ module.exports = {
   parseMoreLike, strongTags, similarQueries, gamesByGenre, genreGames, storeGet, SEARCH_SKIP, queryStore, ASSET_BASE,
   getComingSoon, parseComingSoonHtml,
   testApiKey, searchGames, findAppByName, parentArtAppId, refreshGameData, refreshBanners, downloadBanner,
-  getStoreArt, getStoreDetails, resolveBannerUrl, resolveSteamId, runGenreBackfill, storeRemoteFallback,
+  getStoreArt, getStoreDetails, resolveBannerUrl, runGenreBackfill, storeRemoteFallback,
   getSchemaForGame, getSchemaKeyless, schemaFromPublicList, getGlobalAchievementPercentages, getPlayerAchievements, getPlayerAchievementsXml,
   getPlayerSummary, getOwnedGames, getWishlist, keyRefused, noteKey,
 }

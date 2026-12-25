@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
-import GeneratedCover from '../components/GeneratedCover'
+import GeneratedCover from '../components/ui/GeneratedCover'
 import s from './phone.module.css'
 
 // Small pieces the phone pages share.

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { IconBrandSteam, IconCheck, IconExternalLink, IconRefresh, IconSettings } from '@tabler/icons-react'
 import Modal, { modalStyles as ms } from '../ui/Modal'
 import { Skeleton } from '../ui/Skeleton'
-import GeneratedCover from '../GeneratedCover'
+import GeneratedCover from '../ui/GeneratedCover'
 import { LIST_STATUSES } from '../../lib/cardModel'
 import s from './WishlistImportModal.module.css'
 

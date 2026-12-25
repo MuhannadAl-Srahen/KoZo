@@ -4,7 +4,7 @@ import {
   IconSparkles, IconHome, IconRefresh, IconCloud, IconInfoCircle, IconDownload, IconBrandSteam, IconDevices,
   IconLoader2,
 } from '@tabler/icons-react'
-import HoneycombLogo from '../components/HoneycombLogo'
+import HoneycombLogo from '../components/ui/HoneycombLogo'
 import * as api from './api'
 import { timeAgo } from '../lib/utils'
 import { artSrc } from './ui'

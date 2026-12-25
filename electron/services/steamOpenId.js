@@ -22,7 +22,7 @@ const { nonceIsFresh, claimedSteamId, loginUrl, checkAuthBody, signatureValid, v
 
 async function fetchPersona(steamId) {
   try {
-    const axios = require('axios')
+    const axios = require('../lib/axios')
     const res = await axios.get(`https://steamcommunity.com/profiles/${steamId}/?xml=1`, {
       timeout: 15000,
       responseType: 'text',
@@ -68,7 +68,7 @@ function signIn() {
 
         // Verify the assertion with Steam: never trust the redirect alone.
         if (steamId && params.get('openid.mode') === 'id_res') {
-          const axios = require('axios')
+          const axios = require('../lib/axios')
           const check = await axios.post('https://steamcommunity.com/openid/login', checkAuthBody(params), {
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             timeout: 15000,

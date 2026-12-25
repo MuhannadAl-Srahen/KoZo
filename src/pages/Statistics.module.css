@@ -147,8 +147,6 @@
   cursor: pointer;
 }
 
-.chartColStatic { cursor: default; }
-
 /* The plotting area each bar grows inside — keeps bars slim + centred regardless
    of how wide the column is (fixes the giant-block look with few days). */
 .chartBarArea {

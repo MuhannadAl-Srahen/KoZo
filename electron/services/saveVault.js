@@ -1067,28 +1067,6 @@ function capGb() {
   const v = settings().getSetting('save_vault_cap_gb')
   return v == null || v === '' ? 2 : Number(v) || 0
 }
-function enforceCap(games) {
-  const cap = capGb() * 1024 ** 3
-  if (!cap) return 0
-  let total = games.reduce((a, g) => a + usage(g), 0)
-  let dropped = 0
-  while (total > cap) {
-    let oldest = null
-    for (const g of games) {
-      const list = listSnapshots(g)
-      const big = bigSave(list)
-      for (const s of list.slice(1)) {
-        if (!AUTO_REASONS.has(s.reason) || s.id === big) continue
-        if (!oldest || String(s.createdAt) < String(oldest.s.createdAt)) oldest = { g, s }
-      }
-    }
-    if (!oldest) break
-    remove(oldest.g, oldest.s.id)
-    dropped++
-    total = games.reduce((a, g) => a + usage(g), 0)
-  }
-  return dropped
-}
 
 // Copy anything the second copy is missing (after it was first set, or after
 // it was offline). Also the other way round: a fresh install pointed at an
@@ -1215,5 +1193,5 @@ function migrateLegacy(game) {
 
 module.exports = {
   tidy, tidyAll, hasNewer, snapshot, snapshotAsync, removeAsync, removeAll, enforceCapAsync, listSnapshots, readSnapshotFor, readSnapshotsAsync, targetsFor, restore, compare, exportSnapshot, remove, mapSource, restorePlan,
-  putBackUnfinished, bigSave, prune, prunePolicy, gc, usage, enforceCap, capGb, syncMirror, migrateLegacy, mirrorRoot, cleanEmpty,
+  putBackUnfinished, bigSave, prune, prunePolicy, gc, usage, capGb, syncMirror, migrateLegacy, mirrorRoot, cleanEmpty,
 }

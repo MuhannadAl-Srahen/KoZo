@@ -27,7 +27,7 @@ const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKi
 const WANT = ['want_to_play', 'upcoming', 'on_hold']
 const UNKNOWN_TTL = 7 * 24 * 60 * 60 * 1000   // a game CheapShark doesn't list: ask again in a week
 
-function axios() { return require('axios') }
+function axios() { return require('../lib/axios') }
 function steam() { return require('./steamApi') }
 function settings() { return require('../db/queries/settings') }
 

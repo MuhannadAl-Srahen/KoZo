@@ -3,10 +3,10 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import {
   IconPlus, IconList, IconLayoutColumns,
   IconDeviceGamepad2, IconScan, IconLoader2, IconCheckbox, IconSquare,
-  IconX, IconCheck, IconSearch, IconEyeOff, IconChevronRight,
+  IconX, IconSearch, IconEyeOff, IconChevronRight,
   IconArchive, IconCalendarEvent, IconTrash, IconDownload, IconEdit, IconArrowBackUp,
 } from '@tabler/icons-react'
-import GameCard from '../components/GameCard'
+import GameCard from '../components/game/GameCard'
 import AddGameModal from '../components/modals/AddGameModal'
 import EditGameModal from '../components/modals/EditGameModal'
 import InfoModal from '../components/ui/InfoModal'
@@ -15,7 +15,7 @@ import SearchableSelect from '../components/ui/SearchableSelect'
 import CardSizeSlider from '../components/ui/CardSizeSlider'
 import CardContextMenu from '../components/ui/CardContextMenu'
 import EmptyState from '../components/ui/EmptyState'
-import ReleasedPanel from '../components/ReleasedPanel'
+import ReleasedPanel from '../components/upcoming/ReleasedPanel'
 import PlanMonthModal from '../components/modals/PlanMonthModal'
 import BulkEditModal from '../components/modals/BulkEditModal'
 import UndoBar from '../components/ui/UndoBar'

@@ -62,7 +62,6 @@ export const signOut = () => call('POST', '/v1/signout', {})
 export const deleteAccount = () => call('DELETE', '/v1/account')
 export const searchSteam = async (q) => (await call('GET', `/v1/steam/search?q=${encodeURIComponent(q)}`)).items || []
 export const steamApp = async (id, cc) => (await call('GET', `/v1/steam/app/${Number(id)}?cc=${encodeURIComponent(cc || '')}`)).app
-export const steamAssets = async (ids) => (await call('GET', `/v1/steam/assets?ids=${ids.join(',')}`)).assets || {}
 
 // Newer parts than the ones we have; merged into `parts` and kept.
 export async function refreshParts(parts) {

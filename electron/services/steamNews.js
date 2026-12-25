@@ -138,7 +138,7 @@ async function getNews(appid, { force = false } = {}) {
   const hit = cache.get(id)
   if (!force && hit && Date.now() - hit.at < TTL) return hit.items
   try {
-    const r = await require('axios').get('https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/', {
+    const r = await require('../lib/axios').get('https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/', {
       timeout: 15000,
       params: { appid: id, count: 20, feeds: 'steam_community_announcements', format: 'json' },
     })

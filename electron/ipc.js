@@ -437,7 +437,7 @@ handle('overlay:openLaunchMiss', () => {
 
 // `listRows`: the uninstalled card's "Delete from KoZo" takes the Game List entry too. The
 // Library's Delete keeps an entry that still has something to show (below).
-// A kept entry still saying Playing is asked about (components/KeptOnListPrompt.jsx): a game
+// A kept entry still saying Playing is asked about (components/prompts/KeptOnListPrompt.jsx): a game
 // that's gone isn't being played (Need for Speed stayed "Playing" on the Game List).
 function deleteGames(ids, { listRows = false } = {}) {
   const fsx = require('fs')
@@ -568,7 +568,6 @@ handle('saves:export', async (gameId, id) => {
   await shell.openPath(out)
   return out
 })
-handle('saves:backupsDir', () => require('./services/saveBackup').rootPath())
 // Settings > Data > Storage: each disk, and the games on it by size (services/gameSizes.js).
 handle('storage:overview', () => require('./services/gameSizes').overview())
 handle('storage:measure', (force) => { require('./services/gameSizes').measure({ force: !!force }); return true })
@@ -643,11 +642,6 @@ handle('saves:storage', async () => {
   }
 })
 handle('saves:setCap', (gb) => { settingsQ.setSetting('save_vault_cap_gb', String(Number(gb) || 0)); return true })
-handle('saves:refreshManifest', async () => {
-  const r = await require('./services/saveManifest').refresh({ force: true })
-  await require('./services/saveDetect').confirmAll()
-  return r
-})
 // Find every game's saves now (the Backups page runs it when opened).
 handle('saves:detect', () => require('./services/saveDetect').confirmAll())
 // Move the backups into the backup home they should already be in (see saves:storage `apart`).
@@ -710,7 +704,7 @@ handle('drive:setClient', ({ id, secret } = {}) => {
   settingsQ.setSetting('gdrive_client_secret', sec)
   return require('./services/googleDrive').status()
 })
-// Another PC's backup on this account: ask before adding anything (components/DriveOffer).
+// Another PC's backup on this account: ask before adding anything (components/backups/DriveOffer).
 handle('drive:connect', async () => {
   const r = await require('./services/googleDrive').connect()
   if (r?.email == null) return r
@@ -1324,7 +1318,6 @@ handle('sessions:getForGame', (gameId) => sessionsQ.listSessions({ gameId }))
 // ── Achievements ──────────────────────────────────────────────────────────────
 handle('achievements:listForGame', (gameId) => achievementsQ.listAchievementsForGame(gameId))
 handle('achievements:listAll', (filters) => achievementsQ.listAllAchievements(filters))
-handle('achievements:listUnlocksForGame', (gameId) => achievementsQ.listAchievementsForGame(gameId))
 handle('achievements:addUnlock', (data) => { achievementsQ.addUnlock(data); bk(); return true })
 handle('achievements:removeUnlock', (id) => { achievementsQ.removeUnlock(id); bk(); return true })
 // Manual unlock toggle — the fallback for cracks whose emulator never persists
@@ -1562,7 +1555,6 @@ handle('gameList:moveToLibrary', async (ids) => {
   bk(); dealsListChanged()
   return moved
 })
-handle('gameList:plannedMonths', () => gameListQ.plannedMonths())
 // Play Plan board: one month's planned rows, plus how long each linked game
 // was played inside that month (local month bounds come from the renderer).
 handle('gameList:planBoard', (month, from, to) => {
@@ -1744,10 +1736,6 @@ handle('dialog:pickExe', async (defaultPath) => {
   }
 })
 
-// .exe files near a folder (the "which program is the game?" step after
-// picking a launcher).
-handle('dialog:exeCandidates', (dir) => (dir ? exeCandidates(String(dir)) : []))
-
 // Pick an image and return its bytes as a data: URL so the renderer can load it
 // into a <canvas> WITHOUT cross-origin canvas tainting (the kozo:// protocol is a
 // different origin, which would taint the canvas and break toDataURL()). Used by
@@ -1822,10 +1810,6 @@ handle('steam:recheckPrivacy', () =>
 handle('steam:lastSyncError', (gameId) =>
   require('./services/achievementSync').getLastSyncError(gameId))
 
-// End-to-end tracking self-test: synthetic crack file → real scanner → real DB
-// unlock → real overlay toast. Push-button proof the critical pipeline works.
-handle('tracking:selfTest', () => require('./services/trackingSelfTest').runSelfTest())
-
 // ── App version / updates ─────────────────────────────────────────────────────
 handle('app:getVersion', () => require('electron').app.getVersion())
 handle('app:checkForUpdates', () => require('./services/appUpdater').checkForUpdates())
@@ -1847,14 +1831,6 @@ handle('app:whatsNew', async () => {
 handle('app:report', (opts) => require('./services/problemReport').report(opts || {}))
 // Settings > About > What's new: this version's notes, any time.
 handle('app:releaseNotes', () => require('./services/appUpdater').notesFor(require('../package.json').version))
-
-// Resolve a SteamID64 from a profile URL / custom name / raw ID. Uses the passed
-// key if given (onboarding, before it's saved), else the stored key.
-handle('steam:resolveId', async (input, apiKeyOverride) => {
-  const { resolveSteamId } = require('./services/steamApi')
-  const apiKey = apiKeyOverride || settingsQ.getSetting('steam_api_key')
-  return resolveSteamId(input, apiKey)
-})
 
 // Lightweight "what does Steam say about this game right now" probe.
 // Lets the UI prove that achievement sync is reaching Steam and surfaces
@@ -1995,10 +1971,6 @@ handle('crack:scanGame', async (gameId) => {
   // old — timestamp-less ones store NULL, not a fake "today".
   const inSession = (() => { try { return require('./services/processWatcher').isSessionActive() } catch { return false } })()
   return scanGameForCrackAchievements(gameId, { forceSchema: true, fresh: true, allowWalk: !inSession, catchUp: true })
-})
-handle('crack:scanAll', async () => {
-  const { scanAllCrackedGames } = require('./services/crackWatcher')
-  return scanAllCrackedGames()
 })
 
 // Structured diagnosis: emulator family, config vs stored appid, every existing
@@ -2510,7 +2482,7 @@ handle('deals:setHistoryKey', async (key) => {
 handle('deals:setTarget', (appid, cents, meta) => require('./services/deals').setTarget(appid, cents, meta))
 // Right-click "Tell me at its lowest price": an alert at the deepest discount it has had.
 handle('deals:alertAtLowest', (appid, meta) => require('./services/deals').alertAtLowest(appid, meta))
-// Smart suggestions: the corner card (services/suggestions.js, components/SuggestionCard.jsx).
+// Smart suggestions: the corner card (services/suggestions.js, components/prompts/SuggestionCard.jsx).
 handle('suggestions:list', () => require('./services/suggestions').list())
 handle('suggestions:answer', (key, action) => require('./services/suggestions').answer(key, action))
 handle('suggestions:prefs', () => require('./services/suggestions').prefs())
@@ -3440,64 +3412,6 @@ handle('backup:import', async () => {
   })
   if (res.canceled || !res.filePaths?.[0]) return null
   return importBackupFile(res.filePaths[0])
-})
-
-// ── Sync folder ("sign in" without an account) ───────────────────────────────
-// Point KoZo's app-data auto-backup + game-save backups at one folder — put it
-// inside OneDrive/Google Drive/Dropbox and everything follows the user to any
-// PC. Restore = read the auto-backup JSON straight from that folder.
-handle('sync:setup', async () => {
-  const fs = require('fs')
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const res = await dialog.showOpenDialog(win, {
-    title: 'Choose a sync folder (put it inside OneDrive / Google Drive / Dropbox)',
-    properties: ['openDirectory', 'createDirectory'],
-  })
-  if (res.canceled || !res.filePaths?.[0]) return null
-
-  const folder = res.filePaths[0]
-  const appDataDir = path.join(folder, 'app-data')
-  const savesDir = path.join(folder, 'saves')
-  fs.mkdirSync(appDataDir, { recursive: true })
-  fs.mkdirSync(savesDir, { recursive: true })
-
-  // Existing save backups follow the user into the sync folder — otherwise they
-  // silently disappear from every game's Save Manager (old folder still has them,
-  // nothing reads it anymore).
-  const saveBackup = require('./services/saveBackup')
-  const oldSavesRoot = saveBackup.rootPath()
-
-  settingsQ.setSetting('sync_folder', folder)
-  settingsQ.setSetting('auto_backup_dir', appDataDir)
-  settingsQ.setSetting('saves_backup_dir', savesDir)
-  settingsQ.setSetting('auto_backup_enabled', '1')
-  settingsQ.setSetting('auto_save_backup_enabled', '1')
-  saveBackup.migrateRoot(oldSavesRoot, savesDir)
-  // force: the user just picked a folder and expects a file to appear in it,
-  // so this one bypasses the "don't write while a game is running" gate.
-  require('./services/autoBackup').writeNow({ force: true })
-  return getSyncStatus()
-})
-
-function getSyncStatus() {
-  const fs = require('fs')
-  const folder = settingsQ.getSetting('sync_folder')
-  if (!folder) return { configured: false }
-  const jsonPath = path.join(settingsQ.getSetting('auto_backup_dir') || path.join(folder, 'app-data'), 'kozo-autobackup.json')
-  let lastBackupAt = null
-  try { lastBackupAt = fs.statSync(jsonPath).mtime.toISOString() } catch {}
-  return { configured: true, folder, lastBackupAt, hasBackup: lastBackupAt != null }
-}
-
-handle('sync:status', () => getSyncStatus())
-
-handle('sync:restore', async () => {
-  const fs = require('fs')
-  const dir = settingsQ.getSetting('auto_backup_dir')
-  if (!dir) return { error: 'not_configured' }
-  const jsonPath = path.join(dir, 'kozo-autobackup.json')
-  if (!fs.existsSync(jsonPath)) return { error: 'no_backup_found' }
-  return importBackupFile(jsonPath)
 })
 
 // ── Stats ─────────────────────────────────────────────────────────────────────

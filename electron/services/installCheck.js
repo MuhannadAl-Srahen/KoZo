@@ -356,7 +356,7 @@ async function reconcile({ quick = false } = {}) {
 }
 
 // Refresh every window so the Library re-renders with honest state, and the uninstalled card
-// (components/UninstalledCard.jsx) asks about games that went. One message however many games
+// (components/prompts/UninstalledCard.jsx) asks about games that went. One message however many games
 // changed (the id for one game, null for several): every listener reloads on any value, and a
 // message per game made the Library reload once per game when a drive came back.
 function announce(ids) {

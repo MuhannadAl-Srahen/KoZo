@@ -530,7 +530,7 @@
 /* Big Picture is the TV screen: stays dark in the Light theme (customize.css .kz-dark). */
 .root { composes: kz-dark from global; }
 
-/* ── Customize (appearance.bigPicture, components/BigPictureCustomize.jsx) ── */
+/* ── Customize (appearance.bigPicture, components/bigpicture/BigPictureCustomize.jsx) ── */
 /* The defaults draw exactly the look above; each choice only adds to it. */
 .card[data-gpfocus] .cardArt {
   box-shadow: 0 0 0 3px var(--bp-focus, var(--a)), 0 0 34px color-mix(in srgb, var(--bp-focus, var(--a)) 45%, transparent), 0 20px 46px rgba(0, 0, 0, 0.6);

@@ -141,14 +141,6 @@ function reorderGameListPage(filters = {}, offset = 0, pageIds = []) {
   return true
 }
 
-// Months that have planned games, oldest first, with how many games each.
-function plannedMonths() {
-  return getDb().prepare(`
-    SELECT planned_month AS month, COUNT(*) AS count FROM game_list
-    WHERE planned_month IS NOT NULL GROUP BY planned_month ORDER BY planned_month
-  `).all()
-}
-
 function setPlannedMonth(ids, month) {
   const value = month && /^\d{4}-\d{2}$/.test(month) ? month : null
   const stmt = getDb().prepare('UPDATE game_list SET planned_month = ? WHERE id = ?')
@@ -217,4 +209,4 @@ function isBlankRow(r) {
     && !r.is_favorite && !r.price_target_cents && !r.release_watch && !['finished', 'dropped'].includes(r.status)
 }
 
-module.exports = { isBlankRow, plannedMonths, setPlannedMonth, ensureListRowForGame, syncLibraryToList, listStatusForGame, reorderGameListPage, listGameListItems, getGameListItem, addGameListItem, updateGameListItem, deleteGameListItem, distinctGenres }
+module.exports = { isBlankRow, setPlannedMonth, ensureListRowForGame, syncLibraryToList, listStatusForGame, reorderGameListPage, listGameListItems, getGameListItem, addGameListItem, updateGameListItem, deleteGameListItem, distinctGenres }

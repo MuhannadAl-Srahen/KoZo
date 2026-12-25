@@ -23,7 +23,7 @@
 // - PCs on one Google account share the folder. Save files are named by their
 //   content, so they sit side by side. Each PC has its own library file
 //   ("Data/kozo-library-<install_id>.json"), so none replaces another's. Another
-//   PC's data only comes in when the user says yes (components/DriveOffer).
+//   PC's data only comes in when the user says yes (components/backups/DriveOffer).
 
 const fs     = require('fs')
 const path   = require('path')
@@ -63,7 +63,7 @@ function defaults() {
   const secret = String(s.getSetting('gdrive_client_secret') || '').trim()
   return id ? { GOOGLE_CLIENT_ID: id, GOOGLE_CLIENT_SECRET: secret } : d
 }
-function axios() { return require('axios') }
+function axios() { return require('../lib/axios') }
 
 function budgetOf(s) { const v = s.getSetting('gdrive_budget_gb'); return v == null || v === '' ? 1 : Number(v) }
 function configured() { return !!defaults().GOOGLE_CLIENT_ID }
@@ -487,7 +487,7 @@ async function sync() {
 }
 
 // ── Another PC's backup on this account ─────────────────────────────────────
-// What it holds is offered in questions (components/DriveOffer): nothing comes down or
+// What it holds is offered in questions (components/backups/DriveOffer): nothing comes down or
 // changes here until the user says yes.
 
 // Pure: the library files worth offering. The newest per install, never this PC's own,

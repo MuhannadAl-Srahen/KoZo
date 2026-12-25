@@ -75,7 +75,7 @@ async function refresh({ force = false } = {}) {
   const settings = require('../db/queries/settings')
   const last = Date.parse(settings.getSetting('save_manifest_at') || '') || 0
   if (!force && Date.now() - last < REFRESH_MS && await loadAsync()) return status()
-  const axios = require('axios')
+  const axios = require('../lib/axios')
   const file = userDataPath('save-manifest.yaml.part')
   let games, skipped
   try {

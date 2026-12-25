@@ -15,7 +15,7 @@ import Modal from '../components/ui/Modal'
 import EmptyState from '../components/ui/EmptyState'
 import AchImg from '../components/ui/AchImg'
 import { Skeleton } from '../components/ui/Skeleton'
-import BadgesCard from '../components/BadgesCard'
+import BadgesCard from '../components/stats/BadgesCard'
 import { useHeroArt } from '../lib/heroArt'
 import s from './Profile.module.css'
 
@@ -55,12 +55,6 @@ const RARITY_ROWS = [
   { key: 'common',   name: 'Common',     xp: 55,  color: 'var(--rarity-common)' },
 ]
 const RARITY_BY_KEY = Object.fromEntries(RARITY_ROWS.map(r => [r.key, r]))
-
-// A token colour can't be string-concatenated into an alpha hex, so the soft
-// fill/border are mixed at paint time instead.
-function tint(color, pct) {
-  return `color-mix(in srgb, ${color} ${pct}%, transparent)`
-}
 
 function initials(name) {
   const p = (name || '').trim().split(/\s+/).filter(Boolean)

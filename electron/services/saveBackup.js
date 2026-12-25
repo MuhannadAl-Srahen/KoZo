@@ -1,11 +1,8 @@
 'use strict'
 
-// Per-game save backup/restore. Backups are plain recursive folder copies (no
-// zip dependency, fs.cpSync) stored in a discoverable "KoZo Saves" folder under
-// the user's Documents, organised by game NAME so they're easy to browse:
-//   Documents/KoZo Saves/<Game Name>/<timestamp>/data/...
-// Each backup keeps a meta.json (original source path, counts). restoreBackup
-// auto-snapshots the current state first so a restore is always reversible.
+// Where each game's save backups live: one folder per game, named after it, with a meta.json
+// saying which game owns it. Taking and restoring backups is saveVault.js; the plain folder
+// copies KoZo made before it are turned into restore points there (migrateLegacy).
 
 const fs   = require('fs')
 const path = require('path')
@@ -130,14 +127,13 @@ function resolveGameId(gameName) {
 
 // sanitize() is lossy (punctuation stripped, 80-char cut) and Windows folders are
 // case-insensitive, so two DIFFERENT games can land on the same folder — which
-// would mix their snapshot lists and make them fight over the single rolling
-// `auto-latest` slot. A folder therefore belongs to the first game that wrote a
+// would mix their backups. A folder therefore belongs to the first game that wrote a
 // snapshot into it and any other game falls through to "<name> (2)". Existing
 // folders are never renamed.
 // A folder records the id of the game that owns it (meta.json gameId), so a
 // renamed game can find its history again instead of starting a brand new
 // folder. Without this, renaming a game orphaned every snapshot taken under the
-// old title AND silently restarted the two-slot rolling protection from zero —
+// old title —
 // the user keeps playing believing they're covered. Cached per process; the
 // miss path is one readdir of the backups root.
 const ownedDirCache = new Map()   // gameId -> absolute dir
@@ -208,267 +204,12 @@ function existingGameDir(gameName, gameId = resolveGameId(gameName)) {
   return null
 }
 
-// backupId comes from the renderer and the main process is the only place it is
-// checked: a "..", a separator or a drive letter would resolve outside the game's
-// folder and hand rmSync/cpSync a directory that isn't a backup at all.
-function backupDir(gameName, backupId) {
-  const id = String(backupId ?? '')
-  if (!id.trim() || id === '.' || id === '..' || /[\\/:]/.test(id) || path.basename(id) !== id) {
-    throw new Error('Invalid backup id')
-  }
-  const base = gameDir(gameName)
-  const dir  = path.join(base, id)
-  if (!path.resolve(dir).startsWith(path.resolve(base) + path.sep)) throw new Error('Invalid backup path')
-  return dir
-}
-
-function measure(dir) {
-  let files = 0, bytes = 0, newest = 0
-  function walk(d) {
-    if (files > 100000) return
-    let entries = []
-    try { entries = fs.readdirSync(d, { withFileTypes: true }) } catch { return }
-    for (const e of entries) {
-      const p = path.join(d, e.name)
-      if (e.isFile()) {
-        files++
-        // newest mtime as well as size: most games rewrite a fixed-length save
-        // slot in place, so file count and total bytes are IDENTICAL after
-        // every play session. Comparing only those two made the rolling auto
-        // backup skip as "unchanged" forever after the first snapshot — the
-        // saves it was protecting were the one thing it never captured again.
-        try { const st = fs.statSync(p); bytes += st.size; if (st.mtimeMs > newest) newest = st.mtimeMs } catch {}
-      }
-      else if (e.isDirectory()) walk(p)
-    }
-  }
-  walk(dir)
-  return { files, bytes, newest }
-}
-
 function readMeta(dir) {
   try { return JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')) } catch { return {} }
 }
 
-function makeId() {
-  return new Date().toISOString().replace(/[:.]/g, '-')
-}
-
-function backupSave(gameName, sourcePath, label) {
-  if (!sourcePath || !fs.existsSync(sourcePath)) throw new Error('Save folder no longer exists')
-  const gameId = resolveGameId(gameName)
-  const id   = makeId() + (label ? `_${label}` : '')
-  const dest = path.join(gameDir(gameName, gameId), id)
-  const dataDest = path.join(dest, 'data')
-  fs.mkdirSync(dataDest, { recursive: true })
-
-  let meta
-  try {
-    fs.cpSync(sourcePath, dataDest, { recursive: true })
-    const { files, bytes } = measure(dataDest)
-    meta = { id, gameId, gameName: gameName || '', source: sourcePath, createdAt: new Date().toISOString(), files, bytes, label: label || null }
-    fs.writeFileSync(path.join(dest, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8')
-  } catch (e) {
-    // A half-copied folder with no meta.json would list as a corrupt snapshot.
-    try { fs.rmSync(dest, { recursive: true, force: true }) } catch {}
-    throw e
-  }
-  logger.info(`saveBackup: backed up "${gameName}" (${meta.files} files) from ${sourcePath}`)
-  return { ...meta, path: dataDest }
-}
-
-function listBackups(gameName) {
-  const gameId = resolveGameId(gameName)
-  const dir = gameDir(gameName, gameId)
-  let entries = []
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] }
-  const out = []
-  for (const e of entries) {
-    if (!e.isDirectory()) continue
-    // Half-written staging folder from an interrupted auto snapshot — not a
-    // restore point, and offering it as one would restore a partial save.
-    if (e.name === AUTO_TMP_ID) continue
-    const meta = readMeta(path.join(dir, e.name))
-    // A folder written before the ownership rule can hold two colliding games'
-    // snapshots — never list (and so never restore/delete) another game's. Only
-    // an id proves that: a differing NAME is far more often this same game,
-    // renamed, and hiding its own history would be the worse mistake.
-    if (gameId != null && meta.gameId != null && String(meta.gameId) !== gameId) continue
-    out.push({
-      id: e.name,
-      gameName: meta.gameName || gameName,
-      source: meta.source || null,
-      createdAt: meta.createdAt || null,
-      files: meta.files || 0,
-      bytes: meta.bytes || 0,
-      label: meta.label || null,
-      path: path.join(dir, e.name, 'data'),   // for "open in Explorer"
-    })
-  }
-  out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-  return out
-}
-
-function restoreBackup(gameName, backupId, targetOverride) {
-  const dir     = backupDir(gameName, backupId)
-  const meta    = readMeta(dir)
-  const dataDir = path.join(dir, 'data')
-  if (!fs.existsSync(dataDir)) throw new Error('Backup data missing or corrupted')
-  const target = targetOverride || meta.source
-  if (!target) throw new Error('No restore destination recorded for this backup')
-
-  // Safety net: snapshot whatever is currently there before overwriting it. If
-  // that snapshot can't be taken (full/locked backup drive) the restore would be
-  // irreversible, so abort rather than overwrite the live save with no way back.
-  let safety = null
-  if (fs.existsSync(target)) {
-    try {
-      safety = backupSave(gameName, target, 'before-restore').id
-    } catch (e) {
-      logger.warn(`saveBackup: before-restore snapshot failed for "${gameName}"`, { message: e.message })
-      throw new Error(`Could not snapshot the current save before restoring (${e.message}). Restore cancelled so nothing was overwritten`)
-    }
-  }
-
-  fs.mkdirSync(target, { recursive: true })
-  fs.cpSync(dataDir, target, { recursive: true })
-  logger.info(`saveBackup: restored "${gameName}" → ${target}`)
-  return { restoredTo: target, safetyBackupId: safety }
-}
-
-function deleteBackup(gameName, backupId) {
-  const dir = backupDir(gameName, backupId)
-  fs.rmSync(dir, { recursive: true, force: true })
-  return true
-}
-
-// Automatic backup (called after a play session). To avoid a pile of one
-// folder-per-session, the auto backup is a SINGLE rolling snapshot per game
-// ("auto-latest") that is refreshed in place each time the save changes — so
-// there's only ever one combined auto save per game, always the most recent.
-//   • dedupe — if the rolling snapshot already matches the live save (same file
-//     count + byte size), nothing changed, so skip.
-//   • clean replace — the snapshot folder is wiped before copying so files the
-//     game deleted don't linger.
-// Manual backups (and before-restore safety copies) stay as their own separate
-// timestamped snapshots — those are deliberate restore points and are untouched.
-const AUTO_ID      = 'auto-latest'
-const AUTO_PREV_ID = 'auto-prev'
-// Staging folder for a new rolling snapshot; never a restore point, so it is
-// filtered out of listBackups.
+// A folder an older KoZo could leave behind half written; never a game's backup.
 const AUTO_TMP_ID  = '.auto-staging'
-
-// Remove legacy per-session auto snapshots (from before the two-slot model)
-// and any stray auto folders other than the rolling slots.
-function cleanupLegacyAutos(gameName) {
-  for (const b of listBackups(gameName)) {
-    if ((b.label === 'auto' || b.label === 'auto (previous)') && b.id !== AUTO_ID && b.id !== AUTO_PREV_ID) {
-      try { deleteBackup(gameName, b.id) } catch {}
-    }
-  }
-}
-
-// Two rolling slots: `auto-latest` (this session) and `auto-prev` (the one
-// before). On each changed save, latest rotates into prev — so the last TWO
-// sessions' saves are always recoverable without snapshots piling up on disk.
-function autoBackupGame(gameName, sourcePath) {
-  if (!sourcePath || !fs.existsSync(sourcePath)) return { skipped: 'no_source' }
-  const cur = measure(sourcePath)
-  if (cur.files === 0) return { skipped: 'empty' }
-
-  const gameId   = resolveGameId(gameName)
-  const dir      = gameDir(gameName, gameId)
-  const dest     = path.join(dir, AUTO_ID)
-  const dataDest = path.join(dest, 'data')
-  const prevDest = path.join(dir, AUTO_PREV_ID)
-
-  // Dedupe against the existing rolling snapshot.
-  if (fs.existsSync(dataDest)) {
-    const prev = measure(dataDest)
-    // The snapshot's own files carry the copy's mtimes, not the source's, so
-    // the source mtime recorded at capture time is kept in meta.json and
-    // compared against the source now. 2s of slack absorbs filesystem
-    // timestamp granularity (FAT32/exFAT on an external drive).
-    const prevMeta = readMeta(dest)
-    const known = Number(prevMeta.sourceNewest) || 0
-    const unchangedShape = prev.files === cur.files && prev.bytes === cur.bytes
-    const unchangedTime  = known > 0 ? cur.newest <= known + 2000 : false
-    if (unchangedShape && unchangedTime) {
-      cleanupLegacyAutos(gameName)
-      return { skipped: 'unchanged' }
-    }
-  }
-
-  // Build the replacement in a staging folder BEFORE touching either rolling
-  // slot. The rotation below deletes auto-prev and moves auto-latest onto it,
-  // so copying in place meant that between the rotation and a successful
-  // fs.cpSync the game had NO surviving snapshot — and cpSync is the step most
-  // likely to fail here (the game may still hold its save file open, the drive
-  // may be full, the source may have vanished). A failure then destroyed the
-  // very saves this feature exists to protect. Staging first makes the swap the
-  // only destructive step, and it only runs once the new copy is on disk.
-  const stage     = path.join(dir, AUTO_TMP_ID)
-  const stageData = path.join(stage, 'data')
-  fs.rmSync(stage, { recursive: true, force: true })   // leftovers from a crash
-  let files = 0, bytes = 0
-  try {
-    fs.mkdirSync(stageData, { recursive: true })
-    fs.cpSync(sourcePath, stageData, { recursive: true })
-    ;({ files, bytes } = measure(stageData))
-  } catch (e) {
-    fs.rmSync(stage, { recursive: true, force: true })
-    logger.warn(`saveBackup: auto snapshot copy failed for "${gameName}" — existing snapshots left intact`, { message: e.message })
-    return { skipped: 'copy-failed' }
-  }
-  // An empty copy would otherwise rotate a good snapshot out for nothing.
-  if (!files) {
-    fs.rmSync(stage, { recursive: true, force: true })
-    return { skipped: 'empty' }
-  }
-
-  const meta = {
-    id: AUTO_ID, gameId, gameName: gameName || '', source: sourcePath,
-    createdAt: new Date().toISOString(), files, bytes, label: 'auto',
-    // Newest mtime IN THE SOURCE at capture time — the dedupe check above
-    // compares against this, since the copy's own mtimes are the copy's.
-    sourceNewest: cur.newest || 0,
-  }
-  fs.writeFileSync(path.join(stage, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8')
-
-  // Rotate: current latest becomes the "previous session" slot.
-  // The old auto-prev is only parked (renamed) until the rotation succeeds, so
-  // a failed rename — common on Windows when OneDrive/AV holds a handle — puts
-  // it back and keeps both existing snapshots instead of deleting them.
-  if (fs.existsSync(dest)) {
-    const parked = path.join(dir, AUTO_TMP_ID + '-old')
-    try { fs.rmSync(parked, { recursive: true, force: true }) } catch {}
-    let movedPrev = false
-    try {
-      if (fs.existsSync(prevDest)) { fs.renameSync(prevDest, parked); movedPrev = true }
-      fs.renameSync(dest, prevDest)
-    } catch (e) {
-      if (movedPrev && !fs.existsSync(prevDest)) { try { fs.renameSync(parked, prevDest) } catch {} }
-      try { fs.rmSync(stage, { recursive: true, force: true }) } catch {}
-      logger.warn(`saveBackup: auto rotation failed for "${gameName}" — existing snapshots left intact`, { message: e.message })
-      return { skipped: 'rotate-failed' }
-    }
-    try { fs.rmSync(parked, { recursive: true, force: true }) } catch {}
-    const prevMetaPath = path.join(prevDest, 'meta.json')
-    try {
-      const prevMeta = JSON.parse(fs.readFileSync(prevMetaPath, 'utf8'))
-      prevMeta.id = AUTO_PREV_ID
-      prevMeta.label = 'auto (previous)'
-      fs.writeFileSync(prevMetaPath, JSON.stringify(prevMeta, null, 2), 'utf8')
-    } catch {}
-  }
-
-  // Swap the staged copy in. Same directory, so this is an atomic rename.
-  fs.renameSync(stage, dest)
-
-  cleanupLegacyAutos(gameName)
-  logger.info(`saveBackup: refreshed rolling auto save for "${gameName}" (${files} files)`)
-  return { ...meta, path: dataDest }
-}
 
 function rootPath() { return rootDir() }
 
@@ -630,4 +371,4 @@ function adoptFolders(names, resolve) {
   ownedDirCache.clear()
 }
 
-module.exports = { backupSave, listBackups, restoreBackup, deleteBackup, autoBackupGame, rootPath, migrateRoot, migrateRootAsync, isMoving, gameDir, existingGameDir, folderNames, adoptFolders }
+module.exports = { rootPath, migrateRoot, migrateRootAsync, isMoving, gameDir, existingGameDir, folderNames, adoptFolders }

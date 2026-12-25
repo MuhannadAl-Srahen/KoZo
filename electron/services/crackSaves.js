@@ -23,7 +23,6 @@ const fs = require('fs')
 const path = require('path')
 
 const lower = (p) => String(p || '').replace(/[\\/]+$/, '').toLowerCase()
-const isInside = (p, dir) => !!dir && (lower(p) === lower(dir) || lower(p).startsWith(lower(dir) + path.sep) || lower(p).startsWith(lower(dir) + '/'))
 const exists = (p) => { try { fs.accessSync(p); return true } catch { return false } }
 
 // Pure: is `dir` a crack's (or Steam's) cloud-save folder for this game? A "remote"

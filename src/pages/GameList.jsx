@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  IconPlus, IconLayoutGrid, IconList, IconLayoutColumns,
-  IconDeviceGamepad2, IconPencil, IconSearch,
+  IconPlus, IconList, IconLayoutColumns,
+  IconDeviceGamepad2, IconSearch,
   IconCheckbox, IconSquare, IconTrash, IconX, IconCheck, IconStar, IconLoader2,
-  IconBooks, IconCalendarEvent, IconDice5, IconBrandSteam, IconDiscount2,
+  IconBooks, IconCalendarEvent, IconDice5, IconBrandSteam, IconDiscount2, IconTrendingDown,
 } from '@tabler/icons-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { getBannerBg, parseGenres, formatMonthKey, fileUrl } from '../lib/utils'
@@ -15,7 +15,7 @@ import SearchableSelect from '../components/ui/SearchableSelect'
 import CardSizeSlider from '../components/ui/CardSizeSlider'
 import CardContextMenu from '../components/ui/CardContextMenu'
 import EmptyState from '../components/ui/EmptyState'
-import GeneratedCover from '../components/GeneratedCover'
+import GeneratedCover from '../components/ui/GeneratedCover'
 import useCardZoom from '../lib/useCardZoom'
 import useCardCover from '../lib/useCardCover'
 import InfoModal from '../components/ui/InfoModal'
@@ -74,7 +74,7 @@ function SaleBadge({ sale }) {
     <span className={s.saleBadge} title={saleTitle(sale)} data-sale-chip="">
       <span className={s.saleBadgePct}>-{sale.pct}%</span>
       {sale.finalText && <span className={s.saleBadgePrice}>{sale.originalText && <s>{sale.originalText}</s>}{sale.finalText}</span>}
-      {sale.lowest && <span className={s.saleBadgeLow}>Lowest ever</span>}
+      {sale.lowest && <span className={s.saleBadgeLow}><IconTrendingDown size={12} stroke={2.2} /> Lowest ever</span>}
     </span>
   )
 }

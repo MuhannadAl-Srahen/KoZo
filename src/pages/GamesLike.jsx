@@ -3,13 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   IconSparkles, IconSearch, IconX, IconThumbUp, IconCheck, IconPlus, IconBooks, IconListCheck, IconRefresh,
 } from '@tabler/icons-react'
-import SteamGameModal from '../components/SteamGameModal'
+import SteamGameModal from '../components/game/SteamGameModal'
 import EmptyState from '../components/ui/EmptyState'
-import GeneratedCover from '../components/GeneratedCover'
+import GeneratedCover from '../components/ui/GeneratedCover'
 import ContextMenu from '../components/ui/ContextMenu'
 import UndoBar from '../components/ui/UndoBar'
 import InfoModal from '../components/ui/InfoModal'
-import { storeMenuItems, alertAtLowest } from '../components/storeMenu'
+import { storeMenuItems, alertAtLowest } from '../components/game/storeMenu'
 import { CardSkeletonGrid, Skeleton } from '../components/ui/Skeleton'
 import useCardZoom from '../lib/useCardZoom'
 import { rankResults } from '../lib/searchRank'
@@ -179,7 +179,7 @@ export function GamesLikeGrid({ appId = null, genreId = null, pageKey = 'like', 
   const [open, setOpen] = useState(null)
   const [added, setAdded] = useState(() => new Set())
   const [adding, setAdding] = useState(null)
-  // Right-click on a card (components/storeMenu.js), and what "Tell me at its lowest price" did.
+  // Right-click on a card (components/game/storeMenu.js), and what "Tell me at its lowest price" did.
   const navigate = useNavigate()
   const [menu, setMenu] = useState(null)        // { x, y, g }
   const [undo, setUndo] = useState(null)

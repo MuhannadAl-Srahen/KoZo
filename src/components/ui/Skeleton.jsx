@@ -75,24 +75,6 @@ export function CardSkeletonGrid({ gridClassName, count = 12, portrait = true, l
   )
 }
 
-// Rows with a cover, a name and a line, and a value at the end (lists of games).
-export function RowSkeleton({ count = 6, height = 84 }) {
-  return (
-    <div className={s.rows} aria-busy="true" aria-label="Loading">
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} className={s.row} style={{ height }}>
-          <Skeleton className={s.rowThumb} h={null} />
-          <div className={s.rowBody}>
-            <Skeleton w={widthAt(['38%', '30%', '44%', '34%'], i)} h={13} />
-            <Skeleton w={widthAt(['22%', '16%', '26%'], i)} h={11} />
-          </div>
-          <Skeleton w={64} h={12} />
-        </div>
-      ))}
-    </div>
-  )
-}
-
 // Lines with a value at the end (a ranked list inside a panel).
 export function PanelSkeleton({ lines = 5 }) {
   return (

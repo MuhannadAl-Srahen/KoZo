@@ -62,13 +62,34 @@ function armDestroyTimer() {
     destroyTimer = null
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
       mainWindow.destroy()
-      // And the caches only its pages use (lib/trayMemory.js), once nothing is playing.
+      // And the caches only its pages use (lib/trayMemory.js). During a game too: it waited for
+      // the game to end, so they stayed exactly while memory was wanted most.
       setTimeout(() => {
         if (mainWindow && !mainWindow.isDestroyed()) return
-        try { require('./services/processWatcher').runWhenIdle('trayMemory', () => require('./lib/trayMemory').release()) } catch {}
+        try { require('./lib/trayMemory').release() } catch {}
       }, 5000)
     }
   }, UNLOAD_AFTER_HIDDEN_MS)
+}
+
+// A game started with KoZo in the tray: its window goes now, not 60 s into the game, with what
+// it left in the graphics process (gpuTrim.forGame). Opened again within two minutes (a game
+// that closed at once), it comes back to the page it was on. Says whether the graphics process
+// was restarted, so the overlay can wait for the new one.
+let leftFor = null
+function unloadForGame() {
+  const w = mainWindow
+  if (!w || w.isDestroyed() || w.isVisible() || w.isMinimized()) return false
+  clearDestroyTimer()
+  try { leftFor = { hash: new URL(w.webContents.getURL()).hash.replace(/^#/, ''), at: Date.now() } } catch { leftFor = null }
+  w.destroy()
+  try { require('./lib/trayMemory').release() } catch {}
+  try { return require('./services/gpuTrim').forGame() } catch { return false }
+}
+function takeLeftPage() {
+  const p = leftFor
+  leftFor = null
+  return p && p.hash && Date.now() - p.at < 2 * 60 * 1000 ? p.hash : ''
 }
 
 Menu.setApplicationMenu(null)
@@ -165,15 +186,16 @@ function createWindow() {
   // DevTools in dev — openDevTools() force-shows the (otherwise hidden) window,
   // which is exactly why start-minimized appeared not to work during development.
   const startMin = shouldStartMinimized()
+  const page = takeLeftPage()
 
   // scripts/smoke-test.js runs the built renderer without packaging.
   if (!app.isPackaged && process.env.KOZO_RENDERER !== 'dist') {
-    mainWindow.loadURL('http://localhost:5173')
+    mainWindow.loadURL(`http://localhost:5173${page ? `/#${page}` : ''}`)
     if (!startMin) mainWindow.webContents.openDevTools()
   } else {
     // Vite outputs to renderer-dist (NOT dist) — a wrong path here is a silent
     // black window in every packaged build.
-    mainWindow.loadFile(path.join(__dirname, '../renderer-dist/index.html'))
+    mainWindow.loadFile(path.join(__dirname, '../renderer-dist/index.html'), page ? { hash: page } : undefined)
     mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
       try { require('./logger').error(`main window failed to load renderer: ${desc} (${code}) ${url}`) } catch {}
     })
@@ -710,4 +732,4 @@ if (!app.isPackaged && typeof process.send === 'function') {
 
 app.on('activate', () => { getOrCreateMainWindow() })
 
-module.exports = { getMainWindow: () => mainWindow, getOrCreateMainWindow, showFromAnywhere }
+module.exports = { getMainWindow: () => mainWindow, getOrCreateMainWindow, showFromAnywhere, unloadForGame }

@@ -2,36 +2,36 @@ import React, { useState, useEffect, useId, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   IconKey, IconCheck, IconX, IconLoader2, IconClock, IconEye, IconEyeOff, IconLayoutGrid,
-  IconUser, IconRefresh, IconExternalLink, IconAlertTriangle,
+  IconRefresh, IconAlertTriangle,
   IconPalette, IconInfoCircle, IconRocket, IconDeviceGamepad2,
-  IconBrandSteam, IconBrandDiscord, IconDeviceTv, IconKeyboard, IconSettings, IconSparkles,
-  IconSearch, IconPlus, IconMinus, IconFolder, IconTrophy,
-  IconDownload, IconUpload, IconDeviceFloppy, IconArchive, IconCloud,
-  IconHistory, IconList, IconChartBar, IconBell, IconBolt, IconShieldCheck, IconCopy, IconChevronDown,
-  IconStar, IconStethoscope, IconChevronRight, IconArrowUp, IconArrowDown, IconPhoto, IconLayoutCards, IconTextSize, IconLayoutSidebar,
+  IconBrandSteam, IconBrandDiscord, IconKeyboard, IconSettings, IconSparkles,
+  IconSearch, IconPlus, IconMinus, IconTrophy,
+  IconDeviceFloppy, IconArchive, 
+  IconBell, IconBolt, IconCopy, IconChevronDown,
+  IconChevronRight, IconArrowUp, IconArrowDown, IconPhoto, IconLayoutCards, IconTextSize, IconLayoutSidebar,
   IconPlugConnected, IconBrandGoogleDrive, IconDeviceMobile, IconGripVertical, IconTrash, IconDroplet,
   IconZzz, IconAppWindow, IconCoffee, IconFolderSearch, IconAdjustments, IconBug, IconHeart, IconBulb,
 } from '@tabler/icons-react'
-import ReportProblem from '../components/ReportProblem'
-import SuggestFeature from '../components/SuggestFeature'
+import ReportProblem from '../components/settings/ReportProblem'
+import SuggestFeature from '../components/settings/SuggestFeature'
 import { SUPPORT_URL } from '../lib/links'
 import { useAccentColor } from '../context/AccentColorContext'
 import { useAppearance, DEFAULT_APPEARANCE, FONTS, bgTone, bgToneHex, windowsIsLight } from '../context/AppearanceContext'
 import { groupNav, moveTab, moveTabTo, addGroup, renameGroup, moveGroup, removeGroup, newGroupId, GROUP_NAME_MAX, MAX_GROUPS } from '../lib/navGroups'
 import ColorPicker from '../components/ui/ColorPicker'
-import GameCard from '../components/GameCard'
-import { NAV_ITEMS } from '../components/Sidebar'
+import GameCard from '../components/game/GameCard'
+import { NAV_ITEMS } from '../components/layout/Sidebar'
 import { fileUrl, timeAgo } from '../lib/utils'
-import HoneycombLogo from '../components/HoneycombLogo'
+import HoneycombLogo from '../components/ui/HoneycombLogo'
 import ScanResultModal from '../components/modals/ScanResultModal'
 import SaveManagerModal from '../components/modals/SaveManagerModal'
-import BackupsTab from '../components/BackupsTab'
-import StorageTab from '../components/StorageTab'
-import DriveSetupModal, { DriveBlockedHint } from '../components/DriveSetupModal'
+import BackupsTab from '../components/backups/BackupsTab'
+import StorageTab from '../components/settings/StorageTab'
+import DriveSetupModal, { DriveBlockedHint } from '../components/backups/DriveSetupModal'
 import SteamAccountsModal from '../components/modals/SteamAccountsModal'
-import WhatsNewModal from '../components/WhatsNewModal'
+import WhatsNewModal from '../components/layout/WhatsNewModal'
 import { Skeleton } from '../components/ui/Skeleton'
-import PhoneTab from '../components/PhoneSyncPanel'
+import PhoneTab from '../components/settings/PhoneSyncPanel'
 import { searchSettings, SETTINGS_INDEX } from '../lib/settingsSearch'
 
 // id -> the text that finds it on its tab

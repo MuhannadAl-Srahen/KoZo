@@ -31,16 +31,6 @@
   flex-shrink: 0;
 }
 
-.pageTitleCount {
-  font-size: var(--fs-sm);
-  color: var(--text-muted);
-  background: var(--surface-3);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  padding: 2px 8px;
-  font-weight: 400;
-}
-
 .filters {
   display: flex;
   align-items: center;
@@ -49,34 +39,6 @@
   min-width: 104px;
 }
 .filters:empty { display: none; }
-
-.filterSelect {
-  appearance: none;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
-  padding: 6px 28px 6px 10px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238080a8' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
-  transition:
-    border-color 0.12s,
-    color 0.12s;
-}
-
-.filterSelect:focus {
-  outline: none;
-  border-color: var(--ab);
-  color: var(--text-primary);
-}
-
-.filterSelect option {
-  background: var(--surface-2);
-  color: var(--text-primary);
-}
 
 .viewToggle {
   display: flex;
@@ -221,16 +183,6 @@
   composes: content from '../styles/page.module.css';
 }
 
-.emptyState {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  height: 300px;
-  color: var(--text-muted);
-}
-
 .emptyTitle {
   font-size: var(--fs-base);
   font-weight: 500;
@@ -345,19 +297,6 @@
   object-fit: cover;
   object-position: center 30%;
   z-index: 1;
-}
-
-/* Blurred fill behind the contained cover so landscape art (a header for a
-   game with no portrait) fills the 2:3 frame instead of leaving bars. */
-.cardBannerBlur {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  z-index: 0;
-  filter: blur(16px) brightness(0.55) saturate(1.1);
-  transform: scale(1.18);
 }
 
 /* Name + genres overlaid on the cover — mirrors GameCard's on-art info. */
@@ -581,17 +520,6 @@
   z-index: 1;
 }
 
-.listThumbBlur {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  filter: blur(12px) brightness(0.5) saturate(1.1);
-  transform: scale(1.2);
-}
-
 /* Selection checkbox inside thumbnail */
 .listThumbCheck {
   position: absolute;
@@ -756,124 +684,9 @@
   border-bottom: 1px solid var(--border);
 }
 
-.listChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    border-color 0.12s,
-    background 0.12s,
-    color 0.12s;
-}
-
-.listChip:hover {
-  border-color: var(--ab);
-  color: var(--text-primary);
-}
-
-/* Active chip = the app-wide btnActive recipe (accent tint + accent text) so
-   the chips row reads as the same control family as the segmented toggles.
-   Custom-list colours still win via their inline style. Declared hover lock
-   after .listChip:hover so an active chip doesn't flip back to primary text. */
-.listChipActive {
-  border-color: var(--a);
-  background: var(--ad);
-  color: var(--a);
-}
-.listChipActive:hover {
-  border-color: var(--a);
-  color: var(--a);
-}
-
 .listChipCount {
   font-size: var(--fs-xs);
   color: var(--text-muted);
-}
-
-.listChipDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.listChipEdit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 12px;
-  height: 12px;
-  flex-shrink: 0;
-  color: var(--text-muted);
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity 0.12s,
-    color 0.12s;
-}
-.listChip:hover .listChipEdit,
-.listChipActive .listChipEdit {
-  opacity: 1;
-  pointer-events: auto;
-}
-.listChipEdit:hover {
-  color: var(--a);
-}
-
-.listChipNew {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  border: 1px dashed var(--border);
-  background: transparent;
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-  transition:
-    border-color 0.12s,
-    color 0.12s;
-}
-.listChipNew:hover {
-  border-color: var(--a);
-  color: var(--a);
-}
-
-/* "Add games to <list>" — right-aligned accent button, unmistakably an action
-   for the ACTIVE list (kept away from the toolbar's "Add Game"). */
-.addToListBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--a);
-  background: var(--ab);
-  color: var(--a);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background 0.12s,
-    color 0.12s;
-}
-.addToListBtn:hover {
-  background: var(--a);
-  color: #09090f;
 }
 
 /* Small cards (Ctrl + mouse wheel): two-line names, no genres line, and the
@@ -907,7 +720,6 @@
 .statusTab:hover { color: var(--text-primary); }
 .statusTabOn { background: var(--surface-3); color: var(--text-primary); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st, var(--a)) 55%, transparent); }
 .statusTabDot { width: 7px; height: 7px; border-radius: 50%; background: var(--st, var(--a)); }
-.listsDivider { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
 
 
 /* ── Card style (Settings → Appearance → Game cards), like GameCard ── */
@@ -988,15 +800,17 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 .saleBadgePrice s { color: rgba(255, 255, 255, 0.55); font-size: var(--fs-2xs); font-weight: 600; }
+/* The same tag as on a Discounts card (Deals.module.css .lowTag). */
 .saleBadgeLow {
-  padding: 1px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
   border-radius: var(--r-pill);
-  background: #beee11;
-  color: #1b2508;
-  font-size: 10px;
+  background: rgba(10, 14, 8, 0.82);
+  color: #8fe36b;
+  font-size: var(--fs-2xs);
   font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
 }
 
 /* Several games dragged together (select mode): the carried cards fade, a label follows the pointer. */

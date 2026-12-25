@@ -2427,6 +2427,7 @@ function gpuTrimTests() {
   check('gpuTrim: frees a big graphics process with nothing on screen', shouldTrim(base) === true)
   check('gpuTrim: never with a window on screen', shouldTrim({ ...base, windowShown: true }) === false)
   check('gpuTrim: never during a game', shouldTrim({ ...base, sessionActive: true }) === false)
+  check('gpuTrim: as a game starts, before the overlay is up, but not with a window on screen', shouldTrim({ ...base, sessionActive: true, starting: true }) === true && shouldTrim({ ...base, starting: true, windowShown: true }) === false)
   check('gpuTrim: at most once every 2 hours', shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS + 60000 }) === false && shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS }) === true)
   check('gpuTrim: leaves a small process alone (a fresh one holds 20 to 30 MB)', shouldTrim({ ...base, mb: 40 }) === false && shouldTrim({ ...base, mb: 77 }) === true)
   check('gpuTrim: frees what a first evening leaves (141 MB stayed in the tray)', shouldTrim({ ...base, mb: 128 }) === true)

@@ -4,7 +4,7 @@ import '../styles/variables.css'
 import '../styles/global.css'
 import '../styles/customize.css'
 import './phone-root.css'
-import ErrorBoundary from '../components/ErrorBoundary'
+import ErrorBoundary from '../components/layout/ErrorBoundary'
 import PhoneApp from './PhoneApp'
 
 // KoZo on your phone (built by vite.phone.config.js into cloud/dist).

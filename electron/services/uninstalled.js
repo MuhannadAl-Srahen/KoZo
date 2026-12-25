@@ -1,7 +1,7 @@
 // A game was uninstalled: its folder (or its game file) is gone, so installCheck flagged it
 // not installed. Before, the card only went dim and the game stayed "Playing" everywhere,
 // also on the Game List (the maker uninstalled Need for Speed Most Wanted and it still said
-// Playing). Now a card in KoZo's corner (components/UninstalledCard.jsx, the maker's pick
+// Playing). Now a card in KoZo's corner (components/prompts/UninstalledCard.jsx, the maker's pick
 // over a bar or a window) asks what to do: a status, Remove from Library, Delete from KoZo,
 // or keep it as it is.
 //

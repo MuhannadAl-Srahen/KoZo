@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron')
 
 contextBridge.exposeInMainWorld('kozo', {
   // Bumped with every preload/IPC change. The renderer compares it to its own
-  // copy (src/components/UpdateBanner.jsx) to spot a main process that is
+  // copy (src/components/layout/UpdateBanner.jsx) to spot a main process that is
   // older than the UI it is showing (a dev session that was never restarted).
   rev: 50,
   // Settings → Appearance → UI scale.
@@ -61,7 +61,6 @@ contextBridge.exposeInMainWorld('kozo', {
       hub: () => ipcRenderer.invoke('achievements:hub'),
       listForGame: (gameId) => ipcRenderer.invoke('achievements:listForGame', gameId),
       listAll: (filters) => ipcRenderer.invoke('achievements:listAll', filters),
-      listUnlocksForGame: (gameId) => ipcRenderer.invoke('achievements:listUnlocksForGame', gameId),
       addUnlock: (data) => ipcRenderer.invoke('achievements:addUnlock', data),
       removeUnlock: (achievementId) => ipcRenderer.invoke('achievements:removeUnlock', achievementId),
       toggleManual: (achievementId) => ipcRenderer.invoke('achievements:toggleManual', achievementId),
@@ -82,7 +81,6 @@ contextBridge.exposeInMainWorld('kozo', {
       tracked: () => ipcRenderer.invoke('gameList:tracked'),
       reorderPage: (filters, offset, pageIds) => ipcRenderer.invoke('gameList:reorderPage', filters, offset, pageIds),
       moveToLibrary: (ids) => ipcRenderer.invoke('gameList:moveToLibrary', ids),
-      plannedMonths: () => ipcRenderer.invoke('gameList:plannedMonths'),
       planBoard: (month, from, to) => ipcRenderer.invoke('gameList:planBoard', month, from, to),
       planSummary: () => ipcRenderer.invoke('gameList:planSummary'),
       statusCounts: () => ipcRenderer.invoke('gameList:statusCounts'),
@@ -106,7 +104,6 @@ contextBridge.exposeInMainWorld('kozo', {
       testKey: (key) => ipcRenderer.invoke('steam:testKey', key),
       search: (query, opts) => ipcRenderer.invoke('steam:search', query, opts),
       getStoreArt: (appId) => ipcRenderer.invoke('steam:getStoreArt', appId),
-      resolveId: (input, apiKey) => ipcRenderer.invoke('steam:resolveId', input, apiKey),
       refresh: (gameId) => ipcRenderer.invoke('steam:refresh', gameId),
       refreshAllBanners: () => ipcRenderer.invoke('steam:refreshAllBanners'),
       bannerRefreshStatus: () => ipcRenderer.invoke('banners:refreshStatus'),
@@ -144,7 +141,6 @@ contextBridge.exposeInMainWorld('kozo', {
     },
     crack: {
       scanGame: (gameId) => ipcRenderer.invoke('crack:scanGame', gameId),
-      scanAll: () => ipcRenderer.invoke('crack:scanAll'),
       diagnose: (gameId) => ipcRenderer.invoke('crack:diagnose', gameId),
       enableAchievements: (gameId) => ipcRenderer.invoke('crack:enableAchievements', gameId),
       // Cracked games with achievement data on disk that aren't in the library.
@@ -164,7 +160,6 @@ contextBridge.exposeInMainWorld('kozo', {
       find: (gameId) => ipcRenderer.invoke('saves:find', gameId),
       backup: (gameId, sourcePath) => ipcRenderer.invoke('saves:backup', gameId, sourcePath),
       listBackups: (gameId) => ipcRenderer.invoke('saves:listBackups', gameId),
-      backupsDir: () => ipcRenderer.invoke('saves:backupsDir'),
       overview: () => ipcRenderer.invoke('saves:overview'),
       backupAll: () => ipcRenderer.invoke('saves:backupAll'),
       restore: (gameId, backupId, target) => ipcRenderer.invoke('saves:restore', gameId, backupId, target),
@@ -179,7 +174,6 @@ contextBridge.exposeInMainWorld('kozo', {
       exportSnapshot: (gameId, id) => ipcRenderer.invoke('saves:export', gameId, id),
       storage: () => ipcRenderer.invoke('saves:storage'),
       setCap: (gb) => ipcRenderer.invoke('saves:setCap', gb),
-      refreshManifest: () => ipcRenderer.invoke('saves:refreshManifest'),
       detect: () => ipcRenderer.invoke('saves:detect'),
       moveBase: () => ipcRenderer.invoke('saves:moveBase'),
       moveHome: () => ipcRenderer.invoke('saves:moveHome'),
@@ -212,7 +206,6 @@ contextBridge.exposeInMainWorld('kozo', {
     },
     dialog: {
       pickExe: (defaultPath) => ipcRenderer.invoke('dialog:pickExe', defaultPath),
-      exeCandidates: (dir) => ipcRenderer.invoke('dialog:exeCandidates', dir),
       pickImageData: () => ipcRenderer.invoke('image:pickData'),
       saveCroppedImage: (payload) => ipcRenderer.invoke('image:saveCropped', payload),
       pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
@@ -283,12 +276,6 @@ contextBridge.exposeInMainWorld('kozo', {
       copyNow: () => ipcRenderer.invoke('backup:copyNow'),
       copyOff: () => ipcRenderer.invoke('backup:copyOff'),
       import: () => ipcRenderer.invoke('backup:import'),
-      syncSetup: () => ipcRenderer.invoke('sync:setup'),
-      syncStatus: () => ipcRenderer.invoke('sync:status'),
-      syncRestore: () => ipcRenderer.invoke('sync:restore'),
-    },
-    diagnostics: {
-      trackingSelfTest: () => ipcRenderer.invoke('tracking:selfTest'),
     },
     overlay: {
       hide: () => ipcRenderer.invoke('overlay:hide'),

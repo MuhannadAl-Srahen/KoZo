@@ -19,7 +19,7 @@ export const NAV_PATHS = ['/', '/game-list', '/plan', '/finished', '/upcoming', 
 // PLAY and DISCOVER (the maker liked them: without them "it looks like too much menu options").
 export { DEFAULT_NAV_GROUPS, NAV_GROUPS, navGroupOf, groupNav, cleanGroups } from '../lib/navGroups'
 
-// Big Picture's own look (its Customize panel, components/BigPictureCustomize.jsx). The
+// Big Picture's own look (its Customize panel, components/bigpicture/BigPictureCustomize.jsx). The
 // defaults are the look it always had.
 export const DEFAULT_BIG_PICTURE = {
   layout: 'shelves',   // shelves | spotlight (one big game, two rows) | grid (every game under the banner)

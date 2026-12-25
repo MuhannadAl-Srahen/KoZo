@@ -5,17 +5,17 @@ import {
   IconDotsVertical, IconArchive, IconArrowBackUp, IconRefresh, IconEdit, IconPlayerPlayFilled,
   IconStethoscope, IconFolderOpen, IconDeviceFloppy, IconDownload,
   IconCircleCheck, IconCircleOff, IconEye, IconEyeOff, IconChevronDown,
-  IconChevronRight, IconAlertTriangle, IconDeviceGamepad2,
+  IconAlertTriangle, IconDeviceGamepad2,
   IconLayoutDashboard, IconSparkles, IconLayoutSidebarRight, IconMovie, IconTarget, IconChartBar,
-  IconInfoCircle, IconBrandSteam, IconClock, IconRepeat, IconTrash, IconPencil, IconBook, IconBrandYoutube, IconSearch, IconBrandGoogle,
+  IconInfoCircle, IconBrandSteam, IconClock, IconRepeat, IconTrash, IconPencil, IconBook, IconBrandYoutube, IconBrandGoogle,
   IconUsers, IconLoader2,
 } from '@tabler/icons-react'
 import { exeLooksLikeTool, getBannerBg, getBannerIcon, formatPlaytime, formatDate, formatDateTime, fileUrl, isSteamTracked, launcherLabel, localDayKey, rarityColor, timeAgo } from '../lib/utils'
-import { STATUS_META } from '../components/GameCard'
+import { STATUS_META } from '../components/game/GameCard'
 import AchievementModal from '../components/modals/AchievementModal'
 import ContextMenu from '../components/ui/ContextMenu'
 import { guideLinks, openGuide } from '../lib/achGuides'
-import SessionDetail from '../components/SessionDetail'
+import SessionDetail from '../components/game/SessionDetail'
 import { clockTime } from '../lib/sessionDetail'
 import EditGameModal from '../components/modals/EditGameModal'
 import SaveManagerModal from '../components/modals/SaveManagerModal'
@@ -23,13 +23,13 @@ import InfoModal, { PrivacyHelp } from '../components/ui/InfoModal'
 import { steamCheckMessage } from '../lib/steamCheck'
 import EmptyState from '../components/ui/EmptyState'
 import { Skeleton, PanelSkeleton } from '../components/ui/Skeleton'
-import GeneratedCover from '../components/GeneratedCover'
+import GeneratedCover from '../components/ui/GeneratedCover'
 import UndoBar from '../components/ui/UndoBar'
-import SteamGameModal, { StoreSections } from '../components/SteamGameModal'
+import SteamGameModal, { StoreSections } from '../components/game/SteamGameModal'
 import AchImg from '../components/ui/AchImg'
 import { GamesLikeGrid } from './GamesLike'
-import GameNews, { NewsHeadlines } from '../components/GameNews'
-import VersionCheck from '../components/VersionCheck'
+import GameNews, { NewsHeadlines } from '../components/game/GameNews'
+import VersionCheck from '../components/game/VersionCheck'
 import { useAppearance } from '../context/AppearanceContext'
 import { useSteamArt } from '../lib/steamArt'
 import s from './GameDetail.module.css'
@@ -1261,7 +1261,7 @@ export default function GameDetail() {
       )}
       {copyVersion && (
         // The tag opens a window that says how KoZo knows, with Check again, the patch notes
-        // and SteamDB (components/VersionCheck.jsx).
+        // and SteamDB (components/game/VersionCheck.jsx).
         <VersionCheck v={copyVersion}
           onCheck={async () => { const r = await window.kozo?.api?.games?.version?.(game.id, { force: true }); if (r?.ok && r.data) setCopyVersion(r.data) }}
           onNews={TABS.some(t => t.key === 'news') ? () => setTab('news') : null} />

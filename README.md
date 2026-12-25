@@ -133,11 +133,11 @@ kozo/
 │       ├── crackWatcher.js    # Reads crack emulator achievement files
 │       ├── pcScanner.js       # PC folder scanner
 │       ├── saveFinder.js      # Locates game save folders
-│       ├── saveBackup.js      # Per-game save backup/restore
+│       ├── saveVault.js       # Per-game save backup/restore
 │       └── autoBackup.js      # Automatic app-data backup
 ├── src/                       # Renderer (React)
 │   ├── pages/                 # Library, GameDetail, GameList, Sessions, Statistics, Profile, Settings
-│   ├── components/            # Cards, modals, overlay, onboarding, sidebar
+│   ├── components/            # By area: ui, modals, layout, game, upcoming, stats, backups, prompts, settings, bigpicture
 │   ├── context/               # Accent color provider
 │   └── styles/                # Global CSS + design tokens
 └── scripts/gen-icon.js        # Builds the app icon at package time

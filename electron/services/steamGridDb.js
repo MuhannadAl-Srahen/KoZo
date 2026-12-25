@@ -22,7 +22,7 @@ function getKey() {
 
 async function call(pathname, key = getKey(), params = {}) {
   if (!key) throw new Error('no_key')
-  const axios = require('axios')
+  const axios = require('../lib/axios')
   const res = await axios.get(API + pathname, {
     params,
     timeout: 15000,

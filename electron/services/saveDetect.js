@@ -20,8 +20,6 @@ function safeList(dir) {
 }
 function isDir(p) { try { return fs.statSync(p).isDirectory() } catch { return false } }
 
-function norm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '') }
-
 // Files that are never worth keeping (and folders that only hold them).
 // Raise JUNK_RULES when they change: backups taken under the old rules are tidied once
 // (saveVault.tidyAll).

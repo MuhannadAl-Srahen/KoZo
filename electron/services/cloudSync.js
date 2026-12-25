@@ -16,7 +16,6 @@ const logger = require('../logger')
 const settings = () => require('../db/queries/settings')
 const db = () => require('../db/database').getDb()
 
-const PARTS = ['profile', 'library', 'list', 'deals', 'upcoming', 'now']
 const UPLOAD_DELAY_MS = 3000          // a change on this PC reaches the phone in seconds
 const POLL_MS = 45 * 1000             // no phone seen lately: every 45 s (one small request; it's also how the PC learns a phone is open)
 const FAST_MS = 8000                  // a phone open (the service says so): every few seconds

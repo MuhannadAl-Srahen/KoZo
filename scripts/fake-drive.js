@@ -2,7 +2,7 @@
 
 // A pretend Google Drive for tests: the real googleDrive.js code runs and only the network
 // is replaced, so no account, no internet and nothing on anyone's real Drive. install()
-// swaps the `axios` module (googleDrive.js asks for it on every call); anything that isn't
+// swaps `electron/lib/axios.js` (googleDrive.js asks for it on every call); anything that isn't
 // Google still goes to the real one. Files can be saved to disk, so one test process can
 // play the PC and the next the laptop.
 
@@ -81,8 +81,8 @@ function createFakeDrive() {
   }
 }
 
-// Swap the axios module for one that answers Google's addresses from `drive`. Returns undo.
-function install(drive, axiosPath = require.resolve('axios')) {
+// Swap electron/lib/axios.js for one that answers Google's addresses from `drive`. Returns undo.
+function install(drive, axiosPath = require.resolve('../electron/lib/axios')) {
   const real = require(axiosPath)
   const isGoogle = (url) => /googleapis\.com/.test(String(url))
   const fake = (config) => (isGoogle(config.url) ? drive.request(config) : real(config))

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { IconTrophy, IconClock } from '@tabler/icons-react'
 import Modal, { modalStyles as ms } from '../ui/Modal'
-import GeneratedCover from '../GeneratedCover'
+import GeneratedCover from '../ui/GeneratedCover'
 import RatingPicker from '../ui/RatingPicker'
 import { fileUrl, formatPlaytime } from '../../lib/utils'
 import s from './RateGameModal.module.css'
