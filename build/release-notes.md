@@ -1,18 +1,19 @@
-KoZo 1.19.0
+KoZo 2.0.0
 
-Save backups now hold only your real saves, restoring is safer, and KoZo uses less memory while you play.
+A new Big Picture that shows the game's art, a controller that finally goes where you expect, and more achievements found for games with no launcher.
 
-New in 1.19.0
-• Only your saves: backups leave out shaders, shop pictures, caches and logs, so they take less space. Older backups are cleaned up once by themselves, on this PC, in your second copy and on Google Drive.
-• Backups off for one game: a switch in the game's Saves window stops its automatic backups. You choose whether to keep the backups it already has or delete them.
-• Backups page: each game shows the size of its newest backup and what all its backups take on disk, always up to date.
-• Badges: a new look on your Profile that matches KoZo, in your accent color. The ones still to earn come after, closest first.
-• Less memory: when a game starts, KoZo's hidden window goes away at once and gives its memory back. Open KoZo again within 2 minutes and you are on the same page.
+New in 2.0.0
+• Big Picture: the game's art fills the screen, sharp on 1440p and 4K, with one shelf of covers under it at a time. Shelves and Grid are still there in Customize.
+• Controller: every page starts on its first game instead of the search box. Left goes to the sidebar, right brings you back to the card you were on, and B puts you back on the game you opened.
+• Achievements: more emulators and file types are read, and a RUNE list that is missing achievements is filled in, so games that never saved an unlock can start to.
+• Tidy up: KoZo keeps its own folder small. Old picture caches, the installer of a version you already have and a second Start menu entry go away by themselves.
+• Your keys: the keys you save for Steam and other services are now locked by Windows to your own account.
 
-Fixed in 1.19.0
-• Missing saves: KoZo finds saves inside the game's folder that it missed before, and backs up saves made while KoZo was closed.
-• Restoring: a restore checks every file first and puts your save back as it was if something goes wrong or the PC turns off halfway.
-• Google Drive: an empty or broken backup drive no longer makes KoZo delete the copy on Google Drive.
-• Failed backups: KoZo tells you when a backup can't be written, and saves that another program is using are kept too.
-• Short freezes: KoZo no longer stops for a few seconds after a start or while it checks Steam's folders on a busy disk.
-• Steam key: KoZo tells you when Steam refuses your saved key, once and in Settings, Connections.
+Fixed in 2.0.0
+• Controller: the first press moved twice, closing a menu lost your place, and B in a search threw you out of Big Picture.
+• Uninstalled games: a game you put on hold or dropped is no longer asked about again.
+• Backups: the last backup from before a long break is always kept, here and on Google Drive.
+• KoZo files: a backup file that is damaged or cut short is refused before anything is changed.
+• Streaks: a session that ran past midnight counts for both days.
+• Activity: the page has one toolbar again, and small grey text is easier to read.
+• Memory: KoZo gives graphics memory back in the tray even when you open and close it often.
