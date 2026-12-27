@@ -1016,6 +1016,16 @@ export default function GameDetail() {
         })
         break
 
+      case 'emu-silent':
+        setInfo({
+          variant: 'warning',
+          title: 'This copy doesn\'t save its achievements',
+          message: `Everything is set up right: the emulator is there, it has the game's achievement list, and KoZo watches its save folder. But in ${formatPlaytime(diag.playedSinceList)} of play since then it hasn't written one achievement to this PC, so there is nothing for KoZo to read. Tick the ones you got. If it ever does save one, KoZo adds it by itself.`,
+          lines,
+          actions: [startPicking, { label: 'Close', variant: 'secondary', onClick: () => setInfo(null) }],
+        })
+        break
+
       default:   // 'no-files'
         setInfo({
           variant: 'warning',

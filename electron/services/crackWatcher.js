@@ -9,6 +9,7 @@
 //   JSON  — { "ACH_NAME": { "earned": true, "earned_time": 1234567890 } }
 //   INI   — [ACH_NAME]\nAchieved=1\nUnlockTime=1234567890  (CODEX/EMPRESS variants)
 //   BIN   — SmartSteamEmu 24-byte chunk format (CRC32 API name lookup)
+//   BIN   — GSE's UserGameStats_<account>_<appid>.bin, Steam's own format (since 2026-12-26)
 
 'use strict'
 
@@ -232,7 +233,7 @@ function timeOnly(body) {
 // Pure: the unlock time of a section, whatever its emulator calls it. RLD!'s 10 hex digits are
 // only read as hex when a letter proves it: ten plain digits are a date in seconds already.
 function iniTime(body) {
-  const m = body.match(/^(?:UnlockTime|unlock_time|(?:Have)?HaveAchievedTime|earned_time|timestamp|Time)\s*=\s*([0-9a-f]+)(?:[.\s].*)?$/im)
+  const m = body.match(/^(?:UnlockTime|unlock_time|TimeUnlocked|(?:Have)?HaveAchievedTime|earned_time|timestamp|Time)\s*=\s*([0-9a-f]+)(?:[.\s].*)?$/im)
   if (!m) return 0
   if (/^\d+$/.test(m[1])) return parseInt(m[1])
   return hexLE(m[1]) || 0
@@ -498,6 +499,54 @@ function parseSseBinary(buf, schemaNames) {
   } catch { return [] }
 }
 
+// GSE (gse_fork, from its 2026-12-26 build) saves unlocks the way Steam does, in
+// <saves>\<appid>\UserGameStats_<account>_<appid>.bin, and a release can turn its achievements.json
+// off (no_write_user_achievements_json), so this can be the only file there is. It holds a stat's
+// number and a bit per achievement; the names come from the emulator's own list
+// (steam_settings\achievements.json with _group and _bit) or from a Steam schema file.
+const GSE_BIN = /^usergamestats_\d+_(\d+)\.bin$/i
+const GSE_SCHEMA = /^usergamestatsschema_\d+\.bin$/i
+
+// Pure: the unlocks in that file. `list` is the emulator's achievement list, `schema` a parsed
+// Steam schema; whichever names a bit is used.
+function gseBinUnlocks(buf, { list = null, schema = null } = {}) {
+  const kv = require('./binaryKV')
+  const stats = kv.parseBinaryKV(buf)
+  if (!stats) return []
+  const values = kv.extractStatValues(stats), times = kv.extractAchievementTimes(stats)
+  const bits = kv.extractAchievementBits(schema)
+  for (const row of Array.isArray(list) ? list : []) {
+    if (!row || typeof row !== 'object' || !row.name || row._group == null || row._bit == null || row._bit === '') continue
+    bits.push({ statId: String(row._group), bit: Number(row._bit), apiName: String(row.name) })
+  }
+  const out = new Map()
+  for (const { statId, bit, apiName } of bits) {
+    if (out.has(apiName) || !Number.isInteger(bit) || bit < 0 || bit > 31) continue
+    if (typeof values[statId] !== 'number' || ((values[statId] >>> bit) & 1) !== 1) continue
+    out.set(apiName, { name: apiName, unlocktime: times[statId]?.[String(bit)] || 0 })
+  }
+  return [...out.values()]
+}
+
+// That file read for one game: the names from the settings beside the emulator, else from the
+// schema Steam keeps for the same app id.
+function readGseBin(file, installPath) {
+  const buf = safeReadBuf(file)
+  const id = (path.basename(file).match(GSE_BIN) || [])[1]
+  if (!buf || !id) return []
+  const { parseBinaryKV } = require('./binaryKV')
+  for (const root of installPath && exists(installPath) ? configRoots(installPath) : []) {
+    const ss = path.join(root, 'steam_settings')
+    if (!exists(ss)) continue
+    let list = null
+    try { list = JSON.parse(safeRead(path.join(ss, 'achievements.json'))) } catch {}
+    const unlocks = gseBinUnlocks(buf, { list, schema: parseBinaryKV(safeReadBuf(path.join(ss, `UserGameStatsSchema_${id}.bin`))) })
+    if (unlocks.length) return unlocks
+  }
+  const steam = require('./steamStatsWatcher').getSteamPath()
+  return steam ? gseBinUnlocks(buf, { schema: parseBinaryKV(safeReadBuf(path.join(steam, 'appcache', 'stats', `UserGameStatsSchema_${id}.bin`))) }) : []
+}
+
 // ── Path builder ─────────────────────────────────────────────────────────────
 
 // My Documents (registry-resolved — handles OneDrive redirection), memoized so
@@ -607,6 +656,9 @@ function buildCandidates(game) {
   // Parsed differently — defer to scanGameSse below
   cands.push({ path: path.join(appdata, 'SmartSteamEmu', id, 'stats.bin'), parse: 'sse', source: 'SSE' })
   add(path.join(appdata, 'SmartSteamEmu', id, 'achievements.ini'),                      I, 'SSE')
+  // Some builds keep both in a User folder (Hydra's list, read 2026-12-27).
+  cands.push({ path: path.join(appdata, 'SmartSteamEmu', id, 'User', 'stats.bin'), parse: 'sse', source: 'SSE' })
+  add(path.join(appdata, 'SmartSteamEmu', id, 'User', 'Achievements.ini'),              I, 'SSE')
 
   // ── 5. SKIDROW ───────────────────────────────────────────────────────────
   add(path.join(local, 'SKIDROW', id, 'achievements.ini'),                     I, 'SKIDROW')
@@ -615,6 +667,9 @@ function buildCandidates(game) {
   add(path.join(local, 'SKIDROW', id, 'achieve.dat'),                          I, 'SKIDROW')
   add(path.join(mydocs, 'SkidRow', id, 'achieve.dat'),                         I, 'SKIDROW')
   add(path.join(pub, 'Documents', 'Steam', 'SKIDROW', id, 'achievements.ini'), I, 'SKIDROW')
+  for (const base of [path.join(mydocs, 'SkidRow'), path.join(mydocs, 'Player'), path.join(local, 'SKIDROW')]) {
+    add(path.join(base, id, 'SteamEmu', 'UserStats', 'achiev.ini'),            I, 'SKIDROW')
+  }
 
   // ── 6. CreamAPI ──────────────────────────────────────────────────────────
   add(path.join(appdata, 'CreamAPI', id, 'achievements.ini'),                                I, 'CreamAPI')
@@ -623,6 +678,8 @@ function buildCandidates(game) {
   // ── 7. Reloaded / 3DM / RLD! ─────────────────────────────────────────────
   add(path.join(progdata, 'Steam', id, 'achievements.ini'),                    I, 'Reloaded')
   add(path.join(pub, 'Documents', 'RLD!', id, 'achievements.ini'),             I, 'RLD!')
+  add(path.join(progdata, 'RLD!', id, 'achievements.ini'),                     I, 'RLD!')
+  add(path.join(appdata, 'RLE', id, 'achievements.ini'),                       I, 'RLE')
   add(path.join(pub, 'Documents', 'Steam', 'RUNE',  id, 'achievements.ini'),   I, 'RUNE')
   add(path.join(pub, 'Documents', 'Steam', 'PLAZA', id, 'achievements.ini'),   I, 'PLAZA')
 
@@ -643,6 +700,9 @@ function buildCandidates(game) {
 
   // ── 9a. RAZOR1911 ─────────────────────────────────────────────────────────
   add(path.join(appdata, '.1911', id, 'achievement'),                             parseRazorText, 'RAZOR1911')
+
+  // EA games through anadius' emulator: a watcher writes them down under the Steam app id.
+  add(path.join(local, 'anadius', 'LSX emu', 'achievement_watcher', id, 'achievements.ini'), I, 'EA')
 
   // ── 9b. Any release group, not only the names above ──────────────────────
   // CODEX-style emulators write %PUBLIC%\Documents\Steam\<group>\<appid> and %ProgramData%\
@@ -722,6 +782,14 @@ function buildCandidates(game) {
       const bases = goldbergSaveBases({ userIni: userIni || '', localSaveTxt: txt ? (safeRead(txt) || '') : null }, root, appdata)
       for (const b of bases) add(path.join(b, id, 'achievements.json'), J, 'Goldberg')
     }
+  }
+
+  // GSE's Steam-format file sits beside its achievements.json, or alone (gseBinUnlocks).
+  for (const c of cands.filter(c => c.source === 'Goldberg' && path.basename(path.dirname(c.path)) === id)) {
+    const dir = path.dirname(c.path)
+    let names = []
+    try { names = fs.readdirSync(dir) } catch {}
+    for (const n of names) if ((n.match(GSE_BIN) || [])[1] === id) cands.push({ path: path.join(dir, n), parse: 'gse-bin', source: 'Goldberg' })
   }
 
   // The same file can come from two rules (a named group and the any-group scan): read once.
@@ -904,6 +972,8 @@ function detectEmulator(installPath) {
 // unlock, no matter how long the game is played — the #1 "12 hours and nothing"
 // cause. local_save.txt means saves land inside the game folder instead of
 // %APPDATA%.
+const mtimeOf = (file) => { try { return fs.statSync(file).mtimeMs } catch { return null } }
+const subfiles = (dir) => { try { return fs.readdirSync(dir) } catch { return [] } }
 function inspectGoldberg(installPath) {
   if (!installPath || !exists(installPath)) return null
   for (const root of configRoots(installPath)) {
@@ -911,7 +981,10 @@ function inspectGoldberg(installPath) {
     if (exists(ss)) {
       return {
         settingsDir: ss,
-        hasAchList: exists(path.join(ss, 'achievements.json')),
+        // With Steam's schema beside it GSE makes the list itself, _group and _bit included; a
+        // plain list from KoZo there would leave its new save format with nothing to go by.
+        hasAchList: exists(path.join(ss, 'achievements.json')) || subfiles(ss).some(n => GSE_SCHEMA.test(n)),
+        listAt: mtimeOf(path.join(ss, 'achievements.json')),
         localSave: exists(path.join(ss, 'local_save.txt')) || exists(path.join(root, 'local_save.txt')),
       }
     }
@@ -1043,6 +1116,8 @@ function recursiveScan(rootPath, appid, fresh = false) {
           hits.push({ path: path.join(dir, ent.name), parse: 'sse', source: 'auto-SSE' })
         } else if (lower === 'user_stats.ini' && path.basename(dir).toLowerCase() === 'steamdata') {
           hits.push({ path: path.join(dir, ent.name), parse: parseTenokeIni, source: 'auto-TENOKE' })
+        } else if (GSE_BIN.test(lower)) {
+          hits.push({ path: path.join(dir, ent.name), parse: 'gse-bin', source: 'Goldberg' })
         }
       } else if (ent.isDirectory()) {
         if (SKIP_DIRS.has(lower)) continue
@@ -1160,6 +1235,7 @@ function parserForFile(p) {
   const n = path.basename(p).toLowerCase()
   if (n === 'achievements.json') return parseGoldbergJson
   if (n === 'stats.bin')         return 'sse'
+  if (GSE_BIN.test(n))           return 'gse-bin'
   if (n === 'user_stats.ini')    return parseTenokeIni
   if (n === 'achievement')       return parseRazorText
   if (n === 'achievements.bin' || n === 'achieve.dat') return parseCodexIni
@@ -1313,6 +1389,8 @@ async function scanGameForCrackAchievements(gameId, opts = {}) {
     if (c.parse === 'sse') {
       const buf = safeReadBuf(c.path)
       if (buf) unlocks = parseSseBinary(buf, getSchemaNames())
+    } else if (c.parse === 'gse-bin') {
+      unlocks = readGseBin(c.path, game.install_path)
     } else {
       const text = safeRead(c.path)
       if (text) unlocks = c.parse(text)
@@ -1420,6 +1498,7 @@ async function scanGameForCrackAchievements(gameId, opts = {}) {
 
 // ── Structured diagnosis (powers the "Check achievements" panel) ─────────────
 
+const SILENT_AFTER_SEC = 3600
 async function diagnoseGame(gameId) {
   const gamesQ        = require('../db/queries/games')
   const achievementsQ = require('../db/queries/achievements')
@@ -1460,6 +1539,10 @@ async function diagnoseGame(gameId) {
       if (buf) parsedUnlockCount = parseSseBinary(buf, schemaNames).length
       empty = !buf || buf.length < 8
       kind = parsedUnlockCount > 0 ? 'unlocks' : empty ? 'empty' : 'unknown'
+    } else if (c.parse === 'gse-bin') {
+      // Read, with nothing unlocked in it: the emulator keeps the game's own numbers here too.
+      parsedUnlockCount = readGseBin(c.path, game.install_path).length
+      kind = parsedUnlockCount > 0 ? 'unlocks' : 'stats'
     } else {
       const text = safeRead(c.path)
       if (text) parsedUnlockCount = c.parse(text).length
@@ -1505,6 +1588,11 @@ async function diagnoseGame(gameId) {
     }
   }
 
+  const playedSinceList = goldberg?.listAt
+    ? require('../db/database').getDb().prepare('SELECT COALESCE(SUM(duration_seconds), 0) AS s FROM sessions WHERE game_id = ? AND started_at >= ?')
+      .get(gameId, new Date(goldberg.listAt).toISOString()).s
+    : 0
+
   // Plain-language verdict for the UI.
   let verdict
   if (candidates.some(c => c.parsedUnlockCount > 0)) {
@@ -1522,7 +1610,10 @@ async function diagnoseGame(gameId) {
   }
   else if (!candidates.length) {
     if (!emulator && !configAppIds.length) verdict = 'no-emulator'
-    else verdict = mismatch ? 'appid-mismatch' : 'no-files'
+    else if (mismatch) verdict = 'appid-mismatch'
+    // The list in place, hours played since, and still no file: "unlock something, then check
+    // again" is no answer (the maker's Khazan, 7 h after KoZo wrote its list).
+    else verdict = playedSinceList >= SILENT_AFTER_SEC ? 'emu-silent' : 'no-files'
   }
   else if (mismatch)                                 verdict = 'appid-mismatch'
   else {
@@ -1540,7 +1631,7 @@ async function diagnoseGame(gameId) {
 
   return {
     emulator, storedAppId, configAppIds, mismatch, candidates, verdict,
-    goldberg, deepDirs, crackDir,
+    goldberg, deepDirs, crackDir, playedSinceList,
     installPath: game.install_path || null,
     schemaCount: schemaNames.length,
     runeFilled: runeFill.filled,
@@ -1777,7 +1868,8 @@ function watchGame(gameId) {
   }
 
   const onHit = (fp) => {
-    if (WATCH_NAMES.has(path.basename(fp).toLowerCase())) scheduleScan(gameId, fp)
+    const n = path.basename(fp).toLowerCase()
+    if (WATCH_NAMES.has(n) || GSE_BIN.test(n)) scheduleScan(gameId, fp)
   }
   watcher.on('add', onHit).on('change', onHit)
   // An 'error' emit with no listener is an uncaught main-process exception —
@@ -1907,4 +1999,5 @@ module.exports = {
   // Pure parsers — exported for the standalone test script (scripts/test-parsers.js)
   parseGoldbergJson, parseCodexIni, parseTenokeIni, parseSseBinary, goldbergSaveBases, decodeText,
   iniAchievementRecords, holdsNoEntries, runeListPlan, unixSeconds, parserForFile, fileKind, fillRuneList, parseRazorText,
+  gseBinUnlocks, readGseBin,
 }

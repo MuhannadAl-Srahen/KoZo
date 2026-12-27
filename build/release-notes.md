@@ -5,7 +5,7 @@ A new Big Picture that shows the game's art, a controller that finally goes wher
 New in 2.0.0
 • Big Picture: the game's art fills the screen, sharp on 1440p and 4K, with one shelf of covers under it at a time. Shelves and Grid are still there in Customize.
 • Controller: every page starts on its first game instead of the search box. Left goes to the sidebar, right brings you back to the card you were on, and B puts you back on the game you opened.
-• Achievements: more emulators and file types are read, and a RUNE list that is missing achievements is filled in, so games that never saved an unlock can start to.
+• Achievements: more emulators and file types are read, the newest GSE save file too, and a RUNE list that is missing achievements is filled in, so games that never saved an unlock can start to.
 • Tidy up: KoZo keeps its own folder small. Old picture caches, the installer of a version you already have and a second Start menu entry go away by themselves.
 • Your keys: the keys you save for Steam and other services are now locked by Windows to your own account.
 

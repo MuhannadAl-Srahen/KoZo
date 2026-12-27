@@ -1334,6 +1334,21 @@ app.whenReady().then(async () => {
     await ev(`[...document.querySelectorAll('[role=tab], button')].find(b => /^Achievements/.test(b.innerText.trim()))?.click(); true`); await sleep(700)
     const quiet = await ev(`document.querySelector('[data-ach-silent]')?.textContent || ''`)
     check('Achievements: a no-launcher game whose emulator saved nothing says so', /hasn't saved a single achievement/.test(quiet) && /Mark the ones I got/.test(quiet) && !/[–—]/.test(quiet) && !/crack/i.test(quiet), quiet.slice(0, 300))
+    // Check achievements, with the emulator set up right and two hours played since: a straight
+    // answer, not "unlock something, then check again" (the maker's Khazan).
+    const quietDir = fs.mkdtempSync(path.join(path.dirname(stats), 'quiet-'))
+    fs.mkdirSync(path.join(quietDir, 'steam_settings'))
+    const quietList = path.join(quietDir, 'steam_settings', 'achievements.json')
+    fs.writeFileSync(quietList, JSON.stringify([{ name: 'quiet_a' }, { name: 'quiet_b' }]))
+    fs.utimesSync(quietList, new Date(Date.now() - 86400000), new Date(Date.now() - 86400000))
+    db.prepare('UPDATE games SET install_path = ? WHERE id = ?').run(quietDir, quietId)
+    db.prepare('INSERT INTO sessions (game_id, started_at, ended_at, duration_seconds) VALUES (?, ?, ?, 7200)').run(quietId, new Date(Date.now() - 7300000).toISOString(), new Date(Date.now() - 100000).toISOString())
+    await ev(`[...document.querySelectorAll('[data-ach-silent] button')].find(b => /Check achievements/.test(b.innerText))?.click(); true`)
+    let answer = ''
+    for (let i = 0; i < 40 && !answer; i++) { await sleep(300); answer = await ev(`document.querySelector('[role=dialog]')?.innerText || ''`) }
+    check("Achievements: a copy that never saves them is said plainly, with the hours", /doesn't save its achievements/.test(answer) && /2h/.test(answer) && /Mark the ones I got/.test(answer) && !/[–—]/.test(answer), answer.slice(0, 500))
+    await ev(`[...document.querySelectorAll('[role=dialog] button')].find(b => /^Close$/.test(b.innerText.trim()))?.click(); true`); await sleep(400)
+    db.prepare('DELETE FROM sessions WHERE game_id = ?').run(quietId)
     const quietAch = db.prepare("SELECT id FROM achievements WHERE game_id = ? AND steam_api_name = 'quiet_a'").get(quietId).id
     await ev(`document.querySelector('[data-ach-silent] [data-claim-start]')?.click(); true`); await sleep(300)
     await ev(`document.querySelector('[data-claim-pick="${quietAch}"]')?.click(); true`); await sleep(200)

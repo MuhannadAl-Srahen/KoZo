@@ -86,14 +86,29 @@ console.log('\nparseGoldbergJson')
     mk('ProgramData/Steam/777/achievements.ini', '')
     mk('Game/steam_settings/configs.user.ini', '[user::saves]\nlocal_save_path=./mysaves\n')
     mk('AppData/Steam/RUNE/777/achievements.ini', '[A]\nAchieved=1\n')
+    // GSE's Steam-format file alone, its JSON turned off, and names only in the game's own settings.
+    const kv = require('../electron/services/binaryKV')
+    const gse = mk('AppData/GSE Saves/777/UserGameStats_123_777.bin', kv.encodeBinaryKV({ cache: { crc: 0, PendingChanges: 1, 2: { data: 0b101, pendingbits: 0b101, AchievementTimes: { 0: 1766000000, 2: 1766000060 } }, 5: { data: 7 } } }))
+    mk('AppData/GSE Saves/777/UserGameStats_123_888.bin', 'another game')
+    mk('Game/steam_settings/UserGameStatsSchema_777.bin', kv.encodeBinaryKV({ 777: { stats: { 2: { type: 'ACHIEVEMENTS', bits: { 0: { name: 'ACH_A', bit: 0 }, 1: { name: 'ACH_B', bit: 1 }, 2: { name: 'ACH_C', bit: 2 } } } } } }))
     const env = { PUBLIC: process.env.PUBLIC, PROGRAMDATA: process.env.PROGRAMDATA, APPDATA: process.env.APPDATA }
     process.env.PUBLIC = path.join(tmp, 'Public'); process.env.PROGRAMDATA = path.join(tmp, 'ProgramData'); process.env.APPDATA = path.join(tmp, 'AppData')
-    let paths = []
-    try { paths = cw.buildCandidates({ steam_app_id: 777, install_path: path.join(tmp, 'Game') }).map(c => c.path.toLowerCase()) } finally {
+    let paths = [], fromBin = [], ownList = null, found = []
+    try {
+      const cands = cw.buildCandidates({ steam_app_id: 777, install_path: path.join(tmp, 'Game') })
+      paths = cands.map(c => c.path.toLowerCase())
+      found = cands.filter(c => c.parse === 'gse-bin').map(c => path.basename(c.path))
+      fromBin = cw.readGseBin(gse, path.join(tmp, 'Game'))
+      ownList = cw.inspectGoldberg(path.join(tmp, 'Game'))
+    } finally {
       process.env.PUBLIC = env.PUBLIC; process.env.PROGRAMDATA = env.PROGRAMDATA; process.env.APPDATA = env.APPDATA
       fsx.rmSync(tmp, { recursive: true, force: true })
     }
     const has = (rel) => paths.includes(path.join(tmp, rel).toLowerCase())
+    check("GSE's Steam-format file is found, only this game's", found.join() === 'UserGameStats_123_777.bin', found.join())
+    check('GSE: its unlocks, named by the schema beside the emulator', fromBin.map(u => `${u.name}:${u.unlocktime}`).join() === 'ACH_A:1766000000,ACH_C:1766000060', JSON.stringify(fromBin))
+    check('GSE: with its own schema there, KoZo writes no list of its own', ownList?.hasAchList === true, JSON.stringify(ownList))
+    check("emulators: SKIDROW's SteamEmu folder, SmartSteamEmu's User folder, RLE, EA", [/skidrow.777.steamemu.userstats.achiev\.ini$/, /smartsteamemu.777.user.achievements\.ini$/, /smartsteamemu.777.user.stats\.bin$/, /rle.777.achievements\.ini$/, /achievement_watcher.777.achievements\.ini$/].every(re => paths.some(p => re.test(p))))
     check('emulators: any release group under Public Documents\\Steam', has('Public/Documents/Steam/NEWGROUP/777/achievements.ini'))
     check('emulators: any group under ProgramData\\Steam, its stats folder too', has('ProgramData/Steam/3DMGAME/777/stats/achievements.ini'))
     check('emulators: an app id folder is not taken for a group', !paths.some(p => p.includes(path.join('steam', '777', '777').toLowerCase())))
@@ -112,6 +127,14 @@ console.log('\nparseGoldbergJson')
   check('an explicit Achieved=0 still wins over a full counter', !cw.parseCodexIni('[ACH_P]\nAchieved=0\nCurProgress=10\nMaxProgress=10\n').length)
   const timed = cw.parseCodexIni('[ACH_T]\nUnlockTime=1700000400\n[ACH_Z]\nUnlockTime=0\n')
   check('a time and no state key is the unlock (RLD! without State, Steamworks Fix)', timed.length === 1 && timed[0].name === 'ACH_T', JSON.stringify(timed))
+  const kv2 = require('../electron/services/binaryKV')
+  const bin = kv2.encodeBinaryKV({ cache: { 3: { data: 1 | (1 << 31), AchievementTimes: { 31: 1766000000 } } } })
+  const viaList = cw.gseBinUnlocks(bin, { list: [{ name: 'L_0', _group: '3', _bit: '0' }, { name: 'L_31', _group: 3, _bit: 31 }, { name: 'L_1', _group: '3', _bit: '1' }, { name: 'plain' }] })
+  check('GSE: names from the emulator\'s list, the last bit too, no time is 0', viaList.map(u => `${u.name}:${u.unlocktime}`).join() === 'L_0:0,L_31:1766000000', JSON.stringify(viaList))
+  check('GSE: a half-written file or no names gives nothing, never a guess', !cw.gseBinUnlocks(bin.subarray(0, 20), { list: [{ name: 'L_0', _group: '3', _bit: '0' }] }).length && !cw.gseBinUnlocks(bin).length)
+  check('GSE: a change to that file is read, Steam\'s schema is not', cw.parserForFile('C:\\x\\UserGameStats_1_2.bin') === 'gse-bin' && cw.parserForFile('C:\\x\\UserGameStatsSchema_2.bin') === null)
+  const tu = cw.parseCodexIni('[ACH_O]\nAchieved=true\nTimeUnlocked=1766000000\n')
+  check('OnlineFix: TimeUnlocked is the time', tu[0]?.unlocktime === 1766000000, JSON.stringify(tu))
   const razor = cw.parseRazorText('ACH_A 1 1700000500\r\nACH_B 0 0\nnot a line\n')
   check('RAZOR1911: "<name> <0|1> <time>" lines', razor.length === 1 && razor[0].name === 'ACH_A' && razor[0].unlocktime === 1700000500, JSON.stringify(razor))
 }
