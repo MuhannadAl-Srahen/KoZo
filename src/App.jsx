@@ -35,6 +35,7 @@ import SuggestionCard from './components/prompts/SuggestionCard'
 import KeptOnListPrompt from './components/prompts/KeptOnListPrompt'
 import QuickSearch from './components/layout/QuickSearch'
 import GamepadHints from './components/bigpicture/GamepadHints'
+import OnScreenKeyboard from './components/ui/OnScreenKeyboard'
 
 // Controller navigation — must live under the router so useNavigate works.
 // Set up once: `navigate` changes on every route change under HashRouter, and
@@ -296,6 +297,7 @@ export default function App() {
         {restoreOffer && <RestoreOffer found={restoreOffer.found} drive={restoreOffer.drive} onOffer={showDriveOffer} onClose={() => { walkthroughAfterOffer.current = false; setRestoreOffer(null); setShowOnboarding(true) }} />}
         {driveOffer && <DriveOffer offer={driveOffer} onClose={() => { setDriveOffer(null); if (walkthroughAfterOffer.current) { walkthroughAfterOffer.current = false; setShowOnboarding(true) } }} />}
         {rateGame && <RateGameModal game={rateGame} onClose={() => setRateGame(null)} />}
+        <OnScreenKeyboard />
         <GamepadHints />
         {playable && <MakePlayableModal games={playable} onClose={() => setPlayable(null)} />}
       </HashRouter>

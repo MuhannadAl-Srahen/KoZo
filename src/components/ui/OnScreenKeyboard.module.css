@@ -1,22 +1,34 @@
+/* Over windows and open lists, since it types into both; the hint bar stays above it. */
 .backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: calc(var(--z-popover) + 5);
   display: flex;
   align-items: flex-end;
   justify-content: center;
   padding-bottom: clamp(70px, 10vh, 120px);
-  background: linear-gradient(0deg, rgba(8, 8, 14, 0.85), rgba(8, 8, 14, 0.2) 60%);
+  background: linear-gradient(0deg, rgba(8, 8, 14, 0.7), rgba(8, 8, 14, 0) 60%);
 }
 .panel {
+  --key-bg: var(--neutral-bg);
+  --key-border: var(--border);
+  --key-text: var(--text-primary);
   display: flex;
   flex-direction: column;
   gap: 16px;
   padding: clamp(14px, 1.6vw, 26px);
   border-radius: 22px;
-  background: rgba(18, 18, 30, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--surface-2);
+  border: 1px solid var(--border-accent-soft);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+/* Big Picture is dark in every theme. */
+:global(html[data-bigpicture]) .panel {
+  --key-bg: rgba(255, 255, 255, 0.06);
+  --key-border: rgba(255, 255, 255, 0.1);
+  --key-text: #fff;
+  background: rgba(18, 18, 30, 0.96);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 .field {
   display: flex;
@@ -25,13 +37,15 @@
   height: clamp(44px, 5vh, 60px);
   padding: 0 18px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--key-bg);
   border: 1px solid var(--ab);
   font-size: clamp(18px, 1.4vw, 26px);
   font-weight: 700;
-  color: #fff;
+  color: var(--key-text);
 }
-.placeholder { color: rgba(255, 255, 255, 0.4); font-weight: 600; }
+/* A long text keeps its end, where you're typing, in view. */
+.text { display: flex; justify-content: flex-end; max-width: clamp(480px, 42vw, 700px); overflow: hidden; white-space: pre; }
+.placeholder { opacity: 0.5; font-weight: 600; }
 .caret { width: 2px; height: 1.1em; background: var(--a); animation: caretBlink 1s steps(1) infinite; }
 @keyframes caretBlink { 50% { opacity: 0; } }
 .keys { display: flex; flex-direction: column; gap: 8px; }
@@ -45,15 +59,16 @@
   gap: 8px;
   padding: 0 10px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  border: 1px solid var(--key-border);
+  background: var(--key-bg);
+  color: var(--key-text);
   font: inherit;
   font-size: clamp(16px, 1.2vw, 22px);
   font-weight: 700;
   cursor: pointer;
 }
+.wide { padding: 0 clamp(14px, 1.4vw, 24px); }
+.on { border-color: var(--a); color: var(--a); }
+.done { background: color-mix(in srgb, var(--a) 30%, var(--key-bg)); }
 .key:hover, .key[data-gpfocus] { background: var(--a); color: var(--accent-ink); border-color: var(--a); }
 .key[data-gpfocus] { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--a) 40%, transparent); }
-.wide { padding: 0 clamp(16px, 1.6vw, 28px); }
-.done { background: color-mix(in srgb, var(--a) 30%, rgba(255, 255, 255, 0.06)); }

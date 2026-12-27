@@ -98,6 +98,8 @@
 }
 .search:focus-within { border-color: var(--a); color: #fff; }
 .search input { flex: 1; min-width: 0; border: none; outline: none; background: none; color: #fff; font: inherit; font-size: clamp(14px, 1.05vw, 19px); }
+.search:has(input[data-gpfocus]) { border-color: var(--a); box-shadow: 0 0 0 3px color-mix(in srgb, var(--a) 40%, transparent); }
+.search input[data-gpfocus] { box-shadow: none; }
 .search input::placeholder { color: rgba(255, 255, 255, 0.5); }
 .level {
   display: inline-flex;

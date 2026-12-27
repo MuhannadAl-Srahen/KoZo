@@ -2293,11 +2293,89 @@ app.whenReady().then(async () => {
   check('controller: X opens the card menu', await ev(`!!document.querySelector('[role=menu]')`))
   await tap(1)    // B
   check('controller: B closes the menu', await ev(`!document.querySelector('[role=menu]')`))
+  // Dropdowns, typing, sliders and ratings (the maker: a sort's list had no ring in it, the search
+  // box brought no keyboard, and a row looked hovered with nothing on it).
+  {
+    const shot = async (name) => { if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, name + '.png'), (await wc.capturePage()).toPNG()) }
+    const sort = () => ev(`(() => { const l = document.querySelector('[role=listbox]'); const f = document.querySelector('[data-gpfocus]'); return { open: !!l, ring: f?.textContent || f?.tagName || '', inList: !!l && !!f && l.contains(f), lit: l ? [...l.querySelectorAll('[role=option]')].filter(o => getComputedStyle(o).boxShadow !== 'none').length : 0, value: document.querySelector('.app-main button[aria-haspopup=listbox]').textContent } })()`)
+    await go('#/', 800)
+    // Up from the first card into the toolbar, then along it to the sort.
+    await tap(12)
+    for (let i = 0; i < 12 && !(await ev(`document.querySelector('[data-gpfocus]')?.getAttribute('aria-haspopup') === 'listbox'`)); i++) await tap(i < 3 ? 12 : i < 8 ? 15 : 14)
+    const onSort = await ev(`document.querySelector('[data-gpfocus]')?.getAttribute('aria-haspopup') === 'listbox'`)
+    const at = await hash()
+    await tap(0)
+    const d0 = await sort(); await shot('pad-dropdown')
+    check('controller: a dropdown opens with the ring on its chosen row, one row lit', onSort && d0.inList && d0.ring === d0.value && d0.lit === 1, JSON.stringify({ onSort, d0 }))
+    await tap(13)
+    const d1 = await sort()
+    check('controller: down stays in the dropdown', d1.inList && d1.ring !== d0.ring && d1.lit === 1, JSON.stringify(d1))
+    await tap(1)
+    const d2 = await sort()
+    check('controller: B closes only the dropdown', !d2.open && (await hash()) === at && d2.ring === d0.value, JSON.stringify(d2))
+    await tap(0); await tap(13); await tap(0)
+    const d3 = await sort()
+    check('controller: A picks the row, and the ring is back on the dropdown', !d3.open && d3.value === d1.ring && d3.ring === d1.ring, JSON.stringify([d1, d3]))
+
+    const kb = () => ev(`(() => { const p = document.querySelector('[data-osk-panel]'); const f = document.querySelector('[data-gpfocus]'); return { open: !!p, inside: !!p && !!f && p.contains(f), ring: f?.textContent || f?.placeholder || '', box: document.querySelector('.app-main input[aria-label="Search games"]')?.value, cards: document.querySelectorAll('.app-main [data-game-id]').length } })()`)
+    const all = (await kb()).cards
+    await tap(3)
+    const k0 = await kb()
+    check('controller: Y on the search opens the keyboard', k0.open && k0.inside, JSON.stringify(k0))
+    await tap(0); await tap(15); await tap(0)
+    const k1 = await kb(); await shot('pad-keyboard')
+    check('controller: the keys type, and the page filters behind them', k1.box === 'qw' && k1.cards < all, JSON.stringify([all, k1]))
+    await tap(2); await tap(3); await tap(4); await tap(0)
+    const k2 = await kb()
+    check('controller: X deletes, Y is a space, LB is capitals', k2.box === 'q W', JSON.stringify(k2))
+    await tap(2); await tap(2); await tap(2); await tap(1)
+    const k3 = await kb()
+    check('controller: B closes the keyboard, and the ring is on the box', !k3.open && k3.box === '' && k3.cards === all && /search/i.test(k3.ring) && (await hash()) === at, JSON.stringify(k3))
+    await tap(0)
+    check('controller: A on the search box opens the keyboard too', (await kb()).open)
+    await tap(1)
+
+    // Along the toolbar to the card size slider.
+    for (let i = 0; i < 9 && !(await ev(`!!document.querySelector('[data-card-size][data-gpfocus]')`)); i++) await tap(15)
+    const size = () => ev(`({ on: !!document.querySelector('[data-card-size][data-gpfocus]'), v: Number(document.querySelector('[data-card-size]').value) })`)
+    const s0 = await size()
+    await tap(0); await tap(14); await tap(14)
+    const s1 = await size()
+    await tap(15); await tap(15); await tap(1)
+    const s2 = await size(), sAt = await hash()
+    await tap(14)
+    const s3 = await size()
+    check('controller: A takes a slider, left and right move it, B lets it go', s0.on && s1.v < s0.v && s2.on && s2.v > s1.v && sAt === at && s3.v === s2.v && !s3.on, JSON.stringify([s0, s1, s2, s3]))
+
+    await ev(`window.dispatchEvent(new Event('kozo:quick-search')); true`); await sleep(400)
+    await tap(0)
+    const q0 = await kb()
+    await tap(1); await sleep(200)
+    const q1 = await ev(`!!document.querySelector('[aria-label="Quick search"]')`)
+    await tap(1)
+    check('controller: Quick search types with the keyboard, and B closes one, then the other', q0.open && q1 && !(await ev(`!!document.querySelector('[aria-label="Quick search"]')`)), JSON.stringify([q0, q1]))
+
+    // A on a score gives that score (it always gave 1: a controller's press has no place on the bar).
+    wc.send('game:finished', { id: Number(on.slice(5)), name: 'Smoke rating' }); await sleep(600)
+    const scoreAt = () => ev(`document.querySelector('[data-gpfocus][role=radio]')?.textContent || ''`)
+    for (let i = 0; i < 6 && !(await scoreAt()); i++) await tap(13)
+    for (let i = 0; i < 3; i++) await tap(15)
+    const aimed = await scoreAt()
+    await tap(0); await shot('pad-rating')
+    const given = await ev(`document.querySelector('[role=radio][aria-checked=true]')?.textContent || ''`)
+    await tap(1)
+    check('controller: rating a game gives the score under the ring', Number(aimed) > 1 && given === aimed, `${aimed} gave ${given}`)
+
+    // Nothing under a resting mouse looks hovered while the controller is used.
+    check('controller: a resting mouse hovers nothing', await ev(`document.elementFromPoint(400, 400) === document.documentElement`))
+  }
   // Big Picture: the first press moved twice, B lost your place, and B in a search left it.
   {
     const bpDb = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
-    const was = bpDb.prepare('SELECT id, is_installed FROM games').all()
-    bpDb.prepare('UPDATE games SET is_installed = 1').run()
+    const was = bpDb.prepare('SELECT id, is_installed, last_played_at FROM games').all()
+    // Every game on the first shelf: after the parts before this one it held a single game, and
+    // Right rightly stops at a row's end (2.0.0's first run on GitHub failed on it).
+    bpDb.prepare("UPDATE games SET is_installed = 1, last_played_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || id || ' minutes')").run()
     await go('#/big', 2500)
     let first = await ringOn()
     if (first === 'none') { await tap(13); first = await ringOn() }
@@ -2308,7 +2386,7 @@ app.whenReady().then(async () => {
     await tap(0); await sleep(500)
     const inGame = await hash()
     await tap(1); await sleep(500)
-    check('controller: B from a game in Big Picture goes back to its card', second !== first && /game=/.test(inGame) && (await ringOn()) === second, `${second} -> ${inGame} -> ${await ringOn()}`)
+    check('controller: B from a game in Big Picture goes back to its card', second !== first && /game=/.test(inGame) && (await ringOn()) === second, `${first}, ${second} -> ${inGame} -> ${await ringOn()}`)
     await tap(3); await sleep(400)
     const typing = await ev(`!!document.querySelector('[role=dialog][aria-label="Keyboard"]')`)
     await tap(1); await tap(1); await sleep(500)

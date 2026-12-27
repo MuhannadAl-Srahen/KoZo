@@ -97,6 +97,14 @@ select:focus-visible {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--a) 16%, transparent), 0 0 18px color-mix(in srgb, var(--a) 30%, transparent);
   transition: outline-offset 0.15s ease, box-shadow 0.15s ease;
 }
+/* A search box's own edge takes the ring, like its focus ring above: on the bare input it was a
+   second rectangle inside the box. */
+.hasRing:has(> :is(input, textarea)[data-gpfocus]) {
+  outline: 2px solid var(--a);
+  outline-offset: 0;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--a) 16%, transparent), 0 0 18px color-mix(in srgb, var(--a) 30%, transparent);
+}
+.hasRing > :is(input, textarea)[data-gpfocus] { outline: none; box-shadow: none; }
 /* Cards and rows: the ring is drawn INSIDE the edge, so a scroll panel can
    never cut it (the old outside ring plus a 3% scale-up was clipped at the
    top of every grid), and the card keeps its own shadow. Components zoom
@@ -108,6 +116,9 @@ select:focus-visible {
   outline-offset: -3px;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--a) 35%, transparent), 0 0 26px color-mix(in srgb, var(--a) 42%, transparent);
 }
+/* The mouse rests somewhere while a controller drives KoZo, and whatever is under it looked hovered
+   beside the ring. This takes the mouse until it moves (gamepadNav then drops data-gamepad). */
+html[data-gamepad]::after { content: ''; position: fixed; inset: 0; z-index: 2147483647; cursor: none; }
 html[data-gamepad] .app-main { scroll-behavior: smooth; }
 /* Scrolling to the ring leaves room for the hint bar (GamepadHints) at the
    bottom and a little air at the top, so the focused card is never under it. */

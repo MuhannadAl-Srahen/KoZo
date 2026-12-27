@@ -12,7 +12,6 @@ import ContextMenu from '../components/ui/ContextMenu'
 import InfoModal from '../components/ui/InfoModal'
 import PickForMeModal from '../components/modals/PickForMeModal'
 import RateGameModal from '../components/modals/RateGameModal'
-import OnScreenKeyboard from '../components/bigpicture/OnScreenKeyboard'
 import AchImg from '../components/ui/AchImg'
 import { ratingColor } from '../components/ui/RatingPicker'
 import { setZoomLock, useAppearance, DEFAULT_BIG_PICTURE } from '../context/AppearanceContext'
@@ -284,7 +283,6 @@ export default function BigPicture() {
   // Its own size, whatever the app's UI scale (zoomed again by that, the page overflowed).
   useEffect(() => { setZoomLock(tvZoom); return () => setZoomLock(null) }, [])
   const [query, setQuery] = useState('')
-  const [keyboard, setKeyboard] = useState(false)   // on-screen keyboard (controller search)
   const [installedOnly, setInstalledOnly] = useState(() => { try { return localStorage.getItem(LIBRARY_KEY) !== 'all' } catch { return true } })
   const pickLibrary = (only) => { setInstalledOnly(only); try { localStorage.setItem(LIBRARY_KEY, only ? 'installed' : 'all') } catch {} }
   const [ctx, setCtx] = useState(null)
@@ -587,10 +585,8 @@ export default function BigPicture() {
             <IconSearch size={20} />
             <input ref={searchRef} type="search" placeholder="Search games" value={query}
               onChange={e => { setQuery(e.target.value); if (e.target.value) setTab('library') }} aria-label="Search games"
-              onFocus={(e) => {
-                // A controller can't type: Y (or A on the box) opens the on-screen keyboard.
-                if (document.documentElement.hasAttribute('data-gamepad')) { e.target.blur(); setTab('library'); setKeyboard(true) }
-              }} />
+              // With a controller the on-screen keyboard opens over it: what it finds is on the Library tab.
+              onFocus={() => { if (document.documentElement.hasAttribute('data-gamepad')) setTab('library') }} />
           </label>
         )}
         {level != null && <span className={s.level}>Level {level}</span>}
@@ -711,7 +707,6 @@ export default function BigPicture() {
         />
       )}
       {msg && <InfoModal {...msg} onClose={() => setMsg(null)} />}
-      {keyboard && <OnScreenKeyboard value={query} onChange={setQuery} onClose={() => setKeyboard(false)} />}
       {customizing && <BigPictureCustomize onClose={() => setCustomizing(false)} />}
     </div>
   )

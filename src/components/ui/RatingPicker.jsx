@@ -15,7 +15,8 @@ export function ratingColor(n) {
   return `hsl(${Math.round(((n - 1) / 9) * 130)} 75% 52%)`
 }
 
-export default function RatingPicker({ value, onChange }) {
+// `padStart`: a window that is only about the score has the controller's ring start in the middle of it.
+export default function RatingPicker({ value, onChange, padStart = false }) {
   const [hover, setHover] = useState(null)
   const bar = useRef(null)
   const shown = hover ?? value
@@ -40,7 +41,8 @@ export default function RatingPicker({ value, onChange }) {
         aria-label="Rating from 1 to 10"
         onMouseMove={(e) => { const n = pointAt(e.clientX); if (n !== hover) setHover(n) }}
         onMouseLeave={() => setHover(null)}
-        onClick={(e) => onChange(pointAt(e.clientX))}
+        // A click with no mouse behind it (a controller's A, detail 0) has no x: it always gave 1.
+        onClick={(e) => onChange(e.detail ? pointAt(e.clientX) : Number(e.target.closest('[role="radio"]')?.textContent) || value)}
       >
         {Array.from({ length: 10 }, (_, i) => i + 1).map(n => (
           <button
@@ -48,6 +50,7 @@ export default function RatingPicker({ value, onChange }) {
             type="button"
             role="radio"
             aria-checked={value === n}
+            data-gpautofocus={padStart && n === (value || 5) ? '' : undefined}
             aria-label={`${n}, ${RATING_WORDS[n]}`}
             className={`${s.seg} ${shown && n <= shown ? s.segOn : ''} ${value === n && hover == null ? s.segPicked : ''}`}
             style={shown && n <= shown ? { '--sc': ratingColor(shown) } : undefined}

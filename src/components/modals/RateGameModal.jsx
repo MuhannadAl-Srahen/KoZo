@@ -77,7 +77,7 @@ export default function RateGameModal({ game, onClose }) {
         </div>
       </div>
       <div className={s.ask}>How would you rate it?</div>
-      <RatingPicker value={rating} onChange={setRating} />
+      <RatingPicker value={rating} onChange={setRating} padStart />
     </Modal>
   )
 }

@@ -4,7 +4,8 @@
 //                        sidebar are two areas: up / down stay in theirs, left at the page's edge
 //                        goes to the sidebar (on the page you're on), right comes back to where
 //                        you were. A page opens with the ring on its first card, not its toolbar.
-//   A                  : select (a text field gets focus)
+//   A                  : select (a text field opens the on-screen keyboard, a slider is then moved
+//                        with left / right until A or B)
 //   B                  : close the open menu or dialog, else go back
 //   B held             : back to your game (KoZo minimizes, Windows hands the game the screen)
 //   X                  : options (the focused card's right-click menu)
@@ -64,6 +65,9 @@ let _pageSpot = null           // where the ring was on the page before it went 
 let _wantStart = 0             // until when a page that just opened gets the ring by itself
 let _hash = ''                 // the page the ring was last looked for on
 let _scrolled = false          // the page scrolled on its own since the ring last moved
+const _spots = new WeakMap()   // menu or dialog -> where its ring was, for when one over it closes
+let _slider = null             // the slider left / right are moving
+let _deleteAt = 0              // when a held X deletes the next letter
 
 function connected() {
   try {
@@ -81,7 +85,8 @@ function pickPad() {
 
 // The hint bar (components/bigpicture/GamepadHints.jsx) follows this.
 function announce() {
-  const kind = !_scopeEl ? 'page' : _scopeEl.getAttribute('role') === 'menu' ? 'menu' : 'dialog'
+  const kind = _slider ? 'slider' : !_scopeEl ? 'page' : isKeyboard(_scopeEl) ? 'keyboard'
+    : _scopeEl.getAttribute('role') === 'dialog' ? 'dialog' : 'menu'
   window.dispatchEvent(new CustomEvent('kozo:gamepad', { detail: { active: _active, scope: kind } }))
 }
 
@@ -126,11 +131,16 @@ function setFocus(el) {
   try { el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }) } catch {}
 }
 
-// The open menu (its flyout first) or the top dialog; null for the page.
+const isKeyboard = (el) => !!el?.matches('[data-osk-panel]')
+
+// The on-screen keyboard, the open menu (its flyout first), or the top dialog or open dropdown
+// (both go at the end of <body>, so the last one is on top); null for the page.
 function currentScope() {
+  const keyboard = document.querySelector('[data-osk-panel]')
+  if (keyboard) return keyboard
   const menus = document.querySelectorAll('[role="menu"]')
   if (menus.length) return menus[menus.length - 1]
-  const dialogs = document.querySelectorAll('[role="dialog"]')
+  const dialogs = document.querySelectorAll('[role="dialog"], [data-gpdropdown]')
   if (dialogs.length) return dialogs[dialogs.length - 1]
   return null
 }
@@ -158,13 +168,17 @@ function syncScope() {
   const scope = currentScope()
   if (scope === _scopeEl) return
   if (!_scopeEl) _pageEl = _focused
+  else if (_focused) _spots.set(_scopeEl, _focused)
   _scopeEl = scope
+  _slider = null
   announce()
   if (!_active) return
   if (scope) {
     const t = visibleTargets()
-    setFocus(t.find(el => el.matches('[data-gpautofocus]')) ||
-      t.find(el => el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true') || t[0] || null)
+    const spot = _spots.get(scope)   // back in a window something had opened over
+    setFocus(t.find(el => el === spot) || t.find(el => el.matches('[data-gpautofocus]')) ||
+      t.find(el => el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true') ||
+      t.find(el => !/^close/i.test(el.getAttribute('aria-label') || '')) || t[0] || null)   // not on a window's X
   } else if (!_focused || !document.contains(_focused)) {
     // Closed: back to the card it was opened from, not to the top of the page.
     if (_pageEl && document.contains(_pageEl) && isShown(_pageEl)) setFocus(_pageEl)
@@ -447,8 +461,9 @@ function justReleased(gp, index) {
 // held combo (the "open KoZo" wake combos LB + RB + Menu and View + Menu).
 let _chord = false
 
+// Sent from inside what's open, so one that listens on itself (Quick search) hears it too.
 function pressEscape() {
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+  (_scopeEl && document.contains(_scopeEl) ? _scopeEl : document).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
 }
 
 // B held: KoZo steps aside. Minimizing gives the screen back to the window that was in
@@ -461,14 +476,51 @@ function backToGame() {
 
 function activate() {
   if (!_focused || !document.contains(_focused)) { moveFocus('down'); return }
-  const tag = _focused.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') { _focused.focus(); return }
+  if (isTextField(_focused)) { typeIn(_focused); return }
+  if (_focused.matches('input[type="range"]')) { _slider = _focused; announce(); return }
   if (_focused.dataset.gameId) _openedOn.set(location.hash, { id: _focused.dataset.gameId, row: rowName(_focused) })
   // A card's own click target (cover button) when it marks one.
   const inner = _focused.matches('[data-gpnav]') ? _focused.querySelector('[data-gpclick]') : null
   const link = inApp() && _focused.matches('aside a[href]')
   ;(inner || _focused).click()
   if (link) openPage()   // on to the page it opened
+  else setTimeout(typeInOpened, 150)
+}
+
+const isTextField = (el) => !!el?.matches('textarea, input:not([type="range"], [type="checkbox"], [type="radio"], [type="file"], [type="color"], [type="button"], [type="submit"])')
+
+// A controller has no letters: the field takes the focus and the on-screen keyboard
+// (components/ui/OnScreenKeyboard.jsx) types into it.
+function typeIn(el) {
+  setFocus(el)
+  el.focus({ preventScroll: true })
+  window.dispatchEvent(new CustomEvent('kozo:pad-type', { detail: { el } }))
+}
+// Rename and Add a note put a field in the button's place, ready to type in. A window that opened
+// is left alone: its first field having the focus doesn't mean you want to type.
+function typeInOpened() {
+  const el = document.activeElement
+  if (_active && !isKeyboard(_scopeEl) && el !== _focused && isTextField(el) && currentScope() === _scopeEl) typeIn(el)
+}
+const pressKey = (name) => _scopeEl.querySelector(`[data-osk="${name}"]`)?.click()
+
+function moveSlider(dir) {
+  const min = Number(_slider.min || 0), max = Number(_slider.max || 100), step = Number(_slider.step) || 1
+  // About 20 presses from end to end, in whole steps.
+  const by = Math.max(1, Math.round((max - min) / 20 / step)) * step * (dir === 'left' ? -1 : 1)
+  const value = Math.min(max, Math.max(min, Number(_slider.value) + by))
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(_slider, String(value))
+  _slider.dispatchEvent(new Event('input', { bubbles: true }))
+}
+function leaveSlider() { _slider = null; announce() }
+
+// A direction: the slider being moved takes left and right, anything else moves the ring.
+function steer(dir) {
+  if (_slider && document.contains(_slider)) {
+    if (dir === 'left' || dir === 'right') { moveSlider(dir); return }
+    leaveSlider()
+  }
+  moveFocus(dir)
 }
 
 // A page is opening: the ring goes to its first card as soon as there is one.
@@ -506,7 +558,7 @@ function goBack() {
 
 function focusSearch() {
   const box = document.querySelector('.app-main input[type="search"], .app-main input[placeholder^="Search" i], [data-bigpicture-root] input[type="search"]')
-  if (box) { setFocus(box); box.focus() }
+  if (box) typeIn(box)
 }
 
 function cycleSidebar(step) {
@@ -559,6 +611,7 @@ function poll() {
   const gp = pickPad()
   if (!gp) return
   syncScope()
+  if (_slider && _slider !== _focused) leaveSlider()   // the ring went elsewhere (a page change)
 
   // A direction already held only showed the ring: it must not move it too. The first press used to
   // do both, so it skipped the first game.
@@ -577,10 +630,10 @@ function poll() {
   if (dir) {
     if (dir !== _heldDir) {
       _heldDir = dir
-      moveFocus(dir)
+      steer(dir)
       _nextRepeatAt = now + FIRST_REPEAT_MS
     } else if (now >= _nextRepeatAt) {
-      moveFocus(dir)
+      steer(dir)
       _nextRepeatAt = now + REPEAT_MS
     }
   } else {
@@ -590,7 +643,8 @@ function poll() {
   const ry = gp.axes?.[3] ?? 0
   if (Math.abs(ry) > SCROLL_DEADZONE) scrollBy(ry * SCROLL_SPEED)
 
-  if (justPressed(gp, B.A)) activate()
+  const keyboard = isKeyboard(_scopeEl)
+  if (justPressed(gp, B.A)) { if (_slider) leaveSlider(); else activate() }
   if (justPressed(gp, B.B)) { _bDownAt = now; _bFired = false }
   if (_bDownAt && !_bFired && gp.buttons[B.B]?.pressed && now - _bDownAt >= B_HOLD_MS) {
     _bFired = true
@@ -598,12 +652,19 @@ function poll() {
   }
   if (justReleased(gp, B.B)) {
     if (_bDownAt && !_bFired) {
-      if (_scopeEl) pressEscape()
+      if (_slider) leaveSlider()
+      else if (keyboard) window.dispatchEvent(new CustomEvent('kozo:pad-type-done'))
+      else if (_scopeEl) pressEscape()
       else goBack()
     }
     _bDownAt = 0; _bFired = false
   }
-  if (justPressed(gp, B.X)) openOptions()
+  if (keyboard) {
+    if (justPressed(gp, B.X)) { pressKey('delete'); _deleteAt = now + FIRST_REPEAT_MS }
+    else if (gp.buttons[B.X]?.pressed && now >= _deleteAt) pressKey('delete')
+    if (justPressed(gp, B.Y)) pressKey('space')
+    if (justPressed(gp, B.LB)) pressKey('shift')
+  } else if (justPressed(gp, B.X)) openOptions()
   if (justPressed(gp, B.Y) && !_scopeEl) focusSearch()
   const held = (i) => !!gp.buttons[i]?.pressed
   const heldCount = [B.LB, B.RB, B.MENU, B.VIEW].filter(held).length
@@ -641,7 +702,14 @@ export function initGamepadNav({ navigate, onBigPicture }) {
   const onDisconnect = () => { if (!connected()) { stopPolling(); clearFocus(); setActive(false); _padSeen = false } }
   // Real mouse or keyboard input hides the ring and the hint bar. Our own
   // synthetic Escape / contextmenu events are untrusted and don't count.
-  const onHumanInput = (e) => { if (!e.isTrusted) return; clearFocus(); setActive(false) }
+  // Keys that type nothing don't count either: a screenshot shortcut hid the ring it was taken for.
+  const SILENT_KEYS = new Set(['Meta', 'Shift', 'Control', 'Alt', 'PrintScreen'])
+  const onHumanInput = (e) => {
+    if (!e.isTrusted || SILENT_KEYS.has(e.key)) return
+    _slider = null
+    clearFocus()
+    setActive(false)
+  }
   // Chromium sends a trusted "fake" mousemove whenever the page scrolls or
   // reflows under a still cursor (which moving the ring does), so only a real
   // movement of a few pixels counts.
@@ -707,6 +775,7 @@ export function initGamepadNav({ navigate, onBigPicture }) {
   window.addEventListener('gamepaddisconnected', onDisconnect)
   window.addEventListener('mousemove', onMouseMove, { passive: true })
   window.addEventListener('mousedown', onHumanInput, { passive: true })
+  window.addEventListener('wheel', onHumanInput, { passive: true })
   window.addEventListener('keydown', onHumanInput, { passive: true })
   document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('blur', onHidden)
@@ -725,6 +794,7 @@ export function initGamepadNav({ navigate, onBigPicture }) {
     window.removeEventListener('gamepaddisconnected', onDisconnect)
     window.removeEventListener('mousemove', onMouseMove)
     window.removeEventListener('mousedown', onHumanInput)
+    window.removeEventListener('wheel', onHumanInput)
     window.removeEventListener('keydown', onHumanInput)
     document.removeEventListener('visibilitychange', onVisibilityChange)
     window.removeEventListener('blur', onHidden)

@@ -10,6 +10,7 @@ New in 2.0.0
 • Your keys: the keys you save for Steam and other services are now locked by Windows to your own account.
 
 Fixed in 2.0.0
+• Controller: an on-screen keyboard opens on every search and text box, and dropdowns, sliders and the 1 to 10 rating now work with it.
 • Controller: the first press moved twice, closing a menu lost your place, and B in a search threw you out of Big Picture.
 • Uninstalled games: a game you put on hold or dropped is no longer asked about again.
 • Backups: the last backup from before a long break is always kept, here and on Google Drive.
