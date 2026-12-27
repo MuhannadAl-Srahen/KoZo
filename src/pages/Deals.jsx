@@ -517,7 +517,7 @@ export default function Deals() {
   ]
   return (
     <div className={s.page}>
-      <div className={s.toolbar}>
+      <div className={s.toolbar} data-gpbar="">
         <h1 className={s.pageTitle}><IconDiscount2 size={16} stroke={1.7} /> Discounts</h1>
         <div className={`${s.searchBox} hasRing`} data-deals-search>
           <IconSearch size={13} stroke={1.6} className={s.searchIcon} />

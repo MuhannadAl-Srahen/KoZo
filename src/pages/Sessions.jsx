@@ -9,6 +9,7 @@ import EmptyState from '../components/ui/EmptyState'
 import ContextMenu from '../components/ui/ContextMenu'
 import { Skeleton, widthAt } from '../components/ui/Skeleton'
 import DatePicker from '../components/ui/DatePicker'
+import ActivityTools from '../components/stats/ActivityTools'
 import s from './Sessions.module.css'
 
 const PAGE_SIZE = 60
@@ -139,8 +140,7 @@ export default function Sessions() {
 
   return (
     <div className={s.page}>
-      <div className={s.toolbar}>
-        <h1 className={s.pageTitle}>Sessions</h1>
+      <ActivityTools>
         <div className={s.filters}>
           {/* The wrapper exists only to carry the focus ring around the whole
               control — the trigger inside draws its own border. */}
@@ -159,7 +159,7 @@ export default function Sessions() {
           <span className={s.dateSep} aria-hidden="true">to</span>
           <DatePicker value={toDate} onChange={handleToDate} label="Sessions to date" placeholder="To" min={fromDate} />
         </div>
-      </div>
+      </ActivityTools>
 
       <div className={s.content}>
         <div className={s.inner}>

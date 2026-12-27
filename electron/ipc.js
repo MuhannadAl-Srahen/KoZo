@@ -62,7 +62,7 @@ setInterval(() => {
     const jobs = slowJob.since(late + 1500).map(j => `${j.name} ${j.ms} ms`)
     // Async jobs still going on (slowJob.track): a freeze inside one's later steps.
     const running = [...new Set(slowJob.active())].slice(-8)
-    // Where the main thread was stuck (lib/stallCatcher.js, freezes over 0.7 s): its message
+    // Where the main thread was stuck (lib/stallCatcher.js, freezes over 0.3 s): its message
     // can arrive just after this tick, so the line waits a moment for it.
     setTimeout(() => {
       const where = require('./lib/stallCatcher').whereFor(now, late)
@@ -896,7 +896,7 @@ handle('pack:import', async () => {
   })
   if (res.canceled || !res.filePaths?.[0]) return null
   const foldersBefore = require('./services/saveBackup').folderNames()
-  const r = require('./services/kozoPack').importAll(res.filePaths[0], (done, total) => broadcast('pack:progress', { done, total }))
+  const r = await require('./services/kozoPack').importAll(res.filePaths[0], (done, total) => broadcast('pack:progress', { done, total }))
   let data = null
   if (r.dataPath) {
     data = await importBackupFile(r.dataPath)
@@ -1312,7 +1312,6 @@ handle('crack:dismissDiscovered', (appId) => {
 
 // ── Sessions ─────────────────────────────────────────────────────────────────
 handle('sessions:list', (filters) => sessionsQ.listSessions(filters))
-handle('sessions:get', (id) => sessionsQ.getSession(id))
 handle('sessions:getForGame', (gameId) => sessionsQ.listSessions({ gameId }))
 
 // ── Achievements ──────────────────────────────────────────────────────────────
@@ -1662,9 +1661,6 @@ handle('sessions:active', () => {
   }
   return out
 })
-
-handle('watcher:pause',  () => { require('./services/processWatcher').pause();  return true })
-handle('watcher:resume', () => { require('./services/processWatcher').resume(); return true })
 
 // ── File picker for game executable ─────────────────────────────────────────
 // The game's program, or a launcher file (.bat / .cmd / .lnk) that starts it.

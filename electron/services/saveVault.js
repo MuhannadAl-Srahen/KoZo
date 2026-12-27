@@ -226,7 +226,8 @@ function targetsFor(game, sources, files = null) {
 const RUNNABLE = /\.(exe|dll|com|scr|pif|cpl|msi|msp|bat|cmd|ps1|psm1|vbs|vbe|jse|wsf|wsh|hta|lnk|reg)$/i
 function safeRelPath(p) {
   const segs = String(p).split('/')
-  return segs.every(s => s && s !== '.' && s !== '..' && !/[\\:\0]/.test(s))
+  // Only dots and spaces: Windows drops trailing ones, so ".. " can mean "..".
+  return segs.every(s => s && !/^[. ]+$/.test(s) && !/[\\:\0]/.test(s))
 }
 function restorePlan(sources, files, env = {}) {
   const w = path.win32
@@ -794,9 +795,9 @@ async function enforceCapAsync(games) {
     let oldest = null
     for (const x of vaults) {
       const { snaps } = await loadSnapshots(x.v)
-      const big = bigSave(snaps)
-      for (const s of snaps.slice(1)) {
-        if (!AUTO_REASONS.has(s.reason) || s.id === big) continue
+      const always = keepAlways(snaps)
+      for (const s of snaps) {
+        if (!AUTO_REASONS.has(s.reason) || always.has(s.id)) continue
         if (!oldest || String(s.createdAt) < String(oldest.s.createdAt)) oldest = { g: x.g, s }
       }
     }
@@ -992,9 +993,24 @@ function bigSave(sorted) {
   if (most < 4096 || most < 4 * (sorted[0]?.bytes || 0) || !sorted[0]?.bytes) return null
   return sorted.find(s => (s.bytes || 0) >= most / 2)?.id || null
 }
+// The last backup from before the newest long break. Coming back after 90 days away, every older
+// automatic backup was over 90 days old at once: the first new one deleted them all, and a run
+// begun again by accident had nothing to go back to. `sorted` is newest first.
+const BREAK_DAYS = 30
+function beforeBreak(sorted) {
+  const at = (s) => new Date(s.createdAt).getTime()
+  const i = sorted.findIndex((s, n) => n > 0 && at(sorted[n - 1]) - at(s) >= BREAK_DAYS * DAY)
+  return i > 0 ? sorted[i].id : null
+}
+// Pure: the restore points no clean-up may take, here or on Drive (the newest, the last big save
+// from before a fresh start, the last one before a long break).
+function keepAlways(snaps) {
+  const sorted = [...snaps].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+  return new Set([sorted[0]?.id, bigSave(sorted), beforeBreak(sorted)].filter(Boolean))
+}
 function prunePolicy(snaps, now = Date.now()) {
   const sorted = [...snaps].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-  const keep = new Set([bigSave(sorted)])
+  const keep = keepAlways(sorted)
   const seenDay = new Set(), seenWeek = new Set()
   sorted.forEach((s, i) => {
     if (i === 0 || !AUTO_REASONS.has(s.reason)) { keep.add(s.id); return }
@@ -1193,5 +1209,5 @@ function migrateLegacy(game) {
 
 module.exports = {
   tidy, tidyAll, hasNewer, snapshot, snapshotAsync, removeAsync, removeAll, enforceCapAsync, listSnapshots, readSnapshotFor, readSnapshotsAsync, targetsFor, restore, compare, exportSnapshot, remove, mapSource, restorePlan,
-  putBackUnfinished, bigSave, prune, prunePolicy, gc, usage, capGb, syncMirror, migrateLegacy, mirrorRoot, cleanEmpty,
+  putBackUnfinished, safeRelPath, keepAlways, prune, prunePolicy, gc, usage, capGb, syncMirror, migrateLegacy, mirrorRoot, cleanEmpty,
 }

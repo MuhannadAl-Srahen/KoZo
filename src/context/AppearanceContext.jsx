@@ -22,7 +22,7 @@ export { DEFAULT_NAV_GROUPS, NAV_GROUPS, navGroupOf, groupNav, cleanGroups } fro
 // Big Picture's own look (its Customize panel, components/bigpicture/BigPictureCustomize.jsx). The
 // defaults are the look it always had.
 export const DEFAULT_BIG_PICTURE = {
-  layout: 'shelves',   // shelves | spotlight (one big game, two rows) | grid (every game under the banner)
+  layout: 'spotlight', // spotlight (the game's art, one shelf at a time under it) | shelves (rows of covers) | grid (every game under the banner)
   focus: null,         // ring color, null = the accent
   shape: 'tall',       // tall (covers) | wide (the game's wide art)
   size: 'medium',      // small | medium | large
@@ -132,20 +132,20 @@ function normalize(saved) {
 
 // UI scale. The chosen scale is capped so a page always keeps about 1000
 // CSS px of width (a big scale in a small window squeezed every layout), and
-// Big Picture locks its own size (setZoomLock), whatever the app's scale.
+// Big Picture sets its own from the screen's size (setZoomLock), whatever the app's scale.
 let zoomPref = 1
 let zoomNow = 1
 let zoomLock = null
 function applyZoom() {
   const current = window.kozo?.ui?.getZoom?.() || zoomNow || 1
   const physical = window.innerWidth * current
-  const z = zoomLock ?? Math.min(zoomPref, Math.max(0.8, physical / 1000))
+  const z = zoomLock?.(physical, window.innerHeight * current) ?? Math.min(zoomPref, Math.max(0.8, physical / 1000))
   const next = Math.round(z * 100) / 100
   if (next === zoomNow) return
   zoomNow = next
   window.kozo?.ui?.setZoom?.(next)
 }
-export function setZoomLock(v) { zoomLock = v; applyZoom() }
+export function setZoomLock(fn) { zoomLock = fn; applyZoom() }
 let resizeT = null
 window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(applyZoom, 150) })
 

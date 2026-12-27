@@ -162,7 +162,6 @@ const XP_CHECK_MS = 5 * 60_000
 
 let pollTimer       = null
 let lastTickAt      = Date.now()
-let paused          = false
 
 // gameId → { ticks, firstSeen }
 const detectionBuffer = new Map()
@@ -542,7 +541,6 @@ function heartbeatSession(game, session, gapMs, now) {
 // Only known-active sessions are touched here; detecting brand-new games or
 // unknown processes still happens on the periodic full tick().
 async function lightTick() {
-  if (paused) return
   const now        = Date.now()
   const prevTickAt = lastTickAt
   const gapMs      = now - prevTickAt
@@ -578,8 +576,6 @@ async function lightTick() {
 }
 
 async function tick() {
-  if (paused) return
-
   const now           = Date.now()
   const prevTickAt    = lastTickAt
   const gapMs         = now - prevTickAt
@@ -1186,7 +1182,7 @@ function nudge() { requestScan(2000) }
 // the desktop probe's reports.
 function requestScan(delayMs = 0) {
   lastActivityAt = Date.now()   // back to the normal idle cadence
-  if (!pollTimer || paused) return
+  if (!pollTimer) return
   const gen = ++tickGen   // supersede whatever is pending OR in flight
   clearTimeout(pollTimer)
   pollTimer = setTimeout(async () => {
@@ -1207,7 +1203,6 @@ function syncProbeWatch() {
 // The probe saw a library game's exe start (desktopProbe `S`). A game already in a
 // session only started another process of itself: its exit report covers that.
 function onProcessSeen(exe) {
-  if (paused) return
   const name = String(exe || '').toLowerCase()
   for (const s of activeSessions.values()) {
     if (String(s.exe_name || '').toLowerCase() === name) return
@@ -1219,7 +1214,6 @@ function onProcessSeen(exe) {
 // The probe saw a watched process exit (desktopProbe `X`). The scan ends the session, or
 // moves it to the game's next process if the game is still running under another one.
 function onProcessExit(pid) {
-  if (paused) return
   for (const [gameId, s] of activeSessions) {
     if (s.pid === pid) {
       logger.info('processWatcher: game process exited', { gameId, pid })
@@ -1346,26 +1340,8 @@ function stop() {
   logger.info('processWatcher stopped (open sessions left for resume)')
 }
 
-// Pausing ends live sessions now — ticks stop while paused, so an open session
-// would otherwise be credited the whole paused span when it finally ended.
-// Resuming within the merge window reopens the same row with the gap excluded.
-function pause() {
-  paused = true
-  for (const [gameId, session] of [...activeSessions]) {
-    try { endSession(gameId, session) } catch (e) { logger.warn('pause: endSession failed', { message: e.message }) }
-  }
-  detectionBuffer.clear()
-  if (detectingGames.size) {
-    for (const gameId of detectingGames.keys()) sendToRenderer('session:undetected', { gameId })
-    detectingGames.clear()
-  }
-  emitter.emit('change')
-}
-function resume() { paused = false }
-
 function getActiveSessions() { return activeSessions }
 function getDetectingGames() { return detectingGames }
-function isPaused() { return paused }
 function onChange(cb)         { emitter.on('change', cb) }
 function onUnknownProcess(cb) { emitter.on('unknownProcess', cb) }
 
@@ -1491,8 +1467,8 @@ async function listRunningProcesses() {
 }
 
 module.exports = {
-  start, stop, pause, resume, nudge, onProcessSeen, onProcessExit, onProcessUnwatchable, nextDelay,
-  getActiveSessions, getDetectingGames, isPaused,
+  start, stop, nudge, onProcessSeen, onProcessExit, onProcessUnwatchable, nextDelay,
+  getActiveSessions, getDetectingGames,
   isSessionActive, onIdle, onIdleTick, runWhenIdle, deferredKeys, clearSyncParking,
   onChange, onUnknownProcess,
   listRunningProcesses, getRunningProcesses, getProcessPathsBatch, HARD_DENY,

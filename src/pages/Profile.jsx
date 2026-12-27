@@ -511,7 +511,7 @@ export default function Profile() {
   if (loading) {
     return (
       <div className={s.page}>
-        <div className={s.toolbar}>
+        <div className={s.toolbar} data-gpbar="">
           <div className={s.toolbarIdentity}>
             {avatar
               ? <img className={s.toolbarAvatar} src={fileUrl(avatar)} alt="" />
@@ -590,7 +590,7 @@ export default function Profile() {
 
   return (
     <div className={s.page}>
-      <div className={s.toolbar}>
+      <div className={s.toolbar} data-gpbar="">
         {/* Identity cluster instead of a bare "Profile" label (user request):
             avatar, name, level — the toolbar mirrors who the page is about. */}
         <div className={s.toolbarIdentity}>

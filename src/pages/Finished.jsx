@@ -209,7 +209,7 @@ export default function Finished() {
 
   return (
     <div className={s.page}>
-      <div className={s.toolbar}>
+      <div className={s.toolbar} data-gpbar="">
         <h1 className={s.pageTitle}><IconFlag size={16} stroke={1.7} /> Finished</h1>
         {games?.length > 0 && (
           <div className={`${s.searchBox} hasRing`} data-finished-search>

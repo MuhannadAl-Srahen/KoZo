@@ -69,7 +69,6 @@ function setupTray(processWatcher) {
 
   function buildMenu() {
     const sessions = processWatcher.getActiveSessions()
-    const paused   = processWatcher.isPaused?.() ?? false
     const gamesQ   = require('./db/queries/games')
 
     const items = []
@@ -93,7 +92,7 @@ function setupTray(processWatcher) {
         items.push({ label: `▶  ${name}   ${dur}${ach}${tag}`, click: () => openAt(`/game/${gameId}`) })
       })
     } else {
-      items.push({ label: paused ? 'Tracking paused' : 'No game running', enabled: false })
+      items.push({ label: 'No game running', enabled: false })
     }
 
     // ── Glanceable stats. Today's time only once there is some (the maker didn't want
@@ -123,12 +122,11 @@ function setupTray(processWatcher) {
   function updateTooltip() {
     try {
       const sessions = processWatcher.getActiveSessions()
-      const paused   = processWatcher.isPaused?.() ?? false
       if (sessions.size > 0) {
         const first = sessions.values().next().value
         tray.setToolTip(`KoZo: playing ${first?.game_name || 'a game'}`)
       } else {
-        tray.setToolTip(paused ? 'KoZo: tracking paused' : 'KoZo Game Tracker')
+        tray.setToolTip('KoZo Game Tracker')
       }
     } catch { tray.setToolTip('KoZo Game Tracker') }
   }

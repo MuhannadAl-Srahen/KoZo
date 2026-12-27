@@ -166,4 +166,10 @@ function getWeeklyPlaytime() {
   `).get(since)
 }
 
-module.exports = { MIN_SESSION_SEC, listSessions, getSession, getActiveSessions, startSession, resumeOrStartSession, endSession, getWeeklyPlaytime }
+// SQL: the local day a session (`s`) was surely still being played on. Its played time laid end
+// to end from its start: a play from 23:00 to 1:00 is on both days, while one left paused over
+// midnight counts for the second day only when it was played for longer than until midnight.
+// A minute past it at least, like the shortest session KoZo keeps.
+const LAST_PLAY_DAY = `DATE(s.started_at, '+' || MAX(0, COALESCE(s.duration_seconds, 0) - ${MIN_SESSION_SEC}) || ' seconds', 'localtime')`
+
+module.exports = { MIN_SESSION_SEC, LAST_PLAY_DAY, listSessions, getSession, getActiveSessions, startSession, resumeOrStartSession, endSession, getWeeklyPlaytime }

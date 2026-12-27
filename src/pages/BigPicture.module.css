@@ -13,6 +13,7 @@
   /* Width follows the window's width AND height, so a whole row of posters
      always fits under the hero, on a TV or in a short window. */
   --bp-poster: clamp(120px, min(11.5vw, 24vh), 250px);
+  --bp-bar-h: clamp(38px, 4.4vh, 48px);   /* every control in the top bar */
 }
 
 /* ── Backdrop: the focused game's art behind everything ─────── */
@@ -49,9 +50,10 @@
 .backdropShade {
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(180deg, rgba(8, 8, 14, 0.82) 0%, rgba(8, 8, 14, 0.5) 60px, transparent 170px),
-    linear-gradient(90deg, rgba(8, 8, 14, 0.78) 0%, rgba(8, 8, 14, 0.46) 34%, transparent 68%);
+  --shade-top: linear-gradient(180deg, rgba(8, 8, 14, 0.82) 0%, rgba(8, 8, 14, 0.5) 60px, transparent 170px);
+  --shade-side: linear-gradient(90deg, rgba(8, 8, 14, 0.78) 0%, rgba(8, 8, 14, 0.46) 34%, transparent 68%);
+  --shade-low: linear-gradient(transparent, transparent);
+  background: var(--shade-top), var(--shade-side), var(--shade-low);
 }
 
 /* ── Top bar ────────────────────────────────────────────────── */
@@ -66,9 +68,9 @@
 /* Scrolled, the rows end at the bar: a dark strip of its own keeps them apart. */
 .root[data-bp-moved] .top { background: rgba(8, 8, 14, 0.5); }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: clamp(18px, 1.5vw, 28px); font-weight: 800; letter-spacing: 0.02em; }
-.tabs { display: flex; gap: 4px; padding: 4px; border-radius: var(--r-pill); background: rgba(8, 8, 14, 0.66); border: 1px solid rgba(255, 255, 255, 0.16); }
+.tabs { display: flex; gap: 4px; height: var(--bp-bar-h); padding: 4px; border-radius: var(--r-pill); background: rgba(8, 8, 14, 0.66); border: 1px solid rgba(255, 255, 255, 0.16); }
 .tab {
-  padding: clamp(6px, 0.8vh, 10px) clamp(14px, 1.3vw, 26px);
+  padding: 0 clamp(14px, 1.3vw, 26px);
   border: none;
   border-radius: var(--r-pill);
   background: transparent;
@@ -88,7 +90,7 @@
   gap: 8px;
   width: clamp(180px, 18vw, 360px);
   padding: 0 14px;
-  height: clamp(36px, 4.4vh, 50px);
+  height: var(--bp-bar-h);
   border-radius: var(--r-pill);
   background: rgba(8, 8, 14, 0.66);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -98,7 +100,10 @@
 .search input { flex: 1; min-width: 0; border: none; outline: none; background: none; color: #fff; font: inherit; font-size: clamp(14px, 1.05vw, 19px); }
 .search input::placeholder { color: rgba(255, 255, 255, 0.5); }
 .level {
-  padding: 4px 14px;
+  display: inline-flex;
+  align-items: center;
+  height: var(--bp-bar-h);
+  padding: 0 16px;
   border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--a) 24%, rgba(8, 8, 14, 0.8));
   border: 1px solid color-mix(in srgb, var(--a) 45%, transparent);
@@ -111,7 +116,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 16px;
+  height: var(--bp-bar-h);
+  padding: 0 16px;
   border-radius: var(--r-pill);
   background: rgba(8, 8, 14, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -165,7 +171,7 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 10px var(--bp-pad) clamp(4px, 1.2vh, 18px);
+  padding: 10px var(--bp-pad) clamp(10px, 2.2vh, 28px);
 }
 .heroRow { display: flex; align-items: flex-end; gap: clamp(16px, 1.8vw, 32px); }
 .heroInfo { display: flex; flex-direction: column; gap: clamp(6px, 1vh, 14px); min-width: 0; }
@@ -183,7 +189,7 @@
 .heroMeta svg { color: var(--a); }
 .heroAch { gap: 10px !important; }
 .heroAchBar { display: inline-block; width: clamp(80px, 7vw, 140px); height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
-.heroAchBar span { display: block; height: 100%; background: linear-gradient(90deg, var(--a), #fbbf24); }
+.heroAchBar span { display: block; height: 100%; border-radius: inherit; background: var(--a); }
 .heroActions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
 .livePill {
   align-self: flex-start;
@@ -214,7 +220,7 @@
   background: var(--a);
   color: var(--accent-ink);
   font-size: clamp(17px, 1.35vw, 25px);
-  box-shadow: 0 10px 30px color-mix(in srgb, var(--a) 40%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 .playBtn:hover { filter: brightness(1.1); }
 .playBtn:disabled { filter: saturate(0.6); cursor: default; }
@@ -293,7 +299,8 @@
   text-overflow: ellipsis;
   transition: color 0.15s ease, translate 0.2s ease;
 }
-.card:hover .cardArt { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(255, 255, 255, 0.4); }
+.card:hover .cardArt, .cardBtn:focus-visible .cardArt { transform: translateY(-4px); box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(255, 255, 255, 0.85); }
+.cardBtn:focus-visible { outline: none; }   /* the ring goes on the cover, not around its name too */
 .card:hover .cardName { color: #fff; }
 /* Controller focus: the poster lifts inside the row's padding with an accent
    ring and glow; the title under it turns white. */
@@ -393,7 +400,7 @@
 .gameCover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .gameInfo { display: flex; flex-direction: column; gap: clamp(8px, 1.2vh, 16px); min-width: 0; }
 .gamePanels > :only-child { max-width: 900px; }
-.gamePanels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: clamp(16px, 1.6vw, 28px); }
+.gamePanels { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: clamp(16px, 1.6vw, 28px); }
 .panel {
   display: flex;
   flex-direction: column;
@@ -549,11 +556,50 @@
 .root .backdropImg { filter: blur(var(--bp-blur, 0px)); }
 .root[data-bp-bg="blur"] .backdropSoft { filter: blur(40px) saturate(1.25) brightness(0.5); }
 .backdropShade::after { content: ''; position: absolute; inset: 0; background: rgba(8, 8, 14, var(--bp-darken, 0)); pointer-events: none; }
-/* Spotlight: one big game, two rows. */
-.root[data-bp-layout="spotlight"] .hero { flex-basis: clamp(240px, 48vh, 640px); }
-.root[data-bp-layout="spotlight"] .heroName { font-size: clamp(40px, 4.6vw, 96px); }
+/* Full art, the usual look (the maker: "a design to see more of the art, cuz the games cover the
+   art"): on Home the banner has two thirds of the screen to itself, with one shelf of smaller covers
+   along the bottom. No names under them: the banner says the name of the game you're on. */
+.root[data-bp-layout="spotlight"] { --shelf-pad: 18px; --shelf-low: clamp(52px, 6vh, 72px); }   /* low: room for the controller hints */
+.root[data-bp-layout="spotlight"][data-bp-view="home"] { --bp-poster: clamp(96px, min(8.6vw, 16.5vh), 200px); }
+.root[data-bp-layout="spotlight"][data-bp-view="home"][data-bp-size="small"] { --bp-poster: clamp(84px, min(7vw, 13.5vh), 165px); }
+.root[data-bp-layout="spotlight"][data-bp-view="home"][data-bp-size="large"] { --bp-poster: clamp(110px, min(10.8vw, 21vh), 250px); }
+.root[data-bp-layout="spotlight"] .hero { flex: 1 1 0; }
+.root[data-bp-layout="spotlight"] .heroName { max-width: 52vw; font-size: clamp(32px, 3.8vw, 78px); text-wrap: balance; }
+.shelfNames { display: flex; gap: clamp(18px, 1.8vw, 34px); padding: 0 var(--bp-pad); }
+.shelfName {
+  padding: 4px 0;
+  border: none;
+  background: none;
+  color: rgba(255, 255, 255, 0.62);
+  font: inherit;
+  font-size: clamp(15px, 1.15vw, 22px);
+  font-weight: 700;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  cursor: pointer;
+}
+.shelfName:hover { color: #fff; }
+.shelfOn { color: #fff; box-shadow: inset 0 -3px 0 var(--a); }
+/* Not a stop for a controller: up / down already change shelf. */
+:global(html[data-gamepad]) .shelfName { pointer-events: none; }
+.root[data-bp-layout="spotlight"] .rowsArea {
+  flex: 0 0 auto;
+  height: calc(var(--bp-poster) * 1.5 + var(--shelf-pad) + var(--shelf-low));
+  overflow: hidden;
+  padding-bottom: 0;
+  mask-image: none;
+}
+.root[data-bp-layout="spotlight"][data-bp-shape="wide"] .rowsArea { height: calc(var(--bp-poster) * 0.985 + var(--shelf-pad) + var(--shelf-low)); }
+.root[data-bp-layout="spotlight"] .rows { row-gap: 0; }
+.root[data-bp-layout="spotlight"] .row { flex: 0 0 100%; height: 100cqh; }
+.root[data-bp-layout="spotlight"] .rowScroll { padding-top: var(--shelf-pad); padding-bottom: var(--shelf-low); }
+.root[data-bp-layout="spotlight"][data-bp-view="home"] .cardName { display: none; }
+.root[data-bp-layout="spotlight"][data-bp-view="home"] .backdropImg { height: 86vh; mask-image: linear-gradient(to bottom, #000 64%, transparent 100%); }
+.root[data-bp-layout="spotlight"][data-bp-view="home"] .backdropShade {
+  --shade-side: linear-gradient(90deg, rgba(8, 8, 14, 0.7) 0%, rgba(8, 8, 14, 0.36) 28%, transparent 52%);
+  --shade-low: linear-gradient(0deg, rgba(8, 8, 14, 0.7) 0%, rgba(8, 8, 14, 0.45) 24%, transparent 44%);
+}
 /* Grid: every game under a smaller banner. */
 .root[data-bp-layout="grid"] .hero { flex-basis: clamp(150px, 22vh, 300px); }
 /* Top bar > Clear: nothing dark behind it (a player's ask). Its buttons keep their own pills. */
 .root[data-bp-bar="clear"] .top { background: none; }
-.root[data-bp-bar="clear"] .backdropShade { background: linear-gradient(90deg, rgba(8, 8, 14, 0.78) 0%, rgba(8, 8, 14, 0.46) 34%, transparent 68%); }
+.root[data-bp-bar="clear"] .backdropShade { --shade-top: linear-gradient(transparent, transparent); }

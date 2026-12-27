@@ -113,6 +113,10 @@ html[data-gamepad] .app-main { scroll-behavior: smooth; }
    bottom and a little air at the top, so the focused card is never under it. */
 html[data-gamepad] [data-gpfocus] { scroll-margin: 20px 12px 76px; }
 
+/* The corner cards (components/prompts) lie over the page's bottom right. Pages leave this much
+   room under their last row while one is open: it covered a game's stats for good. */
+body:has([data-uninstalled], [data-suggestion], [data-launch-miss], [data-unknown-game]) { --corner-room: 260px; }
+
 /* ── Motion ──────────────────────────────────────────────────────────── */
 @keyframes spin {
   from { transform: rotate(0deg); }

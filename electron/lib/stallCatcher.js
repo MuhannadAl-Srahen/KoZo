@@ -4,22 +4,24 @@
 // #55): the watchdog in ipc.js can only list work that was wrapped by hand (lib/slowJob.js).
 //
 // A worker thread watches a counter the main process adds 1 to every 100 ms. When it hasn't
-// moved for 0.7 s, the worker asks the main thread to pause through Node's inspector (the
+// moved for 0.3 s (it was 0.7, and most of the maker's freezes were shorter, so they stayed unnamed), the worker asks the main thread to pause through Node's inspector (the
 // main thread answers between two steps of JavaScript, even inside a long gzip or file read),
-// reads where it was and lets it go at once. Once per freeze; nothing at all while KoZo runs
+// reads where it was and lets it go at once. Once per freeze, at most every 10 s (the watchdog
+// writes no more lines than that); nothing at all while KoZo runs
 // smoothly. The watchdog adds it to its line as "where": file names, lines and functions only,
 // never a folder. If any of it isn't available, it stays off and nothing else changes.
 
 const path = require('path')
 const { isMainThread, parentPort, workerData } = require('worker_threads')
 
-const STUCK_MS = 700
+const STUCK_MS = 300
+const CATCH_GAP_MS = 10 * 1000
 
 // ── The worker ──────────────────────────────────────────────────────────────
 if (!isMainThread && parentPort && workerData?.stallCatcher) {
   const inspector = require('inspector')
   const beat = new Int32Array(workerData.stallCatcher)
-  let last = Atomics.load(beat, 0), moved = Date.now(), caught = false
+  let last = Atomics.load(beat, 0), moved = Date.now(), caught = false, caughtAt = 0
   let iv = null
   const catchNow = () => {
     let session = null
@@ -53,7 +55,8 @@ if (!isMainThread && parentPort && workerData?.stallCatcher) {
   iv = setInterval(() => {
     const v = Atomics.load(beat, 0)
     if (v !== last) { last = v; moved = Date.now(); caught = false; return }
-    if (!caught && Date.now() - moved > STUCK_MS) { caught = true; catchNow() }
+    const now = Date.now()
+    if (!caught && now - moved > STUCK_MS && now - caughtAt > CATCH_GAP_MS) { caught = true; caughtAt = now; catchNow() }
   }, 50)
 }
 

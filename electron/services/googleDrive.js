@@ -269,10 +269,9 @@ function cloudPrunePlan(games, budget) {
   if (!budget || bytes <= budget) return { keep, bytes, over: false }
   const droppable = []
   for (const g of games) {
-    const newest = [...g.snaps].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0]
-    // Nor the last big save from before a game was started over (saveVault.bigSave).
-    const big = require('./saveVault').bigSave([...g.snaps].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))))
-    for (const s of g.snaps) if (s !== newest && s.id !== big && AUTO.has(s.reason)) droppable.push({ g, s })
+    // The same ones the clean-up on this PC never takes.
+    const always = require('./saveVault').keepAlways(g.snaps)
+    for (const s of g.snaps) if (!always.has(s.id) && AUTO.has(s.reason)) droppable.push({ g, s })
   }
   droppable.sort((a, b) => String(a.s.createdAt).localeCompare(String(b.s.createdAt)))
   for (const { g, s } of droppable) {

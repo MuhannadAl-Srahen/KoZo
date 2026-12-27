@@ -112,7 +112,7 @@ function unlockInfo(appId) {
     try {
       if (!fs.existsSync(c.path)) continue
       if (c.parse === 'sse') continue          // needs a schema to match CRCs; skip here
-      text = fs.readFileSync(c.path, 'utf8')
+      text = cw.decodeText(fs.readFileSync(c.path))
     } catch { continue }
     let unlocks = []
     try { unlocks = c.parse(text) || [] } catch { continue }

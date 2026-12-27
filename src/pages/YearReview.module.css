@@ -1,6 +1,4 @@
 .page { composes: page from '../styles/page.module.css'; }
-.toolbar { composes: toolbar from '../styles/page.module.css'; flex-wrap: wrap; }
-.pageTitle { composes: pageTitle from '../styles/page.module.css'; }
 .content { composes: content from '../styles/page.module.css'; }
 .inner { composes: contentInner from '../styles/page.module.css'; container-type: inline-size; }
 .stack { display: flex; flex-direction: column; gap: 26px; }

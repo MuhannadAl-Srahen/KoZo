@@ -78,51 +78,9 @@
   box-shadow: inset 0 0 0 1px var(--ab);
 }
 
-.btnSecondary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: var(--r-input);
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  cursor: pointer;
-  transition:
-    border-color 0.12s,
-    color 0.12s,
-    background 0.12s;
-  white-space: nowrap;
-}
+.btnSecondary { composes: btn btnSecondary btnMd btnPill from '../styles/controls.module.css'; }
 
-.btnSecondary:hover {
-  border-color: var(--ab);
-  color: var(--text-primary);
-  background: var(--ad);
-}
-
-.btnPrimary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: var(--r-input);
-  border: none;
-  background: var(--a);
-  color: #09090f;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: opacity 0.12s, box-shadow 0.15s;
-  white-space: nowrap;
-}
-
-/* Primary action hover earns the soft accent glow — matches the Library. */
-.btnPrimary:hover {
-  opacity: 0.92;
-  box-shadow: var(--glow-1);
-}
+.btnPrimary { composes: btn btnPrimary btnMd btnPill from '../styles/controls.module.css'; }
 
 /* ── Search box (matches Library's) ────────────────────────── */
 .searchBox {
@@ -277,7 +235,7 @@
 .cardCheckboxOn {
   border-color: var(--a);
   background: var(--a);
-  color: #09090f;
+  color: var(--accent-ink);
 }
 
 .cardBanner {
@@ -306,7 +264,7 @@
   height: 58%;
   z-index: var(--z-card);
   pointer-events: none;
-  background: linear-gradient(0deg, var(--scrim-strong) 0%, var(--scrim-soft) 45%, transparent 100%);
+  background: var(--scrim-art);
 }
 
 .cardArtInfo {
@@ -342,6 +300,9 @@
 
 /* Play-plan month ("Nov 2026") — set via Plan for month. */
 .planChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 1px var(--sp-6);
   border-radius: var(--r-pill);
   background: var(--ad);
@@ -548,7 +509,7 @@
 .listCheckboxOn {
   border-color: var(--a);
   background: var(--a);
-  color: #09090f;
+  color: var(--accent-ink);
 }
 
 .listInfo {
@@ -638,7 +599,7 @@
   align-items: center;
   gap: 6px;
   padding: 7px 14px;
-  border-radius: var(--r-input);
+  border-radius: var(--r-pill);
   border: 1px solid rgba(248, 113, 113, 0.35);
   background: rgba(248, 113, 113, 0.1);
   color: var(--status-dropped);
@@ -721,7 +682,6 @@
 .statusTabOn { background: var(--surface-3); color: var(--text-primary); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st, var(--a)) 55%, transparent); }
 .statusTabDot { width: 7px; height: 7px; border-radius: 50%; background: var(--st, var(--a)); }
 
-
 /* ── Card style (Settings → Appearance → Game cards), like GameCard ── */
 :global(html[data-card-style="poster"]) .cardInfo { display: none; }
 :global(html[data-card-style="poster"]) .cardArtInfo,
@@ -732,6 +692,7 @@
 :global(html[data-card-style="poster"]) :global([data-gpfocus]) .cardArtScrim { opacity: 1; }
 :global(html[data-card-style="glass"]) .card { display: block; }
 :global(html[data-card-style="glass"]) .cardArtInfo { bottom: 38px; }
+:global(html[data-card-style="glass"]) .cardArtScrim { height: 70%; }
 :global(html[data-card-style="glass"]) .cardInfo {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
   border-top: 1px solid color-mix(in srgb, var(--a) 35%, transparent);

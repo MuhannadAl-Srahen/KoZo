@@ -90,7 +90,7 @@
   height: 58%;
   z-index: var(--z-card);
   pointer-events: none;
-  background: linear-gradient(0deg, var(--scrim-strong) 0%, var(--scrim-soft) 45%, transparent 100%);
+  background: var(--scrim-art);
 }
 
 .artInfo {
@@ -151,6 +151,30 @@
   background: var(--state-color, var(--text-muted));
   box-shadow: 0 0 0 3px var(--scrim-chip), 0 0 10px -1px var(--state-color, transparent);
 }
+
+/* What the color means, written beside it while the card is pointed at or focused. */
+.statusWord {
+  position: absolute;
+  top: 3px; left: 3px;
+  z-index: 2;
+  max-width: calc(100% - 6px);
+  padding: 3px 9px 3px 20px;
+  border-radius: var(--r-pill);
+  background: rgba(9, 9, 15, 0.88);
+  color: var(--on-art);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transition: var(--t-opacity);
+}
+.card:hover .statusWord,
+.card:focus-visible .statusWord,
+:global([data-gpfocus]) .statusWord { opacity: 1; }
 
 .stateDotLive {
   --pulse-name: livePulse;
@@ -233,7 +257,7 @@
   transition: background 0.12s, border-color 0.12s;
 }
 
-.checkboxSelected { border-color: var(--a); background: var(--a); color: #09090f; }
+.checkboxSelected { border-color: var(--a); background: var(--a); color: var(--accent-ink); }
 
 /* Achievement progress as a thin HUD line — earned ground in the accent
    gradient, the rest a neutral track. Rendered only when the game actually
@@ -419,7 +443,7 @@
   transition: background 0.12s, border-color 0.12s;
 }
 
-.listCheckboxSelected { border-color: var(--a); background: var(--a); color: #09090f; }
+.listCheckboxSelected { border-color: var(--a); background: var(--a); color: var(--accent-ink); }
 
 /* Center info */
 .listInfo {
@@ -579,6 +603,7 @@
               box-shadow var(--dur-base) var(--ease);
 }
 .card:hover .playBtn,
+.card:focus-visible .playBtn,
 .playBtn:focus-visible {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
@@ -694,6 +719,9 @@
 
 /* Play plan month ("Nov 2026"), same chip as the Game List cards */
 .planChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   align-self: flex-start;
   margin-top: 3px;
   padding: 1px var(--sp-6);
@@ -740,7 +768,8 @@
 
 /* Glass: the name and the stats share one tinted band over the art. */
 :global(html[data-card-style="glass"]) .card { display: block; }
-:global(html[data-card-style="glass"]) .artScrim { height: 42%; }
+/* Taller, and dark up to the name, which sits above the band here: the logo showed through it. */
+:global(html[data-card-style="glass"]) .artScrim { height: 70%; }
 :global(html[data-card-style="glass"]) .artInfo { bottom: 52px; }
 :global(html[data-card-style="glass"]) .gameInfo {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;

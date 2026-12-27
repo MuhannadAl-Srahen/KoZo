@@ -5,7 +5,7 @@ import s from './GamepadHints.module.css'
 // is driving KoZo (lib/gamepadNav.js sends `kozo:gamepad`). It changes with
 // what's open: the page, a dialog or a right-click menu.
 const HINTS = {
-  page:   [['A', 'Select'], ['B', 'Back · hold for game'], ['X', 'Options'], ['Y', 'Search'], ['LB RB', 'Tabs'], ['LT RT', 'Views']],
+  page:   [['A', 'Select'], ['B', 'Back · hold for game'], ['X', 'Options'], ['Y', 'Search'], ['LB RB', 'Pages'], ['LT RT', 'Tabs']],
   dialog: [['A', 'Select'], ['B', 'Close']],
   menu:   [['A', 'Select'], ['B', 'Close']],
   big:    [['A', 'Open'], ['X', 'Options'], ['B', 'Back · hold for game'], ['Y', 'Search'], ['LB RB', 'Tabs']],   // Big Picture

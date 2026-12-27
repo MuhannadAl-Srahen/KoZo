@@ -582,7 +582,7 @@ function SteamWeeks({ cal, opts, query = '', hit, controls, steamConnected, isTr
 
       {/* Hidden, not removed, while searching: rebuilding every week when the box was cleared held
           the window about 350 ms with Game count All. */}
-      <div className={s.calBody} style={query ? { display: 'none' } : undefined} data-cal-weeks-body="">
+      <div className={s.calBody} style={query ? { display: 'none' } : undefined} data-cal-weeks-body="" data-gpstart="">
         <div className={s.calWeeks}>
           <div className={s.calWeekHead} aria-hidden="true">
             {STEAM_WEEKDAYS.map(d => <span key={d}>{d}</span>)}

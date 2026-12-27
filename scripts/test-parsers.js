@@ -22,6 +22,7 @@ require.cache[loggerPath] = {
 }
 
 const cw = require(path.join(__dirname, '..', 'electron', 'services', 'crackWatcher.js'))
+const { tempDir } = require('./lib/tempDir')
 
 // Independent reference CRC-32 (IEEE 802.3) so the test doesn't share the
 // implementation under test. Sanity-checked against the standard test vector.
@@ -78,7 +79,7 @@ console.log('\nparseGoldbergJson')
   // On a pretend disk: a release group KoZo has no name for, and a game whose GSE settings move its saves.
   {
     const fsx = require('fs'), os = require('os')
-    const tmp = fsx.mkdtempSync(path.join(os.tmpdir(), 'kozo-cw-'))
+    const tmp = tempDir('kozo-cw-')
     const mk = (rel, text = '') => { const f = path.join(tmp, rel); fsx.mkdirSync(path.dirname(f), { recursive: true }); fsx.writeFileSync(f, text); return f }
     mk('Public/Documents/Steam/NEWGROUP/777/achievements.ini', '[A]\nAchieved=1\n')
     mk('ProgramData/Steam/3DMGAME/777/stats/achievements.ini', '[A]\nAchieved=1\n')
@@ -210,14 +211,32 @@ console.log('\nemulator file kinds')
 
   // Filling in RUNE's empty list (Achievement-Watcher-Next issue 246): RUNE's own layout, all
   // locked, the index and Count; never over a file that holds entries already.
-  const filled = cw.runeListText(runeEmpty, ['00_ALL_MASTER', '01_URAKAZE', '01_URAKAZE', 'bad]name'])
+  const filled = cw.runeListPlan(runeEmpty, ['00_ALL_MASTER', '01_URAKAZE', '01_URAKAZE', 'bad]name'])?.text
   check('RUNE fill: one locked section per achievement', /\[00_ALL_MASTER\]\r\nAchieved=0\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=0/.test(filled || '') && (filled.match(/^\[01_URAKAZE\]/gm) || []).length === 1, filled)
   check('RUNE fill: the index and the count', /\[SteamAchievements\]\r\n00000=00_ALL_MASTER\r\n00001=01_URAKAZE\r\nCount=2/.test(filled || ''), filled)
   check('RUNE fill: a name that would break the file is left out', !/bad\]name/.test(filled || ''))
   check('RUNE fill: reads back as 0 unlocks, 2 locked records', cw.parseCodexIni(filled).length === 0 && cw.iniAchievementRecords(filled) === 2)
   check('RUNE fill: an unlock RUNE writes into it later is read', cw.parseCodexIni(filled.replace('[01_URAKAZE]\r\nAchieved=0\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=0', '[01_URAKAZE]\r\nAchieved=1\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=1766000000')).some(u => u.name === '01_URAKAZE' && u.unlocktime === 1766000000))
-  check('RUNE fill: never over a file with entries', cw.runeListText(locked, ['ACH_A', 'ACH_B']) === null && cw.runeListText('[ACH_A]\nAchieved=1\n', ['ACH_A']) === null)
-  check('RUNE fill: nothing without the list', cw.runeListText(runeEmpty, []) === null)
+  check('RUNE fill: a full list is left alone', cw.runeListPlan('[ACH_A]\nAchieved=1\n', ['ACH_A']) === null && cw.runeListPlan(filled, ['00_ALL_MASTER', '01_URAKAZE']) === null)
+  check('RUNE fill: nothing without the list', cw.runeListPlan(runeEmpty, []) === null)
+  // A list that holds only some of them: what it holds stays, the rest is added.
+  const partly = cw.runeListPlan('[ach_b]\r\nAchieved=1\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=1766000000\r\n\r\n[SteamAchievements]\r\n00000=ach_b\r\nCount=1\r\n', ['ACH_A', 'ACH_B', 'ACH_C'])
+  check('RUNE fill: a partly filled list gets the missing ones, the unlock stays', partly?.added === 2 && JSON.stringify(cw.parseCodexIni(partly.text)) === JSON.stringify([{ name: 'ach_b', unlocktime: 1766000000 }]), partly?.text)
+  check('RUNE fill: the index is in the game\'s order, one list, the kept spelling', /00000=ACH_A\r\n00001=ach_b\r\n00002=ACH_C\r\nCount=3/.test(partly?.text || '') && (partly.text.match(/\[SteamAchievements\]/g) || []).length === 1, partly?.text)
+  check('RUNE fill: another game\'s file is never touched', cw.runeListPlan('[OTHER]\nAchieved=1\n', ['ACH_A']) === null)
+
+  // Formats added from the review on 2026-12-26.
+  const names = (list) => list.map(u => `${u.name}:${u.unlocktime}`).join()
+  check('RLD!: ten hex digits', names(cw.parseCodexIni('[A]\nState=0100000000\nTime=80E1435F00\n[B]\nState=0000000000\nTime=0000000000\n')) === `A:${0x5F43E180}`, names(cw.parseCodexIni('[A]\nState=0100000000\nTime=80E1435F00\n[B]\nState=0000000000\nTime=0000000000\n')))
+  check('ten plain digits are a date, not hex', names(cw.parseCodexIni('[A]\nAchieved=1\nUnlockTime=1766000000\n')) === 'A:1766000000')
+  check('a decimal counter past its target is unlocked, below it is not', names(cw.parseCodexIni('[A]\nCurProgress=80.43\nMaxProgress=80\n[B]\nCurProgress=79.9\nMaxProgress=80\n')).startsWith('A:') && cw.parseCodexIni('[B]\nCurProgress=79.9\nMaxProgress=80\n').length === 0)
+  check('SKIDROW achieve.dat', cw.parseCodexIni('[ACHIEVE_DATA]\nACH_ONE=1\nACH_TWO=0\n').map(u => u.name).join() === 'ACH_ONE')
+  check('SteamFix: a section with only a time', names(cw.parseCodexIni('[ACH_ONE]\ntime=1766000000\n')) === 'ACH_ONE:1766000000')
+  const j = (o) => names(cw.parseGoldbergJson(JSON.stringify(o)))
+  check('JSON: every name for unlocked and its time', j({ A: { Achieved: true, UnlockTime: 1766000000 }, B: { unlocked: 1, timestamp: 1766000001 }, C: { earned: false, earned_time: 0 } }) === 'A:1766000000,B:1766000001', j({ A: { Achieved: true, UnlockTime: 1766000000 }, B: { unlocked: 1, timestamp: 1766000001 }, C: { earned: false, earned_time: 0 } }))
+  check('JSON: a list of achievements', j([{ name: 'A', earned: true, earned_time: 1766000000 }, { name: 'B', earned: false }]) === 'A:1766000000')
+  check('times: seconds, milliseconds, cut short, nonsense', cw.unixSeconds(1766000000) === 1766000000 && cw.unixSeconds(1766000000123) === 1766000000 && cw.unixSeconds(1766000) === 1766000000 && [0, -5, NaN, 12, 9e11, 9e20].every(v => cw.unixSeconds(v) === 0))
+  check('a changed file finds its reader by name', ['user_stats.ini', 'achievement', 'achievements.bin', 'achieve.dat', 'achievements.json', 'achievements.ini'].every(n => typeof cw.parserForFile('C:\\x\\' + n) === 'function' || typeof cw.parserForFile(n) === 'function'))
 }
 
 // ── parseSseBinary ────────────────────────────────────────────────────────────
@@ -833,6 +852,7 @@ console.log('\nsuggestions')
     sg.canRemoveDropped({ completion_status: 'dropped' }) && !sg.canRemoveDropped({ completion_status: 'on_hold' })
     && !sg.canRemoveDropped({ completion_status: 'dropped', is_archived: 1 }) && !sg.canRemoveDropped(null))
   check('suggest stale: Playing, not played for 3 weeks (or set Playing that long ago)', sg.stalePlaying(games, now).map(g => g.id).join() === '1,3')
+  check('suggest stale: set Playing again today starts the 3 weeks over', sg.stalePlaying([{ id: 1, completion_status: 'playing', last_played_at: daysAgo(30), completion_status_at: daysAgo(0) }], now).length === 0)
   check('suggest: names read as a sentence', sg.namesText(['A']) === 'A' && sg.namesText(['A', 'B']) === 'A and B' && sg.namesText(['A', 'B', 'C', 'D', 'E']) === 'A, B, C and 2 more')
 }
 
@@ -869,12 +889,13 @@ console.log('\ndeals')
 }
 
 // One file with everything: pack and unpack round trip.
+let packTest = null
 console.log('\nkozo pack')
 {
-  const os = require('os'), fs = require('fs')
+  const fs = require('fs')
   const pack = require(path.join(__dirname, '..', 'electron', 'services', 'kozoPack.js'))
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-pack-test-'))
-  try {
+  const dir = tempDir('kozo-pack-test-')
+  packTest = (async () => {
     const src = path.join(dir, 'src'), dst = path.join(dir, 'dst')
     fs.mkdirSync(path.join(src, 'Game', 'vault', 'blobs'), { recursive: true })
     fs.writeFileSync(path.join(src, 'Game', 'vault', 'blobs', 'a.gz'), Buffer.alloc(3 * 1024 * 1024, 7))
@@ -884,17 +905,33 @@ console.log('\nkozo pack')
       ...pack.listFiles(src).map(rel => ({ p: `Saves/${rel}`, from: path.join(src, rel) })),
       { p: 'Saves/../evil.txt', data: Buffer.from('no') }]
     const file = path.join(dir, 'x.kozo')
-    pack.writePack(file, entries).then(() => {
-      const r = pack.readPack(file, { destFor: p => path.join(dst, ...p.slice(6).split('/')) })
+    const destFor = p => pack.destInside(dst, p.slice(6))
+    await pack.writePack(file, entries)
+    {
+      const r = await pack.readPack(file, { destFor })
       check('pack round trip keeps every file', r.files === 3 && fs.readFileSync(path.join(dst, 'Game', 'vault', 'blobs', 'a.gz')).equals(Buffer.alloc(3 * 1024 * 1024, 7)))
       check('pack keeps empty files and the data', fs.statSync(path.join(dst, 'Game', 'empty.txt')).size === 0 && String(r.data) === '{"app":"kozo"}')
       check('pack refuses paths that leave the folder', !fs.existsSync(path.join(dir, 'evil.txt')) && r.skipped === 1)
-      let bad = false
-      try { fs.writeFileSync(path.join(dir, 'bad.kozo'), 'hello'); pack.readPack(path.join(dir, 'bad.kozo'), { destFor: () => null }) } catch { bad = true }
-      check('pack rejects other files', bad)
-    }).catch(e => check('pack round trip ran', false, e.message))
-      .finally(() => setTimeout(() => { try { fs.rmSync(dir, { recursive: true, force: true }) } catch {} }, 500))
-  } catch (e) { check('pack test ran', false, e.message) }
+      fs.writeFileSync(path.join(dir, 'bad.kozo'), 'hello')
+      check('pack rejects other files', await pack.readPack(path.join(dir, 'bad.kozo'), { destFor: () => null }).then(() => false, () => true))
+    }
+    // Names from someone else's file: nowhere outside the folder, whatever they are written with.
+    const inside = ['Game/vault/blobs/a.gz', 'a b/ünï/x.sav', '..x/y'].every(p => pack.destInside(dst, p)?.startsWith(path.resolve(dst) + path.sep))
+    const outside = ['x\\..\\..\\y', '..\\y', '../y', 'a/../../y', 'C:/Windows/x', 'C:x', '/x', '//server/share/x', '\\\\server\\x', 'a/.. /y', 'a/.../y', 'a:stream', '', 'a//b'].filter(p => pack.destInside(dst, p) !== null)
+    check('pack: names that could lead outside are refused', inside && !outside.length, JSON.stringify(outside))
+    // Cut short: nothing is written at all.
+    const whole = fs.readFileSync(file), cut = path.join(dir, 'cut.kozo'), dst2 = path.join(dir, 'dst2')
+    fs.writeFileSync(cut, whole.subarray(0, whole.length - 1000))
+    const said = await pack.readPack(cut, { destFor: p => pack.destInside(dst2, p.slice(6)) }).then(() => '', e => e.message)
+    check('pack: a file cut short is refused before anything is written', /cut short/.test(said) && !fs.existsSync(dst2), said)
+    // A blob an older import cut off is replaced; a whole one and this PC's meta.json stay.
+    const blob = path.join(dst, 'Game', 'vault', 'blobs', 'a.gz')
+    fs.writeFileSync(blob, 'short')
+    const again = await pack.readPack(file, { destFor, keep: pack.keepExisting })
+    check('pack: a blob cut off before is written again', fs.statSync(blob).size === 3 * 1024 * 1024 && again.files >= 1)
+    check('pack: a whole blob and meta.json stay', await pack.keepExisting('Saves/Game/vault/blobs/a.gz', blob, 3 * 1024 * 1024) && !(await pack.keepExisting('Saves/Game/vault/blobs/a.gz', blob, 5)) && await pack.keepExisting('Saves/Game/meta.json', blob, 5) && !(await pack.keepExisting('Saves/Game/meta.json', path.join(dir, 'none'), 5)))
+    check('pack: no half-written file is left', !fs.readdirSync(path.dirname(blob)).some(n => n.endsWith('.kozo-part')))
+  })().catch(e => check('pack test ran', false, e.message))
 }
 
 // Saves found on their own: junk filter and learning from a session.
@@ -950,7 +987,7 @@ console.log('\ndrive budget')
   const games = [{ key: 'A', snaps: [
     { id: 'new', createdAt: '2026-11-02', reason: 'after-play', blobs: [['x', 10 * MB], ['y', 5 * MB]] },
     { id: 'mid', createdAt: '2026-10-20', reason: 'after-play', blobs: [['x', 10 * MB], ['z', 20 * MB]] },
-    { id: 'old', createdAt: '2026-09-01', reason: 'before-play', blobs: [['w', 30 * MB]] },
+    { id: 'old', createdAt: '2026-10-01', reason: 'before-play', blobs: [['w', 30 * MB]] },
     { id: 'mine', createdAt: '2026-08-01', reason: 'manual', blobs: [['m', 1 * MB]] },
   ] }]
   const all = cloudPrunePlan(games, 0)
@@ -961,6 +998,8 @@ console.log('\ndrive budget')
   const tight = cloudPrunePlan(games, 5 * MB)
   check('the newest and manual ones always stay', tight.keep.has('A|new') && tight.keep.has('A|mine') && tight.over, [...tight.keep].join())
   const over = cloudPrunePlan([{ key: 'B', snaps: [{ id: 'fresh', createdAt: '2026-11-02', reason: 'auto', bytes: 5000, blobs: [['f', MB]] }, { id: 'hours', createdAt: '2026-08-02', reason: 'auto', bytes: 90000, blobs: [['h', 9 * MB]] }] }], 2 * MB)
+  const away = cloudPrunePlan([{ key: 'C', snaps: [{ id: 'now', createdAt: '2026-11-02', reason: 'auto', bytes: 9, blobs: [['a', MB]] }, { id: 'last', createdAt: '2026-05-02', reason: 'auto', bytes: 9, blobs: [['b', 9 * MB]] }] }], 2 * MB)
+  check('Drive keeps the last backup from before a long break', away.keep.has('C|last'))
   check('Drive keeps the big save from before a game was started over', over.keep.has('B|hours') && over.keep.has('B|fresh'))
 }
 
@@ -984,6 +1023,8 @@ console.log('\nsave backups')
   check('smart history keeps recent, daily, weekly and manual', drop === 'd,f,g', drop)
   const over = [{ id: 'new', createdAt: at(0), reason: 'after-play', bytes: 9000 }, { id: 'old2', createdAt: at(200), reason: 'after-play', bytes: 90000 }, { id: 'old1', createdAt: at(210), reason: 'after-play', bytes: 88000 }]
   check('the save from before starting over survives', vault.prunePolicy(over, now).join() === 'old1', vault.prunePolicy(over, now).join())
+  const back = [{ id: 'today', createdAt: at(0), reason: 'after-play', bytes: 9000 }, { id: 'last', createdAt: at(120), reason: 'after-play', bytes: 9000 }, { id: 'before', createdAt: at(121), reason: 'after-play', bytes: 9000 }]
+  check('back after 4 months: the last backup from before stays', vault.prunePolicy(back, now).join() === 'before' && vault.keepAlways(back).has('last'), vault.prunePolicy(back, now).join())
   check('the newest backup always survives', !vault.prunePolicy([{ id: 'x', createdAt: at(400), reason: 'auto' }], now).length)
 
   // What a restore may write: restore points also come from .kozo files and picked folders.
@@ -1020,10 +1061,10 @@ console.log('\nsave backups')
 // The save list, read a game at a time (the whole file at once took 350 MB on the first start).
 async function manifestReaderTests() {
   console.log('\nsave list reader')
-  const fs = require('fs'), os = require('os')
+  const fs = require('fs')
   const { reduceFile, reduceInWorker } = require(path.join(__dirname, '..', 'electron', 'services', 'manifestWorker.js'))
   const { compactManifest } = require(path.join(__dirname, '..', 'electron', 'services', 'saveManifest.js'))
-  const file = path.join(os.tmpdir(), `kozo-manifest-${process.pid}.yaml`)
+  const file = path.join(tempDir('kozo-manifest-'), 'list.yaml')
   const text = [
     '---', '"! Odd: Name #1":', '  files:', '    "<base>/save":', '      tags:', '        - save', '  steam:', '    id: 11',
     'No Files:', '  steam:', '    id: 12',
@@ -1695,7 +1736,7 @@ console.log('\ngame file check')
     return Buffer.concat([head, body, Buffer.alloc(pad)])
   }
   // Not under Temp: Scan PC never looks inside a temp folder.
-  const root = path.join(require('os').homedir(), `kozo-scan-test-${process.pid}`)
+  const root = tempDir('kozo-scan-test-', require('os').homedir())
   const put = (rel, buf = Buffer.alloc(16)) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, buf); return f }
   try {
     const draws = put('reader/game.exe', fakeExe(['KERNEL32.dll', 'ddraw.dll', 'DSOUND.dll']))
@@ -2149,7 +2190,7 @@ console.log('\ngame version')
 async function installCheckTests() {
   const fs = require('fs')
   const ic = require(path.join(__dirname, '..', 'electron', 'services', 'installCheck.js'))
-  const root = path.join(require('os').tmpdir(), `kozo-install-test-${process.pid}`)
+  const root = tempDir('kozo-install-test-')
   const put = (rel) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x'); return f }
   const has = async (rel, more = {}) => ic.hasGameFile({ id: Math.random(), install_path: path.join(root, rel), ...more })
   const acf = (flags) => ({ acf: { stateFlags: flags } }), none = { acf: null }
@@ -2421,14 +2462,32 @@ function stallCatcherTests() {
   check('nothing to name: empty', describe([]).length === 0 && describe(null).length === 0)
 }
 
+// The housekeeping of 2026-12-27, a play over midnight, and tests cleaning up after themselves.
+function tidyTests() {
+  console.log('\ntidy')
+  const fs = require('fs')
+  const hk = require(path.join(__dirname, '..', 'electron', 'services', 'housekeeping.js'))
+  check('installer: done once that version runs', hk.pendingIsDone(['KoZo-Setup-1.19.0.exe', 'update-info.json'], '1.19.0') && hk.pendingIsDone(['KoZo-Setup-1.9.0.exe'], '1.19.0'))
+  check('installer: a newer one, one with no version, or none at all stays', !hk.pendingIsDone(['KoZo-Setup-1.20.0.exe'], '1.19.0') && !hk.pendingIsDone(['KoZo-Setup-1.19.0.exe', 'KoZo-Setup-1.20.0.exe'], '1.19.0') && !hk.pendingIsDone(['setup.exe'], '1.19.0') && !hk.pendingIsDone([], '1.19.0'))
+  const exe = 'C:\\Program Files\\KoZo\\KoZo.exe', link = { mine: exe.toUpperCase(), installers: exe, exe, osNotifications: false }
+  check('shortcut: only a second one for the same program goes', hk.isExtraShortcut(link) && !hk.isExtraShortcut({ ...link, installers: null }) && !hk.isExtraShortcut({ ...link, mine: 'D:\\KoZo\\KoZo.exe' }) && !hk.isExtraShortcut({ ...link, osNotifications: true }) && !hk.isExtraShortcut({ ...link, mine: null }))
+
+  const base = tempDir('kozo-tempdir-test-')
+  const dead = path.join(base, 'kozo-x-99999999-AbC123'), alive = path.join(base, `kozo-x-${process.ppid}-AbC123`), other = path.join(base, 'kozo-x-mine')
+  for (const d of [dead, alive, other]) fs.mkdirSync(d)
+  const made = tempDir('kozo-x-', base)
+  check('test folders: a finished run\'s is removed, a running one\'s and anything else stay', !fs.existsSync(dead) && fs.existsSync(alive) && fs.existsSync(other) && fs.existsSync(made))
+}
+
 function gpuTrimTests() {
-  const { shouldTrim, MIN_GAP_MS } = require(path.join(__dirname, '..', 'electron', 'services', 'gpuTrim.js'))
+  const { shouldTrim, retryIn, MIN_GAP_MS } = require(path.join(__dirname, '..', 'electron', 'services', 'gpuTrim.js'))
   const base = { now: 10 * MIN_GAP_MS, lastAt: 0, windowShown: false, sessionActive: false, compositing: 'enabled', mb: 300 }
   check('gpuTrim: frees a big graphics process with nothing on screen', shouldTrim(base) === true)
   check('gpuTrim: never with a window on screen', shouldTrim({ ...base, windowShown: true }) === false)
   check('gpuTrim: never during a game', shouldTrim({ ...base, sessionActive: true }) === false)
   check('gpuTrim: as a game starts, before the overlay is up, but not with a window on screen', shouldTrim({ ...base, sessionActive: true, starting: true }) === true && shouldTrim({ ...base, starting: true, windowShown: true }) === false)
   check('gpuTrim: at most once every 2 hours', shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS + 60000 }) === false && shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS }) === true)
+  check('gpuTrim: looks again when the 2 hours are over, only when they are what held it back', retryIn({ ...base, lastAt: base.now - MIN_GAP_MS + 60000 }) === 60000 && retryIn(base) === 0 && retryIn({ ...base, mb: 40, lastAt: base.now - 1000 }) === 0 && retryIn({ ...base, windowShown: true, lastAt: base.now - 1000 }) === 0)
   check('gpuTrim: leaves a small process alone (a fresh one holds 20 to 30 MB)', shouldTrim({ ...base, mb: 40 }) === false && shouldTrim({ ...base, mb: 77 }) === true)
   check('gpuTrim: frees what a first evening leaves (141 MB stayed in the tray)', shouldTrim({ ...base, mb: 128 }) === true)
   check('gpuTrim: never when drawing without the graphics card', shouldTrim({ ...base, compositing: 'disabled_software' }) === false && shouldTrim({ ...base, compositing: undefined }) === false)
@@ -2780,7 +2839,7 @@ async function listRoundTests() {
 
   const { pickPending } = require('../electron/services/uninstalled')
   const gone = [{ id: 1, install_path: 'C:\\A', completion_status: 'finished' }, { id: 2, install_path: 'C:\\B', completion_status: 'playing' }, { id: 3, install_path: 'C:\\C', completion_status: null, list_status: 'finished' }, { id: 4, install_path: 'C:\\D', completion_status: 'dropped' }, { id: 5, install_path: 'C:\\E', completion_status: 'playing', list_status: 'finished' }]
-  check('uninstalled: a finished game is never asked about', pickPending(gone, {}, () => false).map(r => r.id).join() === '2,4,5', pickPending(gone, {}, () => false).map(r => r.id).join())
+  check('uninstalled: a game marked Finished, On hold or Dropped is never asked about', pickPending([...gone, { id: 6, install_path: 'C:\\F', completion_status: 'on_hold' }], {}, () => false).map(r => r.id).join() === '2,5', pickPending(gone, {}, () => false).map(r => r.id).join())
   const seenHere = new Set([2, 5])
   const notHere = pickPending(gone, {}, () => false, seenHere).map(r => r.id).join()
   check("uninstalled: a game never installed on this PC (brought from another) isn't asked about", notHere === '2,5', notHere)
@@ -2810,7 +2869,7 @@ function launchSafetyTests() {
   check('launch: the admin start asks Windows for it', /-Verb RunAs/.test(pl.startScript({ elevated: true })) && !/-Verb RunAs/.test(script))
   if (process.platform !== 'win32') return
   const fs = require('fs'), os = require('os'), { spawnSync } = require('child_process')
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-launch-'))
+  const tmp = tempDir('kozo-launch-')
   try {
     // A real start from a folder with a curly quote in its name: Windows' rundll32 run with
     // no arguments starts and exits without a window, so nothing shows on screen.
@@ -2960,7 +3019,7 @@ function repackLayoutTests() {
   check('names: accents and punctuation make no other game', sgdb.nameKey('God of War - Ragnarok') === sgdb.nameKey('God of War Ragnarök') && sgdb.nameKey('Pokémon') === sgdb.nameKey('Pokemon'))
   check('names: other words are still another game', sgdb.nameKey('God of War') !== sgdb.nameKey('God of War Ragnarök'))
 
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-repack-'))
+  const base = tempDir('kozo-repack-')
   const mk = (rel, text) => { const p = path.join(base, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text) }
   try {
     // Khazan's layout: the game file in BBQ\Binaries\Win64, GSE in Unreal's Steamworks folder,
@@ -2995,7 +3054,7 @@ function repackLayoutTests() {
 function saveLocationTests() {
   const fs = require('fs'), os = require('os')
   const sd = require('../electron/services/saveDetect')
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-saves-'))
+  const base = tempDir('kozo-saves-')
   const keep = { LOCALAPPDATA: process.env.LOCALAPPDATA, KOZO_STEAM_PATH: process.env.KOZO_STEAM_PATH }
   const mk = (rel, text = 'x') => { const p = path.join(base, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p }
   try {
@@ -3318,6 +3377,8 @@ function siteCounterTests() {
   storageTests()
   crackSaveTests()
   steamCopyTests()
+  await packTest
+  tidyTests()
   await installCheckTests()
   await exeReadTests()
   try { await updaterTests() } catch (e) { check('updater tests ran', false, e.message) }

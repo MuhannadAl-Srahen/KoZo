@@ -137,7 +137,7 @@ export default function Upcoming() {
 
   return (
     <div className={s.page}>
-      <div className={s.toolbar} data-tour="upcoming-tabs">
+      <div className={s.toolbar} data-gpbar="" data-tour="upcoming-tabs">
         <h1 className={s.pageTitle}>
           <IconCalendar size={16} stroke={1.7} /> Upcoming
         </h1>

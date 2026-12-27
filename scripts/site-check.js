@@ -15,7 +15,7 @@ const ROOT = path.join(__dirname, '..', 'site')
 const SHOTS = process.env.SITE_SHOTS || null
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true })
 
-app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-sitecheck-')))
+app.setPath('userData', require('./lib/tempDir').tempDir('kozo-sitecheck-'))
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')

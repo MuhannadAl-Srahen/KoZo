@@ -53,7 +53,6 @@ contextBridge.exposeInMainWorld('kozo', {
     },
     sessions: {
       list: (filters) => ipcRenderer.invoke('sessions:list', filters),
-      get: (id) => ipcRenderer.invoke('sessions:get', id),
       getForGame: (gameId) => ipcRenderer.invoke('sessions:getForGame', gameId),
       active: () => ipcRenderer.invoke('sessions:active'),
     },
@@ -196,10 +195,6 @@ contextBridge.exposeInMainWorld('kozo', {
       years: () => ipcRenderer.invoke('stats:years'),
       year: (year) => ipcRenderer.invoke('stats:year', year),
       captureCard: (rect, action, year) => ipcRenderer.invoke('stats:captureCard', rect, action, year),
-    },
-    watcher: {
-      pause:  () => ipcRenderer.invoke('watcher:pause'),
-      resume: () => ipcRenderer.invoke('watcher:resume'),
     },
     processes: {
       listRunning: () => ipcRenderer.invoke('processes:listRunning'),

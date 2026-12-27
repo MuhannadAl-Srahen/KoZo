@@ -23,7 +23,7 @@ if (!fs.existsSync(path.join(root, 'renderer-dist', 'index.html'))) {
 }
 
 // Before main.js loads: its own DB, logs and single-instance lock.
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-smoke-'))
+const tmp = require('./lib/tempDir').tempDir('kozo-smoke-')
 app.setPath('userData', tmp)
 // Its own Documents too: backupHome.ensure() runs 45s in and, on this fresh
 // profile, would otherwise adopt the real KoZo Backup folder, overwrite the
@@ -31,6 +31,7 @@ app.setPath('userData', tmp)
 app.setPath('documents', path.join(tmp, 'Documents'))
 process.env.KOZO_SMOKE = '1'
 process.env.KOZO_RENDERER = 'dist'
+require('./lib/quietWindows')
 // A pretend Steam folder (empty until the steamaccounts part fills it): KoZo reads every Steam
 // account's files on the PC, and a test run must never read the real ones.
 const fakeSteam = path.join(tmp, 'Steam')
@@ -248,6 +249,20 @@ app.whenReady().then(async () => {
     const menuItem = (label) => [...document.querySelectorAll('[role=menu] button, [role=menuitem]')].find(b => b.innerText.trim().startsWith(label))
     ${body}
   })()`)
+  // Cards open from the keyboard too, and say what their color means (lib/openCard.js).
+  const keys = await libEv(`
+    const c = [...document.querySelectorAll('.app-main [data-gpclick]')].find(x => x.getAttribute('aria-label') === 'Smoke Alpha')
+    if (!c) return { none: true }
+    c.focus()
+    const out = { focused: document.activeElement === c, word: !!c.querySelector('[data-status-word]')?.innerText }
+    const star = [...c.querySelectorAll('button')].find(b => /favorites/i.test(b.title + b.ariaLabel) || /Pin to top/.test(b.title))
+    star?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(300)
+    out.stayed = !!star && !location.hash.startsWith('#/game/')
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(500)
+    out.opened = location.hash
+    return out`)
+  check('Library: a card opens with Enter, a button inside it keeps its own Enter', keys.focused && keys.stayed && keys.opened === `#/game/${alphaId}`, JSON.stringify(keys))
+  await go('#/', 1000)
   const lib1 = await libEv(`
     return { tabs: tabs(), alpha: text().includes('Smoke Alpha'), gamma: text().includes('Smoke Gamma'), rows: !!document.querySelector('[class*=hiddenHeader]') }`)
   check('Library: tabs for what the library holds, Current first', lib1.tabs === 'current:true,finished:false', JSON.stringify(lib1))
@@ -343,7 +358,7 @@ app.whenReady().then(async () => {
 
   if (want('backups')) {
   // Backups: a copy in a folder of your own (a path skips the folder dialog).
-  const copyTo = fs.mkdtempSync(path.join(os.homedir(), '.kozo-smoke-copy-'))
+  const copyTo = require('./lib/tempDir').tempDir('.kozo-smoke-copy-', os.homedir())
   const copyRes = await ev(`(async () => {
     const api = window.kozo.api
     const wait = (ms) => new Promise(r => setTimeout(r, ms))
@@ -380,7 +395,7 @@ app.whenReady().then(async () => {
   // Backups page lists the game with Restore, its window leads with the newest backup, the file on
   // disk comes back, and Undo puts back the save from before.
   {
-    const saveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-smoke-save-'))
+    const saveDir = require('./lib/tempDir').tempDir('kozo-smoke-save-')
     const saveFile = path.join(saveDir, 'slot1.sav')
     fs.writeFileSync(saveFile, 'LEVEL 1')
     const gid = await ev(`window.kozo.api.games.add({ name: 'Smoke Restore Game', exe_name: 'SmokeRestore.exe', install_path: 'C:\\\\SmokeGames\\\\Restore', source: 'manual' }).then(r => r.data.id)`)
@@ -452,7 +467,7 @@ app.whenReady().then(async () => {
   check('Restore: the folder becomes the copy', settingsQ.getSetting('backup_copy_dir') === copyHome, settingsQ.getSetting('backup_copy_dir'))
   check('Restore: saves came down to this PC', fs.existsSync(path.join(require(path.join(root, 'electron', 'services', 'saveBackup.js')).rootPath(), 'Smoke Restored', 'vault', 'blobs', 'abc.gz')))
   check('Restore: the folder keeps its files', fs.existsSync(path.join(copyHome, blob)))
-  const noBackup = fs.mkdtempSync(path.join(os.homedir(), '.kozo-smoke-empty-'))
+  const noBackup = require('./lib/tempDir').tempDir('.kozo-smoke-empty-', os.homedir())
   const refused = await ev(`window.kozo.api.backup.restoreFolder(${JSON.stringify(noBackup)}, { copy: true })`)
   check('Restore: a folder with no backup is refused', refused?.ok === false && /No KoZo backup/.test(refused.error || ''), JSON.stringify(refused))
   await ev(`window.kozo.api.backup.copyOff()`)
@@ -559,6 +574,15 @@ app.whenReady().then(async () => {
   }
 
   if (want('year')) {
+  // A play over midnight is on both days (queries/sessions.js LAST_PLAY_DAY), in this PC's time.
+  {
+    const db = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
+    const { LAST_PLAY_DAY } = require(path.join(root, 'electron', 'db', 'queries', 'sessions.js'))
+    const lastDay = (h, m, secs) => db.prepare(`SELECT ${LAST_PLAY_DAY} AS d FROM (SELECT ? AS started_at, ? AS duration_seconds) s`)
+      .get(new Date(2026, 10, 26, h, m).toISOString(), secs).d
+    check('midnight: 23:00 to 1:00 counts for both days', lastDay(23, 0, 7200) === '2026-11-27', lastDay(23, 0, 7200))
+    check('midnight: half an hour from 23:00, or 40 s past midnight, stays one day', lastDay(23, 0, 1800) === '2026-11-26' && lastDay(23, 59, 100) === '2026-11-26' && lastDay(12, 0, null) === '2026-11-26')
+  }
   // Your year, on seeded sessions: the numbers on the page match the database, and
   // sharing makes a real picture. Steam isn't needed for any of it.
   {
@@ -1062,6 +1086,25 @@ app.whenReady().then(async () => {
   }
 
   if (want('privacy')) {
+  // Keys to other accounts are encrypted by Windows in the database (queries/settings.js).
+  {
+    const db = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
+    const q = require(path.join(root, 'electron', 'db', 'queries', 'settings.js'))
+    const saved = (k) => db.prepare('SELECT value FROM settings WHERE key = ?').get(k)?.value
+    const was = q.getSetting('itad_key') || ''
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('itad_key', 'SMOKE-PLAIN-KEY')").run()
+    check('keys: one saved as plain text still reads', q.getSetting('itad_key') === 'SMOKE-PLAIN-KEY')
+    const n = q.protectSecrets()
+    check('keys: it is encrypted at the start, and reads the same', n === 1 && /^enc:/.test(saved('itad_key')) && q.getSetting('itad_key') === 'SMOKE-PLAIN-KEY' && q.getAllSettings().itad_key === 'SMOKE-PLAIN-KEY', `${n} ${String(saved('itad_key')).slice(0, 6)}`)
+    const left = ['kozo.db', 'kozo.db-wal'].filter(f => { try { return fs.readFileSync(path.join(tmp, f)).includes('SMOKE-PLAIN-KEY') } catch { return false } })
+    check('keys: no trace of the plain text in the database files', !left.length, left.join())
+    q.setSetting('itad_key', 'SMOKE-SECOND')
+    check('keys: a new one is encrypted as it is saved', /^enc:/.test(saved('itad_key')) && q.getSetting('itad_key') === 'SMOKE-SECOND')
+    db.prepare("UPDATE settings SET value = 'enc:bm90IG1pbmU=' WHERE key = 'itad_key'").run()
+    check('keys: one from another PC reads as no key', q.getSetting('itad_key') === '')
+    q.setSetting('itad_key', was)
+    check('keys: an empty one stays empty', was !== '' || saved('itad_key') === '')
+  }
   // A game that isn't on the Steam account answers "Profile is not public". That must
   // never raise the account-wide warning. Steam is stubbed, so this works offline.
   {
@@ -2229,17 +2272,51 @@ app.whenReady().then(async () => {
   await tap(13)
   check('controller: ring moves on the new page', await ev(`!!document.querySelector('[data-gpfocus]')`))
   await go('#/', 1500)
-  // Down until a card: how many rows the toolbar takes depends on the window's width.
-  let focusedCard = false
-  for (let i = 0; i < 5 && !focusedCard; i++) {
-    await tap(13)
-    focusedCard = await ev(`!!document.querySelector('.app-main [data-gpnav][data-gpfocus]')`)
-  }
+  // The page and the sidebar are two areas (the maker: moving around the app was confusing; the
+  // ring started on the search box, and left / right between the two lost its place).
+  const ringOn = () => ev(`(() => { const f = document.querySelector('[data-gpfocus]'); return !f ? 'none' : f.closest('aside') ? 'side:' + f.getAttribute('href') : f.dataset.gameId ? 'game:' + f.dataset.gameId : 'other:' + (f.innerText || f.tagName).slice(0, 20) })()`)
+  let on = await ringOn()
+  if (on === 'none') { await tap(13); on = await ringOn() }
+  check('controller: a page starts on its first card, not its search box', /^game:/.test(on), on)
+  await tap(14)
+  const sideOn = await ringOn()
+  check('controller: left at the edge goes to the page you are on in the sidebar', sideOn === 'side:#/', sideOn)
+  await tap(13); await tap(12); await tap(15)
+  check('controller: right comes back to the same card', (await ringOn()) === on, await ringOn())
+  await tap(0); await sleep(600)
+  const opened = await hash()
+  await tap(1); await sleep(600)
+  check('controller: B from a game puts the ring back on its card', /^#\/game\//.test(opened) && (await hash()) === '#/' && (await ringOn()) === on, `${opened} -> ${await hash()} ${await ringOn()}`)
+  const focusedCard = await ev(`!!document.querySelector('.app-main [data-gpnav][data-gpfocus]')`)
   check('controller: down lands on a Library card', focusedCard, await ev(`(document.querySelector('[data-gpfocus]')?.outerHTML || 'nothing focused').slice(0, 160) + ' focus=' + document.hasFocus()`))
   await tap(2)    // X
   check('controller: X opens the card menu', await ev(`!!document.querySelector('[role=menu]')`))
   await tap(1)    // B
   check('controller: B closes the menu', await ev(`!document.querySelector('[role=menu]')`))
+  // Big Picture: the first press moved twice, B lost your place, and B in a search left it.
+  {
+    const bpDb = require(path.join(root, 'electron', 'db', 'database.js')).getDb()
+    const was = bpDb.prepare('SELECT id, is_installed FROM games').all()
+    bpDb.prepare('UPDATE games SET is_installed = 1').run()
+    await go('#/big', 2500)
+    let first = await ringOn()
+    if (first === 'none') { await tap(13); first = await ringOn() }
+    const lead = await ev(`'game:' + document.querySelector('[data-bigpicture-root] [data-gprow] [data-game-id]')?.dataset.gameId`)
+    check('controller: Big Picture starts on its first game', first === lead, `${first} first ${lead}`)
+    await tap(15)
+    const second = await ringOn()
+    await tap(0); await sleep(500)
+    const inGame = await hash()
+    await tap(1); await sleep(500)
+    check('controller: B from a game in Big Picture goes back to its card', second !== first && /game=/.test(inGame) && (await ringOn()) === second, `${second} -> ${inGame} -> ${await ringOn()}`)
+    await tap(3); await sleep(400)
+    const typing = await ev(`!!document.querySelector('[role=dialog][aria-label="Keyboard"]')`)
+    await tap(1); await tap(1); await sleep(500)
+    const view = await ev(`document.querySelector('[data-bigpicture-root]')?.dataset.bpView || 'left'`)
+    check('controller: B out of a search stays in Big Picture', typing && view === 'home', `keyboard ${typing}, then ${view}`)
+    for (const g of was) bpDb.prepare('UPDATE games SET is_installed = ? WHERE id = ?').run(g.is_installed, g.id)
+    await go('#/', 1500)
+  }
   // Hold B: back to the game (the maker: opened KoZo over a game and couldn't get back
   // without Alt+Tab or the mouse). A tap still goes back, on release.
   {
@@ -2417,7 +2494,7 @@ app.whenReady().then(async () => {
     })()`)
     check('Big Picture: Customize changes the look at once', custom.opened && custom.changed.layout === 'grid' && custom.changed.bar === 'clear' && custom.changed.shape === 'wide' && custom.changed.glyphs === 'playstation' && custom.changed.grid, JSON.stringify(custom))
     check('Big Picture: Escape closes only the Customize panel', custom.closedOnly, JSON.stringify(custom))
-    check('Big Picture: back to the usual look', custom.reset.layout === 'shelves' && custom.reset.bar === 'shaded' && custom.reset.shape === 'tall' && custom.reset.glyphs === null, JSON.stringify(custom))
+    check('Big Picture: back to the usual look', custom.reset.layout === 'spotlight' && custom.reset.bar === 'shaded' && custom.reset.shape === 'tall' && custom.reset.glyphs === null, JSON.stringify(custom))
     await escape(); await sleep(1200)
     check('Big Picture: Escape leaves', await ev(`!document.querySelector('[data-bigpicture-root]')`))
     check('Big Picture: back to a window', !win.isFullScreen())
@@ -2472,7 +2549,7 @@ app.whenReady().then(async () => {
     const ssw = require(path.join(root, 'electron', 'services', 'steamStatsWatcher.js'))
     const settings = require(path.join(root, 'electron', 'db', 'queries', 'settings.js'))
     const realPath = ssw.getSteamPath, wasId = settings.getSetting('steam_user_id')
-    const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-steamcopy-'))
+    const fake = require('./lib/tempDir').tempDir('kozo-steamcopy-')
     const steamRoot = path.join(fake, 'Steam'), oldDir = path.join(fake, 'Games', 'Smoke Bought')
     const steamGame = path.join(steamRoot, 'steamapps', 'common', 'Smoke Bought')
     fs.mkdirSync(path.join(steamRoot, 'steamapps'), { recursive: true })
@@ -2686,7 +2763,8 @@ app.whenReady().then(async () => {
     // A new month: last month's unfinished plan. And a game left Playing for a month. Carry first.
     const carryId = db.prepare(`INSERT INTO game_list (name, status, planned_month) VALUES ('Smoke Carry Over', 'want_to_play', ?)`).run(prev).lastInsertRowid
     const doneId = db.prepare(`INSERT INTO game_list (name, status, planned_month) VALUES ('Smoke Carry Done', 'finished', ?)`).run(prev).lastInsertRowid
-    db.prepare(`UPDATE games SET completion_status = 'playing', last_played_at = ?, is_archived = 0, is_hidden = 0 WHERE id = ?`).run(new Date(Date.now() - 30 * 86400000).toISOString(), added)
+    const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString()
+    db.prepare(`UPDATE games SET completion_status = 'playing', completion_status_at = ?, last_played_at = ?, is_archived = 0, is_hidden = 0 WHERE id = ?`).run(monthAgo, monthAgo, added)
     await ev(`window.kozo.api.suggestions.check().then(() => true)`); await sleep(800)
     c = await card()
     check('suggest: a new month offers last month\'s unfinished games, not finished ones', c?.kind === 'carry' && c.text.includes('Smoke Carry Over') && !c.text.includes('Smoke Carry Done'), JSON.stringify(c))
@@ -2803,7 +2881,8 @@ app.whenReady().then(async () => {
     const svc = require(path.join(root, 'electron', 'services', 'uninstalled.js'))
     check('uninstalled: answered games are not asked again', !svc.pending().some(p => p.id === first))
     db.prepare('UPDATE games SET is_installed = 1 WHERE id = ?').run(first); svc.pending()
-    db.prepare('UPDATE games SET is_installed = 0 WHERE id = ?').run(first)
+    db.prepare("UPDATE games SET is_installed = 0, completion_status = 'playing' WHERE id = ?").run(first)
+    db.prepare("UPDATE game_list SET status = 'playing' WHERE game_id = ?").run(first)
     check('uninstalled: reinstalled and uninstalled again asks again', svc.pending().some(p => p.id === first))
     check('uninstalled: a drive that is not plugged in is not asked', svc.pickPending([{ id: 1, install_path: 'Q:\\Games\\X' }], {}, () => true).length === 0)
     await ev(`window.kozo.api.games.delete([${first}, ${second}]).then(() => true)`)

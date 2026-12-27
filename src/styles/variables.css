@@ -22,7 +22,7 @@
      invisible on the near-black surfaces. */
   --text-primary:   #ececf8;
   --text-secondary: #a6a6cc;
-  --text-muted:     #7878a0;
+  --text-muted:     #8282a8;   /* 4.6 to 1 or better on every surface, like each theme's (WCAG AA) */
   --text-disabled:  #4a4a66;
 
   /* ── Raw hues ────────────────────────────────────────────────────── */
@@ -96,6 +96,9 @@
      blue-black; --scrim carries the separation that backdrop-filter used to. */
   --scrim:        rgba(9, 9, 15, 0.68);   /* full-screen dimmer */
   --scrim-strong: rgba(9, 9, 15, 0.88);   /* bottom stop of card-art gradients */
+  /* Under a name drawn on a cover: dark for as high as the name, genres and chip reach, then
+     gone. It faded from the very bottom, and a cover's own logo showed through the name. */
+  --scrim-art: linear-gradient(0deg, rgba(9, 9, 15, 0.94) 0%, rgba(9, 9, 15, 0.86) 36%, rgba(9, 9, 15, 0.4) 68%, transparent 100%);
   --scrim-soft:   rgba(9, 9, 15, 0.45);   /* top stop / hero wash */
   --scrim-chip:   rgba(9, 9, 15, 0.75);   /* solid pill background ON artwork */
 

@@ -43,6 +43,9 @@ try {
 
 // Suppress Chrome DevTools Autofill warnings (not implemented in Electron)
 app.commandLine.appendSwitch('disable-features', 'AutofillServerCommunication')
+// Pictures and trailers from the web: Chromium's own limit let this grow to 426 MB on the
+// maker's PC (services/housekeeping.js empties one that is far over it).
+app.commandLine.appendSwitch('disk-cache-size', String(require('./services/housekeeping').HTTP_CACHE_MB * 1024 * 1024))
 
 let mainWindow = null
 
@@ -344,6 +347,9 @@ app.whenReady().then(() => {
       const url = new URL(request.url)
       const filePath = path.resolve(decodeURIComponent(url.pathname.replace(/^\//, '')))
       const ext = path.extname(filePath).toLowerCase()
+      // Never another computer's file (\\server\share\x.png): asking Windows for one signs in to that
+      // server with this PC's account, and an address can come from a backup someone sent.
+      if (/^[\\/]{2}/.test(filePath)) return new Response('Forbidden', { status: 403 })
       // The separator matters: a bare startsWith would also accept siblings that
       // merely share the prefix ("…\KoZo Saves", "…\KoZo-backup") and serve any
       // file type out of them.
@@ -380,6 +386,9 @@ Close any program that may be using it and start KoZo again.`)
     app.exit(1)
     return
   }
+
+  // Steam's and the other keys were kept as plain text (db/queries/settings.js).
+  try { require('./db/queries/settings').protectSecrets() } catch (e) { require('./logger').warn('settings: keys not protected', { message: e.message }) }
 
   // New XP rules (services/xp.js XP_RULES): move the level baseline once, quietly.
   try {
@@ -629,6 +638,12 @@ Close any program that may be using it and start KoZo again.`)
 
   // Card-size cover copies whose cover is gone (services/cardCovers.js).
   setTimeout(() => { watcher.runWhenIdle('cardCoversCleanup', () => require('./services/cardCovers').cleanup()) }, 90000)
+
+  // Caches grown too big, an old installer, a second Start menu entry (services/housekeeping.js).
+  // Not in a test run: it looks outside its own profile.
+  if (process.env.KOZO_SMOKE !== '1') {
+    setTimeout(() => { watcher.runWhenIdle('housekeeping', () => require('./services/housekeeping').run()) }, 75000)
+  }
 
   // KoZo's shortcuts in the accent color (services/shortcutIcon.js): an update reinstalls
   // them with the exe's purple icon, so they're repainted once a start (installed app only).

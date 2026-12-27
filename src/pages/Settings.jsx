@@ -2483,7 +2483,7 @@ export default function Settings() {
 
   return (
     <div className={s.page}>
-      <div className={s.toolbar}><h1 className={s.pageTitle}>Settings</h1></div>
+      <div className={s.toolbar} data-gpbar=""><h1 className={s.pageTitle}>Settings</h1></div>
       <div className={s.layout}>
         <nav className={s.nav} aria-label="Settings sections">
           <div className={`${s.navSearch} hasRing`}>

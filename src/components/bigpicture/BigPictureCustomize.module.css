@@ -1,5 +1,5 @@
 /* Big Picture's Customize drawer: TV-sized, dark like Big Picture itself. */
-.scrim { position: fixed; inset: 0; z-index: calc(var(--z-modal) - 1); background: rgba(6, 6, 12, 0.35); }
+.scrim { position: fixed; inset: 0; z-index: calc(var(--z-modal) - 1); background: rgba(6, 6, 12, 0.12); }   /* light: what's behind is the preview */
 .drawer {
   composes: kz-dark from global;
   position: absolute;
@@ -12,7 +12,7 @@
   gap: clamp(10px, 1.6vh, 18px);
   padding: clamp(18px, 3vh, 32px) clamp(18px, 2vw, 30px);
   overflow-y: auto;
-  background: color-mix(in srgb, #0d0d16 94%, transparent);
+  background: #0d0d16;
   border-left: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: -20px 0 50px rgba(0, 0, 0, 0.5);
   color: #ececf8;

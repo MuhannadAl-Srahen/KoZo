@@ -127,52 +127,9 @@
 }
 .tabNote svg { flex-shrink: 0; }
 
-.btnSecondary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background 0.15s, transform 0.1s;
-}
+.btnSecondary { composes: btn btnSecondary btnMd btnPill from '../styles/controls.module.css'; }
 
-.btnSecondary:hover {
-  border-color: var(--a);
-  color: var(--a);
-  background: var(--ad);
-}
-
-.btnSecondary:active { transform: scale(0.98); }
-
-.btnPrimary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 16px;
-  border-radius: var(--r-pill);
-  border: none;
-  background: var(--a);
-  color: #09090f;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.12s, transform 0.1s, box-shadow 0.15s;
-  box-shadow: var(--elev-1);
-}
-
-/* Primary action hover earns the soft accent glow (light means life). */
-.btnPrimary:hover {
-  opacity: 0.95;
-  box-shadow: var(--elev-1), var(--glow-1);
-}
-
-.btnPrimary:active { transform: scale(0.98); }
+.btnPrimary { composes: btn btnPrimary btnMd btnPill from '../styles/controls.module.css'; }
 
 /* ── Selection mode toolbar elements ────────────────────────── */
 .selectionCount {
@@ -187,7 +144,7 @@
   align-items: center;
   gap: 6px;
   padding: 7px 14px;
-  border-radius: var(--r-input);
+  border-radius: var(--r-pill);
   border: 1px solid rgba(248, 113, 113, 0.35);
   background: rgba(248, 113, 113, 0.10);
   color: var(--status-dropped);

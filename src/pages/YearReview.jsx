@@ -14,6 +14,7 @@ import ShareYear from '../components/stats/ShareYear'
 import { posterOf, useHeroArt } from '../lib/heroArt'
 import { statsOf } from '../lib/yearCard'
 import { fmtDate, formatPlaytime, rarityColor, rarityLabel } from '../lib/utils'
+import ActivityTools from '../components/stats/ActivityTools'
 import s from './YearReview.module.css'
 
 // Activity > Your year, in KoZo's own look (the maker: "it looks generic"): the game you played
@@ -229,8 +230,7 @@ export default function YearReview() {
 
   return (
     <div className={s.page}>
-      <div className={s.toolbar}>
-        <h1 className={s.pageTitle}><IconCalendarStats size={16} stroke={1.7} /> Your year</h1>
+      <ActivityTools>
         {years.length > 1 && (
           <div className={s.seg} role="group" aria-label="Year">
             {years.map(y => (
@@ -239,13 +239,12 @@ export default function YearReview() {
             ))}
           </div>
         )}
-        <div className={s.spacer} />
         {hasAnything && (
           <button type="button" className={s.shareBtn} data-gpnav onClick={() => setSharing(true)}>
             <IconShare2 size={14} /> Share
           </button>
         )}
-      </div>
+      </ActivityTools>
 
       <div className={s.content}>
         <div className={s.inner}>

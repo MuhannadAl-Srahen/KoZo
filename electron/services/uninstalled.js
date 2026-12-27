@@ -11,7 +11,8 @@
 // A finished game is never asked about (the maker, uninstalling Hollow Knight after finishing
 // it: "why would I remove it complete with all of my achievements and sessions time"): it
 // stays as it is, and counts as answered, so putting it back to Playing before it's
-// installed again doesn't bring the card up either.
+// installed again doesn't bring the card up either. The same for On hold and Dropped (the maker, on
+// GTA VI: "I have put it on hold and it's show this"): the card's own answers are given already.
 //
 // Only a game this PC has seen installed is asked about (setting `installed_seen`, this PC's
 // own, never backed up): a game the Library from another PC brought in (Google Drive's
@@ -60,7 +61,7 @@ function noteInstalled(ids) {
 // Pure: which games to ask about. `rows` are not-installed, not-archived games with a folder;
 // `asked` the setting; `gone(path)` true when the folder's whole drive is missing;
 // `wasHere` the games this PC has seen installed (left out: every game counts).
-const isFinished = (r) => (r.completion_status || r.list_status) === 'finished'
+const isSettled = (r) => STATUSES.has(r.completion_status || r.list_status)
 function pickPending(rows, asked, driveGone, wasHere = null) {
   const out = []
   const seen = new Set()
@@ -69,7 +70,7 @@ function pickPending(rows, asked, driveGone, wasHere = null) {
     seen.add(r.id)
     if (wasHere && !wasHere.has(r.id)) continue
     if (asked[r.id] && asked[r.id] === r.install_path) continue
-    if (isFinished(r)) continue
+    if (isSettled(r)) continue
     if (driveGone(r.install_path)) continue
     out.push(r)
   }
@@ -103,10 +104,13 @@ function pending() {
     `).all()
   } catch (e) { logger.warn('uninstalled: list failed', { message: e.message }); return [] }
   const asked = askedMap()
-  const trimmed = forgetReturned(asked, new Set(rows.map(r => r.id)))
+  // Removed games too: one answered with Remove and restored later was asked about all over again.
+  let missing = rows
+  try { missing = db().prepare('SELECT id FROM games WHERE is_installed = 0').all() } catch {}
+  const trimmed = forgetReturned(asked, new Set(missing.map(r => r.id)))
   let changed = Object.keys(trimmed).length !== Object.keys(asked).length
   for (const r of rows) {
-    if (!isFinished(r) || trimmed[r.id] === r.install_path || driveGone(r.install_path)) continue
+    if (!isSettled(r) || trimmed[r.id] === r.install_path || driveGone(r.install_path)) continue
     trimmed[r.id] = r.install_path
     changed = true
   }

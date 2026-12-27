@@ -17,7 +17,7 @@
 // XP is always recomputed from the raw tables, never stored, so it can't drift. A change to
 // these numbers needs a new XP_RULES: main.js then moves xpTracker's baseline once
 // (xpTracker.rebase), or the next session would show the whole difference as gained.
-const XP_RULES = 'rarity-v3'
+const XP_RULES = 'midnight-v4'
 const XP_PER_HOUR = 60
 const XP_PER_STREAK_DAY = 50
 const XP_PER_FINISH = 250   // completing a game is a big, deliberate milestone
@@ -198,13 +198,16 @@ function computeXp() {
   let repairDays = []
   try { repairDays = JSON.parse(settingsQ.getSetting('streak_repair_days') || '[]') } catch {}
   const repairUsed = settingsQ.getSetting('streak_repair_used') === '1'
+  const { LAST_PLAY_DAY } = require('../db/queries/sessions')
   const dayKey = [ended.n, ended.last, ended.s, ended.lastEnd, new Date().getTimezoneOffset()].join('|')
   if (playDays.key !== dayKey) {
     playDays = {
       key: dayKey,
       days: db.prepare(`
-        SELECT DISTINCT DATE(started_at, 'localtime') AS d
-        FROM sessions WHERE ended_at IS NOT NULL ORDER BY d ASC
+        SELECT DATE(started_at, 'localtime') AS d FROM sessions WHERE ended_at IS NOT NULL
+        UNION
+        SELECT ${LAST_PLAY_DAY} FROM sessions s WHERE ended_at IS NOT NULL
+        ORDER BY d ASC
       `).all().map(r => r.d).filter(Boolean),
     }
   }
