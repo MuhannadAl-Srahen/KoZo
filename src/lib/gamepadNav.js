@@ -24,6 +24,8 @@
 // process seeing the controller used while KoZo is in front (`gamepad:active`),
 // and pauses while the window is hidden or unfocused.
 
+import { smoothScroll } from './smoothScroll'
+
 const POLL_MS = 90
 const FIRST_REPEAT_MS = 350
 const REPEAT_MS = 140
@@ -111,13 +113,14 @@ function showInArea(el) {
   const area = el.closest('[data-gparea]')
   const row = area && el.closest('[data-gprow]')
   if (!row) return false
-  const behavior = document.documentElement.dataset.motion === 'off' ? 'auto' : 'smooth'
-  area.scrollTo({ top: row.offsetTop, behavior })
+  // KoZo's own slide between shelves: native smooth scrolling is off when Windows'
+  // "Show animations" is off, even with Animations set to Soft or Heavy here.
+  smoothScroll(area, { top: row.offsetTop })
   const strip = el.parentElement
   const pad = parseFloat(getComputedStyle(strip).paddingLeft) || 0
   const r = el.getBoundingClientRect(), box = strip.getBoundingClientRect()
   const past = r.left < box.left + pad ? r.left - box.left - pad : r.right > box.right - pad ? r.right - box.right + pad : 0
-  if (past) strip.scrollTo({ left: strip.scrollLeft + past, behavior })
+  if (past) smoothScroll(strip, { left: strip.scrollLeft + past })
   return true
 }
 

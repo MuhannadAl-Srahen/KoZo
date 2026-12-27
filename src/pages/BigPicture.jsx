@@ -18,6 +18,7 @@ import { setZoomLock, useAppearance, DEFAULT_BIG_PICTURE } from '../context/Appe
 import BigPictureCustomize from '../components/bigpicture/BigPictureCustomize'
 import { posterOf, useHeroArt } from '../lib/heroArt'
 import useCardCover from '../lib/useCardCover'
+import { smoothScroll } from '../lib/smoothScroll'
 import s from './BigPicture.module.css'
 
 // Big Picture: KoZo full screen for the couch and the TV.
@@ -280,6 +281,7 @@ export default function BigPicture() {
   const [focusGame, setFocus] = useState(null)
   const [tab, setTab] = useState('home')
   const [shelfAt, setShelfAt] = useState(0)   // Home's shelf on screen (the art layout)
+  const shelfAtRef = useRef(0)
   // Its own size, whatever the app's UI scale (zoomed again by that, the page overflowed).
   useEffect(() => { setZoomLock(tvZoom); return () => setZoomLock(null) }, [])
   const [query, setQuery] = useState('')
@@ -433,6 +435,7 @@ export default function BigPicture() {
   useEffect(() => {
     rootRef.current?.querySelector(`.${s.main}`)?.scrollTo({ top: 0 })
     rootRef.current?.removeAttribute('data-bp-rows-moved')
+    shelfAtRef.current = 0
     setShelfAt(0)
   }, [tab, openId])
 
@@ -449,11 +452,18 @@ export default function BigPicture() {
   function onRowsScroll(e) {
     const { scrollTop, clientHeight } = e.currentTarget
     rootRef.current?.toggleAttribute('data-bp-rows-moved', scrollTop > 4)
-    setShelfAt(Math.round(scrollTop / clientHeight))
+    // One render per shelf crossed, not one per frame of the slide.
+    const at = Math.round(scrollTop / clientHeight)
+    if (at !== shelfAtRef.current) {
+      shelfAtRef.current = at
+      setShelfAt(at)
+    }
   }
   const goToShelf = (i) => {
     const area = rootRef.current?.querySelector('[data-gparea]')
-    area?.scrollTo({ top: i * area.clientHeight, behavior: document.documentElement.dataset.motion === 'off' ? 'auto' : 'smooth' })
+    if (!area) return
+    const row = area.querySelectorAll('[data-gprow]')[i]
+    smoothScroll(area, { top: row ? row.offsetTop : i * area.clientHeight })
   }
   // The wheel over the banner moves the rows too; with one shelf on screen it turns to the next one.
   const wheelAt = useRef(0)

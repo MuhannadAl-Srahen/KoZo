@@ -2521,6 +2521,33 @@ app.whenReady().then(async () => {
     })()`)
     check('Big Picture: Play beside the name, nothing sideways', bpLook.play && !bpLook.wide, JSON.stringify(bpLook))
     check('Big Picture: the banner stays while the rows move under it', bpLook.down.at > 50 && bpLook.down.main === 0 && bpLook.down.stays && bpLook.down.moved && !bpLook.down.bar && bpLook.up, JSON.stringify(bpLook))
+    // Down to the next shelf slides the rows up; it jumped when Windows' "Show animations"
+    // was off, because native smooth scrolling follows Windows and not KoZo's own setting.
+    const bpSlide = await ev(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms))
+      const root = document.querySelector('[data-bigpicture-root]')
+      const area = root.querySelector('[data-gparea]')
+      const rows = [...area.querySelectorAll('[data-gprow]')]
+      const names = [...root.querySelectorAll('button[aria-pressed]')]
+      if (rows.length < 2 || !names[1]) return { rows: rows.length, names: names.length }
+      area.scrollTop = 0
+      await wait(80)
+      const from = area.scrollTop, to = rows[1].offsetTop
+      names[1].click()
+      const seen = []
+      const t0 = performance.now()
+      await new Promise(res => {
+        const tick = () => {
+          seen.push(Math.round(area.scrollTop))
+          if (performance.now() - t0 < 750) requestAnimationFrame(tick)
+          else res()
+        }
+        requestAnimationFrame(tick)
+      })
+      return { rows: rows.length, names: names.length, from, to, seen, end: Math.round(area.scrollTop) }
+    })()`)
+    const bpSlideMids = [...new Set((bpSlide.seen || []).filter(v => v > bpSlide.from + 1 && v < bpSlide.to - 1))]
+    check('Big Picture: the next shelf slides into view', bpSlide.to > bpSlide.from && bpSlideMids.length >= 2 && Math.abs(bpSlide.end - bpSlide.to) <= 2, JSON.stringify({ ...bpSlide, seen: (bpSlide.seen || []).slice(0, 12) }))
     // Pointing at a game in the Library tab: its banner comes up and stays. It faded in to full and
     // then vanished, leaving the blurred copy (the maker: "after a moment turn into a blur").
     const bpBanner = await ev(`(async () => {
