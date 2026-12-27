@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   IconPlayerPlayFilled, IconX, IconClock, IconTrophy, IconDice5, IconCalendar, IconSearch, IconStarFilled,
   IconArrowLeft, IconLoader2, IconCheck, IconHistory, IconDeviceGamepad2, IconHeart, IconExternalLink, IconInfoCircle,
-  IconAdjustments,
+  IconAdjustments, IconDots,
 } from '@tabler/icons-react'
 import { fileUrl, formatPlaytime, timeAgo, parseGenres, formatDateTime } from '../lib/utils'
 import GeneratedCover from '../components/ui/GeneratedCover'
@@ -12,7 +12,6 @@ import ContextMenu from '../components/ui/ContextMenu'
 import InfoModal from '../components/ui/InfoModal'
 import PickForMeModal from '../components/modals/PickForMeModal'
 import RateGameModal from '../components/modals/RateGameModal'
-import OnScreenKeyboard from '../components/bigpicture/OnScreenKeyboard'
 import AchImg from '../components/ui/AchImg'
 import { ratingColor } from '../components/ui/RatingPicker'
 import { setZoomLock, useAppearance, DEFAULT_BIG_PICTURE } from '../context/AppearanceContext'
@@ -23,8 +22,9 @@ import s from './BigPicture.module.css'
 
 // Big Picture: KoZo full screen for the couch and the TV.
 // - Tabs Home / Library / Up next (LB / RB on a controller), and a search (Y).
-// - Home: the focused game fills the hero; rows Continue playing, Up next
-//   (+ Pick for me), Recently added and Favorites.
+// - Home: the focused game's art fills the screen, with one shelf of covers under it at a time:
+//   Continue playing, Up next (+ Pick for me), Favorites, Recently added (up / down, the wheel or
+//   their names). Customize > Layout has rows of covers and a grid instead.
 // - A (or a click) on a game opens its own screen (/big?game=<id>): big art,
 //   Play, rating, achievements and recent sessions. B goes back.
 // - Play shows "Starting…" until KoZo sees the game running, then gets out of
@@ -38,6 +38,10 @@ const TABS = [
   { key: 'next',    label: 'Up next' },
 ]
 const START_WAIT_MS = 20000
+const WHEEL_REST_MS = 350   // one turn of the wheel, one shelf
+// The page is laid out for 1600 x 900 and grows with a bigger screen: its sizes stop at a most, so
+// on a 1440p or 4K screen the text and buttons came out desktop-sized.
+const tvZoom = (w, h) => 0.85 * Math.max(1, Math.min(w / 1600, h / 900))
 // On this PC right now (installCheck keeps it true). Home and Up next show only these, and Play is
 // never offered for another (the maker: 34 of 42 games here were uninstalled, each with a Play button).
 const isHere = (g) => g.is_installed !== 0
@@ -61,13 +65,14 @@ function Clock() {
     const t = setInterval(() => setNow(new Date()), 15000)
     return () => clearInterval(t)
   }, [])
-  return <span className={s.clock}>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+  return <span className={s.clock}>{now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
 }
 
-function Card({ g, live, wide, small, onOpen, onFocusGame, onMenu }) {
+// `first`: where the controller ring lands when the screen opens (lib/gamepadNav.js).
+function Card({ g, live, wide, small, first, onOpen, onFocusGame, onMenu }) {
   const away = !isHere(g) && !live
   return (
-    <div className={`${s.card} ${away ? s.cardOff : ''}`} data-gpnav="" data-game-id={g.id} data-away={away ? '' : undefined}
+    <div className={`${s.card} ${away ? s.cardOff : ''}`} data-gpnav="" data-game-id={g.id} data-away={away ? '' : undefined} data-gpautofocus={first ? '' : undefined}
       onMouseEnter={() => onFocusGame?.(g)}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e, g) }}>
       <button type="button" className={s.cardBtn} data-gpclick="" onClick={() => onOpen(g)} onFocus={() => onFocusGame?.(g)} title={g.name}>
@@ -83,16 +88,27 @@ function Card({ g, live, wide, small, onOpen, onFocusGame, onMenu }) {
 }
 
 // A row only as wide as its games: two short ones share a line (BigPicture.module.css .rows).
-function Row({ title, Icon, games, lead, ...cardProps }) {
-  if (!games.length && !lead) return null
+// `named` false: the shelf names above the row say it (ShelfNames).
+function Row({ title, Icon, games, lead, named = true, first = false, ...cardProps }) {
   return (
-    <section className={s.row} data-gprow="">
-      <h2 className={s.rowTitle}>{Icon && <Icon size={22} />} {title}</h2>
+    <section className={s.row} data-gprow="" aria-label={title}>
+      {named && <h2 className={s.rowTitle}><Icon size={22} /> {title}</h2>}
       <div className={s.rowScroll}>
         {lead}
-        {games.map(g => <Card key={g.id} g={g} live={cardProps.liveIds?.has(g.id)} {...cardProps} />)}
+        {games.map((g, i) => <Card key={g.id} g={g} live={cardProps.liveIds?.has(g.id)} first={first && i === 0} {...cardProps} />)}
       </div>
     </section>
+  )
+}
+
+// The shelves by name, the one on screen lit. A controller changes shelf with up / down.
+function ShelfNames({ shelves, at, onPick }) {
+  return (
+    <div className={s.shelfNames}>
+      {shelves.map(({ title }, i) => (
+        <button key={title} type="button" className={`${s.shelfName} ${i === at ? s.shelfOn : ''}`} aria-pressed={i === at} onClick={() => onPick(i)}>{title}</button>
+      ))}
+    </div>
   )
 }
 
@@ -148,7 +164,7 @@ function GameScreen({ g, live, liveMin, onPlay, onRate, onMenu }) {
                 ? <><IconStarFilled size={20} style={{ color: ratingColor(score) }} /> {score}/10</>
                 : <><IconStarFilled size={20} /> Rate</>}
             </button>
-            <button type="button" className={s.ghostBtn} onClick={(e) => onMenu(e, g)}>Options</button>
+            <button type="button" className={s.ghostBtn} onClick={(e) => onMenu(e, g)}><IconDots size={20} /> Options</button>
           </div>
         </div>
       </div>
@@ -263,11 +279,10 @@ export default function BigPicture() {
   const [level, setLevel] = useState(null)
   const [focusGame, setFocus] = useState(null)
   const [tab, setTab] = useState('home')
-  // Big Picture has its own size, whatever the app's UI scale (a TV-sized
-  // page zoomed again by the app's scale overflowed).
-  useEffect(() => { setZoomLock(0.85); return () => setZoomLock(null) }, [])
+  const [shelfAt, setShelfAt] = useState(0)   // Home's shelf on screen (the art layout)
+  // Its own size, whatever the app's UI scale (zoomed again by that, the page overflowed).
+  useEffect(() => { setZoomLock(tvZoom); return () => setZoomLock(null) }, [])
   const [query, setQuery] = useState('')
-  const [keyboard, setKeyboard] = useState(false)   // on-screen keyboard (controller search)
   const [installedOnly, setInstalledOnly] = useState(() => { try { return localStorage.getItem(LIBRARY_KEY) !== 'all' } catch { return true } })
   const pickLibrary = (only) => { setInstalledOnly(only); try { localStorage.setItem(LIBRARY_KEY, only ? 'installed' : 'all') } catch {} }
   const [ctx, setCtx] = useState(null)
@@ -407,10 +422,18 @@ export default function BigPicture() {
     window.addEventListener('kozo:bp-tab', on)
     return () => window.removeEventListener('kozo:bp-tab', on)
   }, [openId])
+  // B on another tab (or in a search) goes to Home first: it used to leave Big Picture at once.
+  useEffect(() => {
+    if (openId || tab === 'home') return
+    const on = (e) => { e.preventDefault(); setQuery(''); setTab('home') }
+    window.addEventListener('kozo:pad-back', on)
+    return () => window.removeEventListener('kozo:pad-back', on)
+  }, [openId, tab])
   // A new tab or screen starts at its top.
   useEffect(() => {
     rootRef.current?.querySelector(`.${s.main}`)?.scrollTo({ top: 0 })
     rootRef.current?.removeAttribute('data-bp-rows-moved')
+    setShelfAt(0)
   }, [tab, openId])
 
   // Attributes, not state: they only change how the page is drawn. `moved` softens the cut under the
@@ -423,9 +446,27 @@ export default function BigPicture() {
 
   // Home: the banner stays and only the rows move under it, so every game you point at shows its
   // name, hours and achievements there (a player's ask; the rows used to push it off the screen).
-  const onRowsScroll = (e) => rootRef.current?.toggleAttribute('data-bp-rows-moved', e.currentTarget.scrollTop > 4)
-  // The wheel over the banner moves the rows too.
-  function onHeroWheel(e) { e.currentTarget.parentElement.querySelector('[data-gparea]')?.scrollBy({ top: e.deltaY }) }
+  function onRowsScroll(e) {
+    const { scrollTop, clientHeight } = e.currentTarget
+    rootRef.current?.toggleAttribute('data-bp-rows-moved', scrollTop > 4)
+    setShelfAt(Math.round(scrollTop / clientHeight))
+  }
+  const goToShelf = (i) => {
+    const area = rootRef.current?.querySelector('[data-gparea]')
+    area?.scrollTo({ top: i * area.clientHeight, behavior: document.documentElement.dataset.motion === 'off' ? 'auto' : 'smooth' })
+  }
+  // The wheel over the banner moves the rows too; with one shelf on screen it turns to the next one.
+  const wheelAt = useRef(0)
+  function onHomeWheel(e) {
+    if (bp.layout === 'spotlight') {
+      const now = Date.now()
+      if (Math.abs(e.deltaY) < 4 || e.shiftKey || now - wheelAt.current < WHEEL_REST_MS) return
+      wheelAt.current = now
+      goToShelf(Math.max(0, Math.min(shelves.length - 1, shelfAt + Math.sign(e.deltaY))))
+    } else if (!e.target.closest('[data-gparea]')) {
+      rootRef.current?.querySelector('[data-gparea]')?.scrollBy({ top: e.deltaY })
+    }
+  }
 
   function exit() {
     if ((window.history.state?.idx ?? 0) > 0) navigate(-1)
@@ -487,12 +528,20 @@ export default function BigPicture() {
     </div>
   )
 
+  const shelves = [
+    { title: 'Continue playing', Icon: IconDeviceGamepad2, games: rows.recent },
+    { title: 'Up next', Icon: IconCalendar, games: rows.upNext, lead: pickTile },
+    { title: 'Favorites', Icon: IconHeart, games: rows.favorites },
+    { title: 'Recently added', Icon: IconHistory, games: rows.added },
+  ].filter(x => x.games.length || x.lead)
+  const oneShelf = bp.layout === 'spotlight'
+
   // The game in the banner, as it is now. Home never stays on one that isn't here (pointed at in
   // the Library tab, or uninstalled meanwhile).
   const pointed = focusGame && (rows.byId.get(focusGame.id) || focusGame)
   const focus = tab !== 'home' || (pointed && (isHere(pointed) || liveIds.has(pointed.id))) ? pointed : rows.recent[0] || rows.here[0] || null
   const shown = opened || focus
-  const { src: art, wide } = useHeroArt(shown)
+  const { src: art, wide } = useHeroArt(shown, { sharp: true })
   const ach = focus?._total > 0 ? `${focus._unlocked ?? 0}/${focus._total}` : null
   const achPct = focus?._total > 0 ? Math.round(((focus._unlocked ?? 0) / focus._total) * 100) : 0
   const genres = focus ? parseGenres(focus).slice(0, 3) : []
@@ -507,8 +556,8 @@ export default function BigPicture() {
       <div className={s.backdrop} aria-hidden="true">
         {/* The art twice: blurred and dark over the whole screen (the rows sit on its colors), and
             sharp at the top, behind the game's name, dimmed once you scroll into the rows. */}
-        {art && <img key={`soft-${art}`} src={art} alt="" className={s.backdropSoft} />}
-        {art && wide && <img key={art} src={art} alt="" className={s.backdropImg} />}
+        {art && <img key={`soft-${shown.id}`} src={art} alt="" className={s.backdropSoft} />}
+        {art && wide && <img key={shown.id} src={art} alt="" className={s.backdropImg} />}
         <div className={s.backdropShade} />
       </div>
 
@@ -536,10 +585,8 @@ export default function BigPicture() {
             <IconSearch size={20} />
             <input ref={searchRef} type="search" placeholder="Search games" value={query}
               onChange={e => { setQuery(e.target.value); if (e.target.value) setTab('library') }} aria-label="Search games"
-              onFocus={(e) => {
-                // A controller can't type: Y (or A on the box) opens the on-screen keyboard.
-                if (document.documentElement.hasAttribute('data-gamepad')) { e.target.blur(); setTab('library'); setKeyboard(true) }
-              }} />
+              // With a controller the on-screen keyboard opens over it: what it finds is on the Library tab.
+              onFocus={() => { if (document.documentElement.hasAttribute('data-gamepad')) setTab('library') }} />
           </label>
         )}
         {level != null && <span className={s.level}>Level {level}</span>}
@@ -559,8 +606,8 @@ export default function BigPicture() {
         {opened ? (
           <GameScreen g={opened} live={!!liveOf(opened)} liveMin={minutesOf(liveOf(opened))} onPlay={play} onRate={setRating} onMenu={menuFor} />
         ) : tab === 'home' ? (
-          <div className={s.home}>
-            <section className={s.hero} onWheel={onHeroWheel}>
+          <div className={s.home} onWheel={onHomeWheel}>
+            <section className={s.hero}>
               {focus ? (
                 <div key={focus.id} className={s.heroRow}>
                   <div className={s.heroInfo}>
@@ -595,18 +642,16 @@ export default function BigPicture() {
                 </div>
               ) : null}
             </section>
+            {oneShelf && <ShelfNames shelves={shelves} at={Math.min(shelfAt, shelves.length - 1)} onPick={goToShelf} />}
             <div className={s.rowsArea} data-gparea="" onScroll={onRowsScroll}>
             {bp.layout === 'grid' ? (
               <div className={s.grid}>
                 {pickTile}
-                {rows.here.map(g => <Card key={g.id} g={g} live={liveIds.has(g.id)} {...cardProps} />)}
+                {rows.here.map((g, i) => <Card key={g.id} g={g} live={liveIds.has(g.id)} first={i === 0} {...cardProps} />)}
               </div>
             ) : (
               <div className={s.rows}>
-                <Row title="Continue playing" Icon={IconDeviceGamepad2} games={rows.recent} {...cardProps} />
-                <Row title="Up next" Icon={IconCalendar} games={rows.upNext} lead={pickTile} {...cardProps} />
-                {bp.layout !== 'spotlight' && <Row title="Favorites" Icon={IconHeart} games={rows.favorites} {...cardProps} />}
-                {bp.layout !== 'spotlight' && <Row title="Recently added" Icon={IconHistory} games={rows.added} {...cardProps} />}
+                {shelves.map((shelf, i) => <Row key={shelf.title} {...shelf} named={!oneShelf} first={i === 0} {...cardProps} />)}
               </div>
             )}
             </div>
@@ -625,7 +670,7 @@ export default function BigPicture() {
             </div>
             <div className={s.grid}>
               {tab === 'next' && pickTile}
-              {(tab === 'next' ? rows.upNext : libraryList).map(g => <Card key={g.id} g={g} live={liveIds.has(g.id)} {...cardProps} />)}
+              {(tab === 'next' ? rows.upNext : libraryList).map((g, i) => <Card key={g.id} g={g} live={liveIds.has(g.id)} first={i === 0} {...cardProps} />)}
             </div>
             {tab === 'library' && !libraryList.length && (
               <div className={s.panelEmpty}>
@@ -662,7 +707,6 @@ export default function BigPicture() {
         />
       )}
       {msg && <InfoModal {...msg} onClose={() => setMsg(null)} />}
-      {keyboard && <OnScreenKeyboard value={query} onChange={setQuery} onClose={() => setKeyboard(false)} />}
       {customizing && <BigPictureCustomize onClose={() => setCustomizing(false)} />}
     </div>
   )

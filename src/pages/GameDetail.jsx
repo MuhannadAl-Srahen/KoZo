@@ -875,13 +875,13 @@ export default function GameDetail() {
         })
         break
 
-      // RUNE's list was empty: some games then never save an unlock (Achievement Watcher Next issue 246).
+      // RUNE's list was empty or missed some: some games then never save an unlock (Achievement Watcher Next issue 246).
       case 'rune-filled': {
         const count = diag.runeFilled?.[0]?.count
         setInfo({
           variant: 'success',
           title: 'Achievement tracking fixed for this game',
-          message: `RUNE's achievement list for this game was empty, and some games then never save a single unlock. KoZo filled it in${count ? ` (${count} achievements, all locked)` : ''} and kept the old file beside it. From your next play, every unlock is saved and shows here. Achievements you earned before this weren't saved by the game: tick the ones you got.`,
+          message: `RUNE's achievement list for this game was missing achievements, and some games then never save those unlocks. KoZo added them${count ? ` (${count}, all locked)` : ''} and kept the old file beside it. From your next play, every unlock is saved and shows here. Achievements you earned before this weren't saved by the game: tick the ones you got.`,
           lines,
           actions: [startPicking, { label: 'Close', variant: 'secondary', onClick: () => setInfo(null) }],
         })
@@ -1016,6 +1016,16 @@ export default function GameDetail() {
         })
         break
 
+      case 'emu-silent':
+        setInfo({
+          variant: 'warning',
+          title: 'This copy doesn\'t save its achievements',
+          message: `Everything is set up right: the emulator is there, it has the game's achievement list, and KoZo watches its save folder. But in ${formatPlaytime(diag.playedSinceList)} of play since then it hasn't written one achievement to this PC, so there is nothing for KoZo to read. Tick the ones you got. If it ever does save one, KoZo adds it by itself.`,
+          lines,
+          actions: [startPicking, { label: 'Close', variant: 'secondary', onClick: () => setInfo(null) }],
+        })
+        break
+
       default:   // 'no-files'
         setInfo({
           variant: 'warning',
@@ -1089,7 +1099,7 @@ export default function GameDetail() {
         <div className={s.scroll}>
           <div className={s.hero}>
             <div className={s.heroArt}><Skeleton w="100%" h="100%" r={0} /></div>
-            <div className={`${s.frame} ${s.topBar}`}>
+            <div className={`${s.frame} ${s.topBar}`} data-gpbar="">
               <button className={s.backBtn} onClick={() => navigate('/')} title="Back to Library">
                 <IconChevronLeft size={15} stroke={2} />
                 Library
@@ -1433,7 +1443,7 @@ export default function GameDetail() {
             <div className={s.heroScrim} />
           </div>
 
-          <div className={`${s.frame} ${s.topBar}`}>
+          <div className={`${s.frame} ${s.topBar}`} data-gpbar="">
             <button className={s.backBtn} onClick={() => navigate('/')} title="Back to Library">
               <IconChevronLeft size={15} stroke={2} />
               Library

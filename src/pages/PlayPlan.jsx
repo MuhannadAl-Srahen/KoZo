@@ -7,6 +7,7 @@ import {
   IconList, IconChevronDown, IconHistory, IconDots, IconFocusCentered, IconLayoutKanban, IconLayoutDashboard,
 } from '@tabler/icons-react'
 import { fileUrl, formatMonthKey, formatPlaytime, monthKey, parseGenres } from '../lib/utils'
+import { openCardProps } from '../lib/openCard'
 import { LIST_STATUSES } from '../lib/cardModel'
 import GeneratedCover from '../components/ui/GeneratedCover'
 import ContextMenu from '../components/ui/ContextMenu'
@@ -286,7 +287,7 @@ function FocusHero({ item, n, model, h, others, onPick, drop }) {
       <span className={s.foShade} />
       {item ? (
         <div className={s.foBody} key={item.id}>
-          <div className={s.foCover} onClick={() => h.open(item)} onContextMenu={(e) => { e.preventDefault(); h.ctx(e, item) }}
+          <div className={s.foCover} onClick={() => h.open(item)} {...openCardProps(item.name, () => h.open(item))} onContextMenu={(e) => { e.preventDefault(); h.ctx(e, item) }}
             data-gpnav="" title={item.name} {...dragProps(item)}>
             <Thumb item={item} />
           </div>
@@ -968,7 +969,7 @@ export default function PlayPlan() {
 
   return (
     <div className={s.page}>
-      <div className={s.toolbar}>
+      <div className={s.toolbar} data-gpbar="">
         <h1 className={s.pageTitle}><IconCalendarEvent size={16} stroke={1.7} /> Play Plan</h1>
         <div className={s.views} role="tablist" aria-label="Play Plan view">
           {MAIN_VIEWS.map(v => (
@@ -1041,7 +1042,7 @@ export default function PlayPlan() {
               unplannedCount ? (
                 <div className={s.unplannedGrid}>
                   {unplanned.map(i => (
-                    <div key={i.id} className={s.uCard} {...dragProps(i)} onClick={() => openItem(i)}
+                    <div key={i.id} className={s.uCard} {...dragProps(i)} onClick={() => openItem(i)} {...openCardProps(i.name, () => openItem(i))}
                       onContextMenu={(e) => { e.preventDefault(); h.ctx(e, i) }} data-gpnav="" title={i.name}>
                       <span className={s.uCover}><Thumb item={i} /></span>
                       <span className={s.uName}>{i.name}</span>

@@ -443,7 +443,7 @@ export default function GamesLike() {
   const seed = data?.seed
   return (
     <div className={s.page}>
-      <div className={s.toolbar}>
+      <div className={s.toolbar} data-gpbar="">
         <h1 className={s.pageTitle}><IconSparkles size={16} stroke={1.7} /> Games like</h1>
         <div className={s.searchWrap}>
           <IconSearch size={15} className={s.searchIcon} />

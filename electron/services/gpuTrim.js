@@ -38,6 +38,12 @@ function shouldTrim({ now, lastAt, windowShown, sessionActive, starting, composi
   return mb >= MIN_MB
 }
 
+// Pure: how long until the 2 hours are over, when they are all that holds a trim back; else 0.
+function retryIn(state) {
+  if (shouldTrim(state) || !shouldTrim({ ...state, lastAt: -Infinity })) return 0
+  return Math.max(0, state.lastAt + MIN_GAP_MS - state.now)
+}
+
 function run({ starting = false } = {}) {
   clearTimeout(timer); timer = null
   try {
@@ -47,7 +53,7 @@ function run({ starting = false } = {}) {
     const mb = Math.round(kb / 1024)
     let sessionActive = false
     try { sessionActive = require('./processWatcher').isSessionActive() } catch {}
-    const ok = shouldTrim({
+    const state = {
       now: Date.now(),
       lastAt,
       windowShown: BrowserWindow.getAllWindows().some(w => !w.isDestroyed() && w.isVisible()),
@@ -55,8 +61,14 @@ function run({ starting = false } = {}) {
       starting,
       compositing: app.getGPUFeatureStatus()?.gpu_compositing,
       mb,
-    })
-    if (!ok) return false
+    }
+    if (!shouldTrim(state)) {
+      // Closed a second time within the 2 hours, KoZo kept what it had drawn until the next time
+      // a window closed: overnight, in the tray. It looks once more when they are over.
+      const wait = retryIn(state)
+      if (wait) arm(wait + 1000)
+      return false
+    }
     lastAt = Date.now()
     process.kill(gpu.pid)
     logger.info(`gpuTrim: restarted the graphics process to free ${mb} MB`)
@@ -74,10 +86,11 @@ function run({ starting = false } = {}) {
 function forGame() { return run({ starting: true }) }
 
 // Called when the main window unloads and when the overlay is torn down.
-function schedule() {
+function schedule() { arm(WAIT_MS) }
+function arm(ms) {
   clearTimeout(timer)
-  timer = setTimeout(() => run(), WAIT_MS)
+  timer = setTimeout(() => run(), ms)
   if (timer.unref) timer.unref()
 }
 
-module.exports = { schedule, forGame, shouldTrim, MIN_GAP_MS, MIN_MB }
+module.exports = { schedule, forGame, shouldTrim, retryIn, MIN_GAP_MS, MIN_MB }

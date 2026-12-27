@@ -76,7 +76,6 @@
   top: calc(100% + var(--sp-4));
   left: 0;
   right: 0;
-  min-width: 180px;
   background: var(--surface-2);
   /* Accent-soft border — matches CardContextMenu so every floating chooser
      shares one edge treatment. */
@@ -98,8 +97,9 @@
 
 /* The input is focused programmatically on open — suppress its own ring (the
    dropdown is the focus context) and mark focus on the divider instead. */
-.searchRow input:focus-visible { outline: none; }
+.searchRow input:focus-visible, .searchRow input[data-gpfocus] { outline: none; box-shadow: none; }
 .searchRow:focus-within { border-bottom-color: var(--ab); }
+.searchRow:has([data-gpfocus]) { background: var(--ad); box-shadow: inset 2px 0 0 var(--a); }
 
 .searchIcon {
   color: var(--text-muted);
@@ -128,16 +128,21 @@
   font-size: var(--fs-sm);
   color: var(--text-secondary);
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
   transition: var(--t-control);
 }
+.optionLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.optionCheck { flex-shrink: 0; }
 
-/* One highlight, moved by the arrow keys and the mouse alike (never a :hover of its own, or two
-   rows look picked). The chosen value keeps accent text, highlighted or not. */
-.optionOn { background: var(--ad); color: var(--text-primary); box-shadow: inset 2px 0 0 var(--a); }
-.optionActive, .optionActive.optionOn { color: var(--a); font-weight: 600; }
+/* One highlight, moved by the arrow keys, the mouse and the controller alike (never a :hover of its
+   own, or two rows look picked). The chosen value has accent text and a check, highlighted or not. */
+.optionOn, .option[data-gpfocus] { background: var(--ad); color: var(--text-primary); box-shadow: inset 2px 0 0 var(--a); }
+.option[data-gpfocus] { outline: none; }
+:global(html[data-gamepad]) .option[data-gpfocus] { scroll-margin: var(--sp-4); }
+:global(html[data-gamepad]) .optionOn:not([data-gpfocus]) { background: none; box-shadow: none; }
+.option.optionActive { color: var(--a); font-weight: 600; }
 
 .noResults {
   padding: var(--sp-10) var(--sp-12);

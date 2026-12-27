@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useId } from 'react'
 import { createPortal } from 'react-dom'
-import { IconChevronDown, IconSearch, IconX } from '@tabler/icons-react'
+import { IconCheck, IconChevronDown, IconSearch, IconX } from '@tabler/icons-react'
 import s from './SearchableSelect.module.css'
 
 export default function SearchableSelect({
@@ -16,6 +16,9 @@ export default function SearchableSelect({
   const inp                   = useRef(null)
   const listId                = useId()
   const [active, setActive]   = useState(0)     // the highlighted row
+  // The highlight shows once a key or the mouse moved it. Shown from the start, the chosen row looked
+  // hovered with the mouse somewhere else.
+  const [marked, setMarked]   = useState(false)
   const byKey                 = useRef(false)   // moved by a key, so the list scrolls along
 
   const selected = options.find(o => String(o.value) === String(value))
@@ -35,6 +38,7 @@ export default function SearchableSelect({
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       take()
       byKey.current = true
+      setMarked(true)
       const n = rows.length
       if (e.key === 'ArrowDown') setActive(i => (i + 1 >= n ? 0 : i + 1))
       else setActive(i => (i <= 0 || i > n ? n - 1 : i - 1))
@@ -63,12 +67,14 @@ export default function SearchableSelect({
   const selectedRow = () => Math.max(0, options.findIndex(o => String(o.value) === String(value)) + first)
   function search(v) {
     setQuery(v)
+    setMarked(true)
     byKey.current = true
     setActive(v.trim() ? first : selectedRow())   // the first match, so Enter picks it
   }
 
   useEffect(() => {
-    if (open && searchable) setTimeout(() => inp.current?.focus(), 10)
+    // Not with a controller: its ring starts on the chosen row, and A on this box opens the keyboard.
+    if (open && searchable && !document.documentElement.hasAttribute('data-gamepad')) setTimeout(() => inp.current?.focus(), 10)
   }, [open, searchable])
 
   // Close on outside click — checks both trigger wrapper AND portal dropdown
@@ -82,7 +88,7 @@ export default function SearchableSelect({
     return () => document.removeEventListener('mousedown', onDown)
   }, [])
 
-  function handleTrigger() {
+  function handleTrigger(e) {
     if (triggerRef.current) {
       const r = triggerRef.current.getBoundingClientRect()
       // Open upward if there's more space above than below
@@ -96,7 +102,7 @@ export default function SearchableSelect({
         bottom: openUp ? window.innerHeight - r.top + 4 : undefined,
       })
     }
-    if (!open) { byKey.current = true; setActive(selectedRow()) }
+    if (!open) { byKey.current = true; setActive(selectedRow()); setMarked(!e.detail) }   // detail: a mouse click's count, 0 from a key
     setOpen(v => !v)
     if (open) setQuery('')
   }
@@ -113,7 +119,7 @@ export default function SearchableSelect({
         ref={triggerRef}
         className={`${s.trigger} ${open ? s.triggerOpen : ''}`}
         onClick={handleTrigger}
-        onKeyDown={e => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); handleTrigger() } }}
+        onKeyDown={e => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); handleTrigger(e) } }}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -139,6 +145,7 @@ export default function SearchableSelect({
         <div
           ref={dropdownRef}
           role="listbox"
+          data-gpdropdown=""   // lib/gamepadNav.js keeps the ring in here while it's open
           id={listId}
           className={s.dropdown}
           // Only what the measurement pass computes lives inline. The stacking
@@ -178,13 +185,14 @@ export default function SearchableSelect({
                   id={`${listId}-${i}`}
                   role="option"
                   aria-selected={chosen}
-                  className={`${s.option} ${chosen ? s.optionActive : ''} ${i === active ? s.optionOn : ''}`}
+                  className={`${s.option} ${chosen ? s.optionActive : ''} ${marked && i === active ? s.optionOn : ''}`}
                   onClick={() => select(o.value)}
                   // A list scrolled by a key slides under a still mouse, which must not take the highlight.
-                  onMouseMove={e => { if ((e.movementX || e.movementY) && i !== active) setActive(i) }}
+                  onMouseMove={e => { if (e.movementX || e.movementY) { setActive(i); setMarked(true) } }}
                   title={o.label}
                 >
-                  {o.label}
+                  <span className={s.optionLabel}>{o.label}</span>
+                  {chosen && <IconCheck size={14} stroke={2.2} className={s.optionCheck} />}
                 </div>
               )
             })}

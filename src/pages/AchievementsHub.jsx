@@ -78,9 +78,6 @@ export default function AchievementsHub() {
     )
     return (
       <div className={s.page}>
-        <div className={s.toolbar}>
-          <h1 className={s.pageTitle}><IconTrophy size={16} stroke={1.7} /> Achievements</h1>
-        </div>
         <div className={s.content}>
           <div className={s.inner}>
             <div aria-busy="true" aria-label="Loading">
@@ -148,10 +145,6 @@ export default function AchievementsHub() {
 
   return (
     <div className={s.page}>
-      <div className={s.toolbar}>
-        <h1 className={s.pageTitle}><IconTrophy size={16} stroke={1.7} /> Achievements</h1>
-      </div>
-
       <div className={s.content}>
         <div className={s.inner}>
           {/* Stats */}

@@ -6,7 +6,9 @@ import {
   IconBooks, IconCalendarEvent, IconDice5, IconBrandSteam, IconDiscount2, IconTrendingDown,
 } from '@tabler/icons-react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { getBannerBg, parseGenres, formatMonthKey, fileUrl } from '../lib/utils'
+import { getBannerBg, parseGenres, fileUrl } from '../lib/utils'
+import { openCardProps } from '../lib/openCard'
+import PlanChip from '../components/ui/PlanChip'
 import { LIST_STATUSES, LIST_STATUS_ORDER } from '../lib/cardModel'
 import AddGameToListModal from '../components/modals/AddGameToListModal'
 import EditGameListModal from '../components/modals/EditGameListModal'
@@ -105,6 +107,7 @@ function GridCard({ item, small, sale, onClick, selectionMode, selected, onToggl
     <div
       className={`${s.card} ${selected ? s.cardSelected : ''}`}
       onClick={handleClick}
+      {...openCardProps(item.name, handleClick)}
       data-gpclick=""
       onContextMenu={selectionMode ? undefined : (e) => { e.preventDefault(); onContextMenu?.(e, item) }}
     >
@@ -152,9 +155,7 @@ function GridCard({ item, small, sale, onClick, selectionMode, selected, onToggl
           {item.rating != null && item.status === 'finished' && (
             <span className={s.cardRating}>★ {Number(item.rating).toFixed(1)}</span>
           )}
-          {item.planned_month && (
-            <span className={s.planChip} title="Planned to play this month">{formatMonthKey(item.planned_month)}</span>
-          )}
+          <PlanChip month={item.planned_month} className={s.planChip} />
         </div>
       </div>
     </div>
@@ -175,6 +176,7 @@ function ListRow({ item, sale, onClick, selectionMode, selected, onToggle, onTog
     <div
       className={`${s.listRow} ${selected ? s.listRowSelected : ''}`}
       onClick={handleClick}
+      {...openCardProps(item.name, handleClick)}
       data-gpnav=""
       onContextMenu={selectionMode ? undefined : (e) => { e.preventDefault(); onContextMenu?.(e, item) }}
     >
@@ -215,9 +217,7 @@ function ListRow({ item, sale, onClick, selectionMode, selected, onToggle, onTog
           {item.rating != null && item.status === 'finished' && (
             <span className={s.listRating}>★ {Number(item.rating).toFixed(1)}</span>
           )}
-          {item.planned_month && (
-            <span className={s.planChip} title="Planned to play this month">{formatMonthKey(item.planned_month)}</span>
-          )}
+          <PlanChip month={item.planned_month} className={s.planChip} />
           <SaleChip sale={sale} />
           <div
             className={s.listStatusBadge}
@@ -583,7 +583,7 @@ export default function GameList() {
     <div className={s.page}>
       {/* Toolbar — two modes */}
       {!selectionMode ? (
-        <div className={`${s.toolbar} ${s.oneRow}`}>
+        <div className={`${s.toolbar} ${s.oneRow}`} data-gpbar="">
           <h1 className={s.pageTitle}>
             Game List
             {switching && (
@@ -665,7 +665,7 @@ export default function GameList() {
         </div>
       ) : (
         /* Selection toolbar */
-        <div className={s.toolbar}>
+        <div className={s.toolbar} data-gpbar="">
           <button className={s.btnSecondary} onClick={exitSelection}>
             <IconX size={14} stroke={2} />
             Done

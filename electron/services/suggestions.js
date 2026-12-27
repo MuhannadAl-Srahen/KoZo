@@ -56,12 +56,18 @@ function nextUpNext(rows, finishedListId) {
 function carryRows(rows) {
   return (rows || []).filter(r => r.status !== 'finished' && r.status !== 'dropped')
 }
-// Library games marked Playing, in the Library, not played (or set Playing) for `days`.
+// When a game was last played or set Playing, whichever is newer: one set Playing again today,
+// last played a month ago, was asked about the same day.
+function lastTouched(g) {
+  const at = (v) => { const t = Date.parse(v || ''); return Number.isFinite(t) ? t : 0 }
+  return at(g.completion_status_at) > at(g.last_played_at) ? g.completion_status_at : (g.last_played_at || g.completion_status_at || '')
+}
+// Library games marked Playing, in the Library, neither played nor set Playing for `days`.
 function stalePlaying(games, now = Date.now(), days = STALE_DAYS) {
   const cut = now - days * 86400000
   return (games || []).filter(g => {
     if (g.completion_status !== 'playing' || g.is_archived || g.is_hidden) return false
-    const t = Date.parse(g.last_played_at || g.completion_status_at || '')
+    const t = Date.parse(lastTouched(g))
     return Number.isFinite(t) && t < cut
   })
 }
@@ -138,7 +144,30 @@ function list() {
   const p = prefs()
   // Dropped taken back, or the game already removed: the question is gone.
   queue = queue.filter(q => q.kind !== 'dropped' || canRemoveDropped(gameRow(q.gameId)))
+  // Played or given another status since the card was made: only the games it still fits.
+  queue = queue.flatMap(q => {
+    if (q.kind !== 'stale') return [q]
+    const still = stalePlaying(playingRows().filter(g => q.gameIds.includes(g.id)))
+    if (still.length === q.gameIds.length) return [q]
+    return still.length ? [staleItem(still)] : []
+  })
   return queue.filter(q => p[q.kind]).map(({ replaces, ...q }) => q)
+}
+
+function playingRows() {
+  return db().prepare(`SELECT id, name, completion_status, completion_status_at, last_played_at, is_archived, is_hidden
+    FROM games WHERE completion_status = 'playing'`).all()
+}
+const staleKey = (g) => `stale:${g.id}:${lastTouched(g)}`
+function staleItem(games) {
+  const one = games.length === 1
+  return {
+    key: `stale:${games.map(g => g.id).join(',')}`, kind: 'stale', replaces: true,
+    gameIds: games.map(g => g.id), doneKeys: games.map(staleKey), ...coverOf(games[0].id),
+    title: `${one ? `${games[0].name} hasn't` : `${games.length} games marked Playing haven't`} been played in ${STALE_DAYS / 7} weeks`,
+    text: `${one ? 'Move it' : `${namesText(games.map(g => g.name))}. Move them`} to On hold? Current stays for what you're playing.`,
+    primary: { action: 'hold', label: 'Move to On hold' },
+  }
 }
 
 function gameRow(id) {
@@ -245,19 +274,8 @@ function checkNow({ force = false } = {}) {
       }
     }
     if (p.stale) {
-      const games = d.prepare(`SELECT id, name, completion_status, completion_status_at, last_played_at, is_archived, is_hidden
-        FROM games WHERE completion_status = 'playing'`).all()
-      const keyOf = (g) => `stale:${g.id}:${g.last_played_at || g.completion_status_at || ''}`
-      const old = stalePlaying(games).filter(g => !done.has(keyOf(g)))
-      if (old.length) {
-        push({
-          key: `stale:${old.map(g => g.id).join(',')}`, kind: 'stale', replaces: true,
-          gameIds: old.map(g => g.id), doneKeys: old.map(keyOf), ...coverOf(old[0].id),
-          title: `${old.length === 1 ? `${old[0].name} hasn't` : `${old.length} games marked Playing haven't`} been played in ${STALE_DAYS / 7} weeks`,
-          text: `${old.length === 1 ? 'Move it' : `${namesText(old.map(g => g.name))}. Move them`} to On hold? Current stays for what you're playing.`,
-          primary: { action: 'hold', label: 'Move to On hold' },
-        })
-      }
+      const old = stalePlaying(playingRows()).filter(g => !done.has(staleKey(g)))
+      if (old.length) push(staleItem(old))
     }
   } catch (e) { logger.warn('suggestions: check failed', { message: e.message }) }
   changed()

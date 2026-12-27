@@ -276,10 +276,12 @@ function buildUpcoming(tracked, calendar, { perDay = 8 } = {}) {
   }
 }
 
+// While something is playing its "last played" moves every 30 seconds and the phone doesn't show it,
+// so it stays out: it made this part new each time, about 550 uploads a day on the maker's PC.
 function buildNow(active, last) {
   return {
     playing: (active || []).map(s => ({ gameId: s.gameId, name: s.name, started_at: s.started_at || null })),
-    last: last ? { gameId: last.id, name: last.name, at: last.last_played_at } : null,
+    last: last ? { gameId: last.id, name: last.name, at: active?.length ? null : last.last_played_at } : null,
   }
 }
 

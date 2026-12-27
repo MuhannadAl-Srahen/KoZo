@@ -9,6 +9,7 @@
 //   JSON  — { "ACH_NAME": { "earned": true, "earned_time": 1234567890 } }
 //   INI   — [ACH_NAME]\nAchieved=1\nUnlockTime=1234567890  (CODEX/EMPRESS variants)
 //   BIN   — SmartSteamEmu 24-byte chunk format (CRC32 API name lookup)
+//   BIN   — GSE's UserGameStats_<account>_<appid>.bin, Steam's own format (since 2026-12-26)
 
 'use strict'
 
@@ -91,18 +92,39 @@ function crc32hex(str) {
 
 // ── Parsers ──────────────────────────────────────────────────────────────────
 
+// Pure: an emulator's unlock time as unix seconds, 0 when it can't be one. Some write
+// milliseconds, and CreamAPI cuts the last three digits off (7 left). A number no date can hold
+// threw in toISOString and stopped the whole file's unlocks from being stored.
+const TIME_FROM = 946684800, TIME_TO = 4102444800   // the years 2000 to 2100
+function unixSeconds(value) {
+  let n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  if (n > 1e12) n /= 1000
+  else if (n >= 1e6 && n < 1e7) n *= 1000
+  n = Math.floor(n)
+  return n >= TIME_FROM && n <= TIME_TO ? n : 0
+}
+
 // Goldberg JSON:
 //   { "ACH_NAME": { "earned": true, "earned_time": 1700000000 }, ... }
+// Other builds name the same two facts their own way, as the INI ones do, and some write a list
+// of { "name": ... } instead.
+const JSON_FLAGS = ['earned', 'achieved', 'unlocked', 'haveachieved']
+const JSON_TIMES = ['earned_time', 'unlocktime', 'unlock_time', 'haveachievedtime', 'timestamp', 'time']
+function lowerKeys(info) {
+  return info && typeof info === 'object' ? Object.fromEntries(Object.entries(info).map(([k, v]) => [k.toLowerCase(), v])) : {}
+}
 function parseGoldbergJson(text) {
   try {
-    const data = JSON.parse(String(text).replace(/^﻿/, ''))
+    const data = JSON.parse(String(text).replace(/^\uFEFF/, ''))
     const out = []
-    for (const [name, info] of Object.entries(data)) {
-      // earned can be true (bool), 1, "1" or "true"
-      const earned = info?.earned === true || info?.earned === 1 || info?.earned === '1' || info?.earned === 'true'
-      if (earned) {
-        out.push({ name, unlocktime: parseInt(info.earned_time) || 0 })
-      }
+    for (const [key, info] of Object.entries(data)) {
+      const row = lowerKeys(info)
+      const name = Array.isArray(data) ? row.name || row.apiname : key
+      // The flag can be true (bool), 1, "1" or "true". The first one present decides.
+      const flag = JSON_FLAGS.find(k => k in row)
+      if (!name || !flag || !/^(1|true)$/i.test(String(row[flag]))) continue
+      out.push({ name: String(name), unlocktime: parseInt(row[JSON_TIMES.find(k => Number(row[k]) > 0)]) || 0 })
     }
     return out
   } catch { return [] }
@@ -119,15 +141,17 @@ function parseGoldbergJson(text) {
 //   achieved=true
 //   timestamp=1782324898
 //
-//   RLD! writes the state and time as little-endian hex: State=01000000, Time=<8 hex digits>.
+//   RLD! writes the state and time as little-endian hex: State=01000000, Time=<8 hex digits>,
+//   or 10 digits, the last two meaning nothing: State=0100000000.
 //
 // Layouts with one LINE per achievement (the key is its name), read by listSectionUnlocks:
 //   Hoodlum / DARKSiDERS  [Achievements] NAME=1   [AchievementsUnlockTimes] NAME=1700000000
 //   SKIDROW               [Achievements] NAME=1@<progress>@1700000000 (unlocked first, time last)
+//   SKIDROW achieve.dat   [ACHIEVE_DATA] NAME=1
 //   RUNE's Epic build     [Achievements] NAME = unlocked
 //   3DM                   [State] NAME=0101       [Time] NAME=<8 hex digits, little-endian>
 // The section names were skipped as meta before, so these files read as 0 unlocks.
-const META_SECTIONS = new Set(['steamachievements', 'achievements', 'achievementsunlocktimes', 'state', 'time',
+const META_SECTIONS = new Set(['steamachievements', 'achievements', 'achievementsunlocktimes', 'achieve_data', 'state', 'time',
   'settings', 'gamesettings', 'steam', 'steam64', 'steamstats', 'stats'])
 
 // Pure: [{ name, body }] per section of an INI.
@@ -152,10 +176,11 @@ function iniLines(body) {
   }
   return out
 }
-// Pure: 8 hex digits, little-endian, as a number ("01000000" = 1). NaN otherwise.
+// Pure: 8 or 10 hex digits, little-endian, as a number ("01000000" = 1; RLD!'s fifth byte means
+// nothing). NaN otherwise.
 function hexLE(value) {
   const v = String(value || '').trim()
-  if (!/^[0-9a-f]{8}$/i.test(v)) return NaN
+  if (!/^[0-9a-f]{8}([0-9a-f]{2})?$/i.test(v)) return NaN
   return Buffer.from(v, 'hex').readUInt32LE(0)
 }
 // Keys in a list section that are never an achievement.
@@ -165,8 +190,7 @@ const LIST_NOT_NAMES = /^(count|version|appid|\d+)$/i
 function listSectionUnlocks(sections) {
   const find = (n) => sections.find(s => s.name.toLowerCase() === n)
   const out = []
-  const list = find('achievements')
-  if (list) {
+  for (const list of [find('achievements'), find('achieve_data')].filter(Boolean)) {
     const times = new Map(iniLines(find('achievementsunlocktimes')?.body).map(l => [l.key, parseInt(l.value) || 0]))
     for (const { key, value } of iniLines(list.body)) {
       if (LIST_NOT_NAMES.test(key)) continue
@@ -193,17 +217,26 @@ function listSectionUnlocks(sections) {
 }
 
 // Pure: a counter at its target with no flag written (Achievement Watcher Next issue #225: CODEX's
-// Gears 5 and RUNE's Death Stranding 2 write CurProgress=MaxProgress and no Achieved key).
+// Gears 5 and RUNE's Death Stranding 2 write CurProgress=MaxProgress and no Achieved key; the
+// second one counts in decimals and goes past the target, 80.43 of 80).
 function progressDone(body) {
-  const cur = body.match(/^CurProgress\s*=\s*(\d+)(?:\s.*)?$/im), max = body.match(/^MaxProgress\s*=\s*(\d+)(?:\s.*)?$/im)
+  const read = (key) => body.match(new RegExp(`^${key}\\s*=\\s*(\\d+(?:\\.\\d+)?)(?:\\s.*)?$`, 'im'))
+  const cur = read('CurProgress'), max = read('MaxProgress')
   return !!(cur && max && Number(max[1]) > 0 && Number(cur[1]) >= Number(max[1]))
 }
 // Pure: an unlock time over 0 and no state key at all (RLD! without State, Steamworks Fix): the
 // time is the unlock. A locked entry of those writes Time=0.
 function timeOnly(body) {
   if (/^(State|AchievementState|CurProgress)\s*=/im.test(body)) return false
-  const t = body.match(/^(UnlockTime|HaveAchievedTime|Time)\s*=\s*(\d+)(?:\s.*)?$/im)
-  return !!(t && Number(t[2]) > 0)
+  return iniTime(body) > 0
+}
+// Pure: the unlock time of a section, whatever its emulator calls it. RLD!'s 10 hex digits are
+// only read as hex when a letter proves it: ten plain digits are a date in seconds already.
+function iniTime(body) {
+  const m = body.match(/^(?:UnlockTime|unlock_time|TimeUnlocked|(?:Have)?HaveAchievedTime|earned_time|timestamp|Time)\s*=\s*([0-9a-f]+)(?:[.\s].*)?$/im)
+  if (!m) return 0
+  if (/^\d+$/.test(m[1])) return parseInt(m[1])
+  return hexLE(m[1]) || 0
 }
 
 // RAZOR1911 (%APPDATA%\.1911\<appid>\achievement): one line per achievement,
@@ -226,7 +259,7 @@ function parseCodexIni(text) {
     if (META_SECTIONS.has(lower)) continue
 
     // RLD!: State and Time in little-endian hex, State=01000000 is unlocked.
-    const rldState = body.match(/^State\s*=\s*([0-9a-f]{8})\s*$/im)
+    const rldState = body.match(/^State\s*=\s*([0-9a-f]{8}(?:[0-9a-f]{2})?)\s*$/im)
     if (rldState) {
       if (hexLE(rldState[1]) !== 1) continue
       const t = hexLE(body.match(/^Time\s*=\s*(\S+)/im)?.[1])
@@ -261,13 +294,7 @@ function parseCodexIni(text) {
 
     if (!achieved) continue
 
-    const timeMatch =
-      body.match(/^UnlockTime\s*=\s*(\d+)/im) ||
-      body.match(/^HaveAchievedTime\s*=\s*(\d+)/im) ||
-      body.match(/^timestamp\s*=\s*(\d+)/im)  ||   // online-fix
-      body.match(/^Time\s*=\s*(\d+)/im)
-
-    out.push({ name, unlocktime: timeMatch ? parseInt(timeMatch[1]) : 0 })
+    out.push({ name, unlocktime: iniTime(body) })
   }
   // A name found twice (a list and a section) counts once, with the earliest real time.
   const byName = new Map()
@@ -291,7 +318,7 @@ function iniAchievementRecords(text) {
   let n = 0
   for (const { name, body } of sections) {
     const lower = name.toLowerCase()
-    if (lower === 'achievements' || lower === 'state') n += iniLines(body).filter(l => !LIST_NOT_NAMES.test(l.key)).length
+    if (lower === 'achievements' || lower === 'achieve_data' || lower === 'state') n += iniLines(body).filter(l => !LIST_NOT_NAMES.test(l.key)).length
     else if (!META_SECTIONS.has(lower) && (RECORD_KEY.test(body) || /^State\s*=/im.test(body))) n++
   }
   return n
@@ -305,7 +332,7 @@ function holdsNoEntries(text) {
   // JSON with something in it. Not an INI "[Section]", which also starts with "[".
   if (/^(\{|\[\s*[{["\d])/.test(t)) return false
   const lines = t.split(/\r?\n|\r/).map(l => l.trim()).filter(l => l && !/^[;#]/.test(l))
-  return lines.every(l => /^\[(steam)?achievements\]$/i.test(l) || /^count\s*=/i.test(l))
+  return lines.every(l => /^\[((steam)?achievements|achieve_data)\]$/i.test(l) || /^count\s*=/i.test(l))
 }
 
 // ── RUNE: an empty achievement list ──────────────────────────────────────────
@@ -316,16 +343,38 @@ function holdsNoEntries(text) {
 // unlock saved. Traced and fixed by Achievement Watcher Next (Shirowwww/Achievement-Watcher-Next
 // issue #246, checked again by a second player): with every achievement written in as locked,
 // RUNE keeps the list and saves each unlock. KoZo does the same by itself, only while the game is
-// closed (RUNE writes the file again when the game exits), only into a file that holds nothing
-// yet, and keeps the old file beside it (achievements.ini.kozo-backup).
-// Pure: the filled-in file, in RUNE's own layout. null when the text holds entries already.
-function runeListText(text, names) {
-  if (!holdsNoEntries(text)) return null
+// closed (RUNE writes the file again when the game exits), and keeps the old file beside it
+// (achievements.ini.kozo-backup). A list that holds only some of them loses the rest the same way
+// (issue #278 there), so the missing ones are added to it; what it holds stays as it is, letter
+// for letter, unlocks included.
+// Pure: { text, added } in RUNE's own layout, `names` in the achievement list's own order (a game
+// can ask RUNE for achievement number N, and RUNE answers with entry N of the index). null when
+// nothing is missing, or when the file's names aren't this game's.
+function runeListPlan(text, names) {
   const list = [...new Set((names || []).map(n => String(n || '').trim()).filter(n => n && !/[\[\]=\r\n]/.test(n)))]
   if (!list.length) return null
-  const parts = list.map(n => `[${n}]\r\nAchieved=0\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=0\r\n`)
-  const index = list.map((n, i) => `${String(i).padStart(5, '0')}=${n}`).join('\r\n')
-  return `${parts.join('\r\n')}\r\n[SteamAchievements]\r\n${index}\r\nCount=${list.length}\r\n`
+  let kept = '', have = []
+  if (!holdsNoEntries(text)) {
+    // Everything but the index, which is written again at the end.
+    const blocks = String(text).split(/^(?=[ \t]*\[[^\]\r\n]*\][ \t]*\r?$)/m)
+    const nameOf = (b) => (b.match(/^[ \t]*\[([^\]\r\n]*)\]/) || [])[1]?.trim()
+    const others = blocks.filter(b => nameOf(b)?.toLowerCase() !== 'steamachievements')
+    kept = others.join('').trimEnd()
+    have = others.map(nameOf).filter(Boolean)
+    const known = new Set(list.map(n => n.toLowerCase()))
+    if (!have.some(n => known.has(n.toLowerCase()))) return null
+  }
+  // RUNE matches names letter for letter, so one it already holds keeps its own spelling.
+  const spelled = new Map(have.map(n => [n.toLowerCase(), n]))
+  const added = list.filter(n => !spelled.has(n.toLowerCase()))
+  if (!added.length) return null
+  const order = [...new Set([...list.map(n => spelled.get(n.toLowerCase()) || n), ...have])]
+  const parts = added.map(n => `[${n}]\r\nAchieved=0\r\nCurProgress=0\r\nMaxProgress=0\r\nUnlockTime=0\r\n`)
+  const index = order.map((n, i) => `${String(i).padStart(5, '0')}=${n}`).join('\r\n')
+  return {
+    text: `${kept ? `${kept}\r\n\r\n` : ''}${parts.join('\r\n')}\r\n[SteamAchievements]\r\n${index}\r\nCount=${order.length}\r\n`,
+    added: added.length,
+  }
 }
 
 function gameRunning(gameId) {
@@ -348,30 +397,35 @@ function runeFiles(game) {
   return [...new Set(files)]
 }
 
-// Fill in RUNE's empty list. Returns { filled: [{ path, count }], skipped }.
+// Fill in what RUNE's list is missing. Returns { filled: [{ path, count }], skipped }.
 const runeFillFailed = new Set()
 function fillRuneList(gameId) {
   const game = require('../db/queries/games').getGame(gameId)
   if (!game) return { filled: [], skipped: 'no-game' }
   if (gameRunning(gameId)) return { filled: [], skipped: 'running' }
-  const names = require('../db/queries/achievements').listAchievementsForGame(gameId).map(a => a.steam_api_name).filter(Boolean)
+  // By id: the order the list came in, not the page's (unlocked first, then the rarest).
+  const names = require('../db/queries/achievements').listAchievementsForGame(gameId).sort((a, b) => a.id - b.id).map(a => a.steam_api_name).filter(Boolean)
   if (!names.length) return { filled: [], skipped: 'no-list' }
   const filled = []
   for (const file of runeFiles(game)) {
     if (runeFillFailed.has(file.toLowerCase())) continue
     let buf = null
     try { buf = fs.readFileSync(file) } catch {}
-    const next = runeListText(buf ? decodeText(buf) : '', names)
-    if (!next) continue
+    const plan = runeListPlan(buf ? decodeText(buf) : '', names)
+    if (!plan) continue
+    const next = plan.text
     try {
       fs.mkdirSync(path.dirname(file), { recursive: true })
       const backup = file + '.kozo-backup'
       if (buf && !exists(backup)) fs.writeFileSync(backup, buf)
       // The same text encoding as before: a UTF-16 file stays UTF-16.
       const utf16 = buf && buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE
-      fs.writeFileSync(file, utf16 ? Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(next, 'utf16le')]) : next)
-      filled.push({ path: file, count: names.length })
-      logger.info(`crackWatcher: filled in RUNE's empty achievement list for "${game.name}" (${names.length} locked)`, { file })
+      // Whole or not at all: the file can hold real unlocks.
+      const tmp = file + '.kozo-new'
+      fs.writeFileSync(tmp, utf16 ? Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(next, 'utf16le')]) : next)
+      fs.renameSync(tmp, file)
+      filled.push({ path: file, count: plan.added })
+      logger.info(`crackWatcher: filled in RUNE's achievement list for "${game.name}" (${plan.added} locked added)`, { file })
     } catch (e) {
       runeFillFailed.add(file.toLowerCase())
       logger.warn(`crackWatcher: could not fill in RUNE's achievement list for "${game.name}"`, { file, message: e.message })
@@ -443,6 +497,54 @@ function parseSseBinary(buf, schemaNames) {
     }
     return out
   } catch { return [] }
+}
+
+// GSE (gse_fork, from its 2026-12-26 build) saves unlocks the way Steam does, in
+// <saves>\<appid>\UserGameStats_<account>_<appid>.bin, and a release can turn its achievements.json
+// off (no_write_user_achievements_json), so this can be the only file there is. It holds a stat's
+// number and a bit per achievement; the names come from the emulator's own list
+// (steam_settings\achievements.json with _group and _bit) or from a Steam schema file.
+const GSE_BIN = /^usergamestats_\d+_(\d+)\.bin$/i
+const GSE_SCHEMA = /^usergamestatsschema_\d+\.bin$/i
+
+// Pure: the unlocks in that file. `list` is the emulator's achievement list, `schema` a parsed
+// Steam schema; whichever names a bit is used.
+function gseBinUnlocks(buf, { list = null, schema = null } = {}) {
+  const kv = require('./binaryKV')
+  const stats = kv.parseBinaryKV(buf)
+  if (!stats) return []
+  const values = kv.extractStatValues(stats), times = kv.extractAchievementTimes(stats)
+  const bits = kv.extractAchievementBits(schema)
+  for (const row of Array.isArray(list) ? list : []) {
+    if (!row || typeof row !== 'object' || !row.name || row._group == null || row._bit == null || row._bit === '') continue
+    bits.push({ statId: String(row._group), bit: Number(row._bit), apiName: String(row.name) })
+  }
+  const out = new Map()
+  for (const { statId, bit, apiName } of bits) {
+    if (out.has(apiName) || !Number.isInteger(bit) || bit < 0 || bit > 31) continue
+    if (typeof values[statId] !== 'number' || ((values[statId] >>> bit) & 1) !== 1) continue
+    out.set(apiName, { name: apiName, unlocktime: times[statId]?.[String(bit)] || 0 })
+  }
+  return [...out.values()]
+}
+
+// That file read for one game: the names from the settings beside the emulator, else from the
+// schema Steam keeps for the same app id.
+function readGseBin(file, installPath) {
+  const buf = safeReadBuf(file)
+  const id = (path.basename(file).match(GSE_BIN) || [])[1]
+  if (!buf || !id) return []
+  const { parseBinaryKV } = require('./binaryKV')
+  for (const root of installPath && exists(installPath) ? configRoots(installPath) : []) {
+    const ss = path.join(root, 'steam_settings')
+    if (!exists(ss)) continue
+    let list = null
+    try { list = JSON.parse(safeRead(path.join(ss, 'achievements.json'))) } catch {}
+    const unlocks = gseBinUnlocks(buf, { list, schema: parseBinaryKV(safeReadBuf(path.join(ss, `UserGameStatsSchema_${id}.bin`))) })
+    if (unlocks.length) return unlocks
+  }
+  const steam = require('./steamStatsWatcher').getSteamPath()
+  return steam ? gseBinUnlocks(buf, { schema: parseBinaryKV(safeReadBuf(path.join(steam, 'appcache', 'stats', `UserGameStatsSchema_${id}.bin`))) }) : []
 }
 
 // ── Path builder ─────────────────────────────────────────────────────────────
@@ -554,11 +656,20 @@ function buildCandidates(game) {
   // Parsed differently — defer to scanGameSse below
   cands.push({ path: path.join(appdata, 'SmartSteamEmu', id, 'stats.bin'), parse: 'sse', source: 'SSE' })
   add(path.join(appdata, 'SmartSteamEmu', id, 'achievements.ini'),                      I, 'SSE')
+  // Some builds keep both in a User folder (Hydra's list, read 2026-12-27).
+  cands.push({ path: path.join(appdata, 'SmartSteamEmu', id, 'User', 'stats.bin'), parse: 'sse', source: 'SSE' })
+  add(path.join(appdata, 'SmartSteamEmu', id, 'User', 'Achievements.ini'),              I, 'SSE')
 
   // ── 5. SKIDROW ───────────────────────────────────────────────────────────
   add(path.join(local, 'SKIDROW', id, 'achievements.ini'),                     I, 'SKIDROW')
   add(path.join(mydocs, 'SkidRow', id, 'achievements.ini'),                    I, 'SKIDROW')
+  // achieve.dat and ALI213's Achievements.Bin below are INI text under another name.
+  add(path.join(local, 'SKIDROW', id, 'achieve.dat'),                          I, 'SKIDROW')
+  add(path.join(mydocs, 'SkidRow', id, 'achieve.dat'),                         I, 'SKIDROW')
   add(path.join(pub, 'Documents', 'Steam', 'SKIDROW', id, 'achievements.ini'), I, 'SKIDROW')
+  for (const base of [path.join(mydocs, 'SkidRow'), path.join(mydocs, 'Player'), path.join(local, 'SKIDROW')]) {
+    add(path.join(base, id, 'SteamEmu', 'UserStats', 'achiev.ini'),            I, 'SKIDROW')
+  }
 
   // ── 6. CreamAPI ──────────────────────────────────────────────────────────
   add(path.join(appdata, 'CreamAPI', id, 'achievements.ini'),                                I, 'CreamAPI')
@@ -567,6 +678,8 @@ function buildCandidates(game) {
   // ── 7. Reloaded / 3DM / RLD! ─────────────────────────────────────────────
   add(path.join(progdata, 'Steam', id, 'achievements.ini'),                    I, 'Reloaded')
   add(path.join(pub, 'Documents', 'RLD!', id, 'achievements.ini'),             I, 'RLD!')
+  add(path.join(progdata, 'RLD!', id, 'achievements.ini'),                     I, 'RLD!')
+  add(path.join(appdata, 'RLE', id, 'achievements.ini'),                       I, 'RLE')
   add(path.join(pub, 'Documents', 'Steam', 'RUNE',  id, 'achievements.ini'),   I, 'RUNE')
   add(path.join(pub, 'Documents', 'Steam', 'PLAZA', id, 'achievements.ini'),   I, 'PLAZA')
 
@@ -588,6 +701,9 @@ function buildCandidates(game) {
   // ── 9a. RAZOR1911 ─────────────────────────────────────────────────────────
   add(path.join(appdata, '.1911', id, 'achievement'),                             parseRazorText, 'RAZOR1911')
 
+  // EA games through anadius' emulator: a watcher writes them down under the Steam app id.
+  add(path.join(local, 'anadius', 'LSX emu', 'achievement_watcher', id, 'achievements.ini'), I, 'EA')
+
   // ── 9b. Any release group, not only the names above ──────────────────────
   // CODEX-style emulators write %PUBLIC%\Documents\Steam\<group>\<appid> and %ProgramData%\
   // Steam\<group>\<appid> (CODEX, RUNE, PLAZA, CPY, RLD!, 3DM, and groups that came later):
@@ -599,6 +715,7 @@ function buildCandidates(game) {
     for (const group of subdirs(base).filter(n => !/^\d+$/.test(n))) {
       add(path.join(base, group, id, 'achievements.ini'), I, group)
       add(path.join(base, group, id, 'achiev.ini'), I, group)
+      add(path.join(base, group, id, 'Achievements.Bin'), I, group)
       for (const sub of extra) add(path.join(base, group, id, sub, 'achievements.ini'), I, group)
     }
   }
@@ -632,9 +749,20 @@ function buildCandidates(game) {
     // beside the exe rather than under a user directory.
     add(path.join(ip, 'SteamEmu', 'UserStats', 'achievements.ini'),            I, 'SteamEmu')
     add(path.join(ip, 'SteamEmu', 'achievements.ini'),                         I, 'SteamEmu')
+    add(path.join(ip, 'SteamEmu', 'UserStats', 'achiev.ini'),                  I, 'SteamEmu')
     add(path.join(ip, 'UserStats', 'achievements.ini'),                        I, 'SteamEmu')
-    // ALI213 writes per-profile; the unnamed variant is the common one.
-    add(path.join(ip, 'Profile', 'Stats', 'achievements.ini'),                 I, 'ALI213')
+    // ALI213 writes Profile\<player name>\Stats; the unnamed variant is the common one. The
+    // folder sits at the game's top even when the program is further down.
+    const tops = [...new Set([ip, gameTopDir(ip)].filter(Boolean))]
+    for (const top of tops) {
+      const profile = path.join(top, 'Profile')
+      for (const stats of [path.join(profile, 'Stats'), ...subdirs(profile).filter(n => !/^stats$/i.test(n)).map(n => path.join(profile, n, 'Stats'))]) {
+        add(path.join(stats, 'achievements.ini'),                              I, 'ALI213')
+        add(path.join(stats, 'Achievements.Bin'),                              I, 'ALI213')
+      }
+      // SteamFix (FreeTP): a section per unlocked achievement, holding only its time.
+      add(path.join(top, 'FreeTP', 'UserData', 'Achievements.ini'),            I, 'SteamFix')
+    }
     add(path.join(ip, 'ALI213', 'Profile', 'Stats', 'achievements.ini'),       I, 'ALI213')
     // Hoodlum profile layout
     add(path.join(ip, 'Profile', 'VALVE', 'Stats', 'achievements.ini'),        I, 'Hoodlum')
@@ -654,6 +782,14 @@ function buildCandidates(game) {
       const bases = goldbergSaveBases({ userIni: userIni || '', localSaveTxt: txt ? (safeRead(txt) || '') : null }, root, appdata)
       for (const b of bases) add(path.join(b, id, 'achievements.json'), J, 'Goldberg')
     }
+  }
+
+  // GSE's Steam-format file sits beside its achievements.json, or alone (gseBinUnlocks).
+  for (const c of cands.filter(c => c.source === 'Goldberg' && path.basename(path.dirname(c.path)) === id)) {
+    const dir = path.dirname(c.path)
+    let names = []
+    try { names = fs.readdirSync(dir) } catch {}
+    for (const n of names) if ((n.match(GSE_BIN) || [])[1] === id) cands.push({ path: path.join(dir, n), parse: 'gse-bin', source: 'Goldberg' })
   }
 
   // The same file can come from two rules (a named group and the any-group scan): read once.
@@ -803,6 +939,9 @@ function detectEmulator(installPath) {
         exists(path.join(root, 'ColdClientLoader.ini'))) return 'Goldberg'
     if (exists(path.join(root, 'OnlineFix.ini')) ||
         exists(path.join(root, 'OnlineFix64.dll')))      return 'online-fix'
+    if (exists(path.join(root, 'ALI213.ini')))           return 'ALI213'
+    if (exists(path.join(root, 'SteamFix64.dll')) ||
+        exists(path.join(root, 'SteamFix.dll')))         return 'SteamFix'
     if (exists(path.join(root, 'SmartSteamEmu.ini')) ||
         exists(path.join(root, 'SmartSteamEmu.dll')) ||
         exists(path.join(root, 'SmartSteamEmu64.dll')))  return 'SmartSteamEmu'
@@ -833,6 +972,8 @@ function detectEmulator(installPath) {
 // unlock, no matter how long the game is played — the #1 "12 hours and nothing"
 // cause. local_save.txt means saves land inside the game folder instead of
 // %APPDATA%.
+const mtimeOf = (file) => { try { return fs.statSync(file).mtimeMs } catch { return null } }
+const subfiles = (dir) => { try { return fs.readdirSync(dir) } catch { return [] } }
 function inspectGoldberg(installPath) {
   if (!installPath || !exists(installPath)) return null
   for (const root of configRoots(installPath)) {
@@ -840,7 +981,10 @@ function inspectGoldberg(installPath) {
     if (exists(ss)) {
       return {
         settingsDir: ss,
-        hasAchList: exists(path.join(ss, 'achievements.json')),
+        // With Steam's schema beside it GSE makes the list itself, _group and _bit included; a
+        // plain list from KoZo there would leave its new save format with nothing to go by.
+        hasAchList: exists(path.join(ss, 'achievements.json')) || subfiles(ss).some(n => GSE_SCHEMA.test(n)),
+        listAt: mtimeOf(path.join(ss, 'achievements.json')),
         localSave: exists(path.join(ss, 'local_save.txt')) || exists(path.join(root, 'local_save.txt')),
       }
     }
@@ -965,10 +1109,15 @@ function recursiveScan(rootPath, appid, fresh = false) {
           hits.push({ path: path.join(dir, ent.name), parse: parseGoldbergJson, source: 'auto-JSON' })
         } else if (lower === 'achievements.ini' || lower === 'achiev.ini' || lower === 'stats.ini') {
           hits.push({ path: path.join(dir, ent.name), parse: parseCodexIni, source: 'auto-INI' })
+        } else if (lower === 'achievements.bin' && path.basename(dir).toLowerCase() === 'stats') {
+          // Only in a Stats folder: a game can have a file of its own by this name.
+          hits.push({ path: path.join(dir, ent.name), parse: parseCodexIni, source: 'ALI213' })
         } else if (lower === 'stats.bin') {
           hits.push({ path: path.join(dir, ent.name), parse: 'sse', source: 'auto-SSE' })
         } else if (lower === 'user_stats.ini' && path.basename(dir).toLowerCase() === 'steamdata') {
           hits.push({ path: path.join(dir, ent.name), parse: parseTenokeIni, source: 'auto-TENOKE' })
+        } else if (GSE_BIN.test(lower)) {
+          hits.push({ path: path.join(dir, ent.name), parse: 'gse-bin', source: 'Goldberg' })
         }
       } else if (ent.isDirectory()) {
         if (SKIP_DIRS.has(lower)) continue
@@ -1086,6 +1235,10 @@ function parserForFile(p) {
   const n = path.basename(p).toLowerCase()
   if (n === 'achievements.json') return parseGoldbergJson
   if (n === 'stats.bin')         return 'sse'
+  if (GSE_BIN.test(n))           return 'gse-bin'
+  if (n === 'user_stats.ini')    return parseTenokeIni
+  if (n === 'achievement')       return parseRazorText
+  if (n === 'achievements.bin' || n === 'achieve.dat') return parseCodexIni
   if (n.endsWith('.ini') || n.endsWith('.cfg')) return parseCodexIni
   return null
 }
@@ -1236,6 +1389,8 @@ async function scanGameForCrackAchievements(gameId, opts = {}) {
     if (c.parse === 'sse') {
       const buf = safeReadBuf(c.path)
       if (buf) unlocks = parseSseBinary(buf, getSchemaNames())
+    } else if (c.parse === 'gse-bin') {
+      unlocks = readGseBin(c.path, game.install_path)
     } else {
       const text = safeRead(c.path)
       if (text) unlocks = c.parse(text)
@@ -1306,8 +1461,9 @@ async function scanGameForCrackAchievements(gameId, opts = {}) {
     // unlocks from formats that carry no time key; stamping those "now" made
     // a long-played game's whole history read as unlocked Today. Store NULL
     // instead, exactly like the Steam path does for unlocktime 0.
-    const ts = u.unlocktime > 0
-      ? new Date(u.unlocktime * 1000).toISOString()
+    const at = unixSeconds(u.unlocktime)
+    const ts = at
+      ? new Date(at * 1000).toISOString()
       : (opts.catchUp ? null : new Date().toISOString())
     try {
       // addUnlock is INSERT OR IGNORE — a row that already existed reports 0
@@ -1342,6 +1498,7 @@ async function scanGameForCrackAchievements(gameId, opts = {}) {
 
 // ── Structured diagnosis (powers the "Check achievements" panel) ─────────────
 
+const SILENT_AFTER_SEC = 3600
 async function diagnoseGame(gameId) {
   const gamesQ        = require('../db/queries/games')
   const achievementsQ = require('../db/queries/achievements')
@@ -1382,6 +1539,10 @@ async function diagnoseGame(gameId) {
       if (buf) parsedUnlockCount = parseSseBinary(buf, schemaNames).length
       empty = !buf || buf.length < 8
       kind = parsedUnlockCount > 0 ? 'unlocks' : empty ? 'empty' : 'unknown'
+    } else if (c.parse === 'gse-bin') {
+      // Read, with nothing unlocked in it: the emulator keeps the game's own numbers here too.
+      parsedUnlockCount = readGseBin(c.path, game.install_path).length
+      kind = parsedUnlockCount > 0 ? 'unlocks' : 'stats'
     } else {
       const text = safeRead(c.path)
       if (text) parsedUnlockCount = c.parse(text).length
@@ -1427,6 +1588,11 @@ async function diagnoseGame(gameId) {
     }
   }
 
+  const playedSinceList = goldberg?.listAt
+    ? require('../db/database').getDb().prepare('SELECT COALESCE(SUM(duration_seconds), 0) AS s FROM sessions WHERE game_id = ? AND started_at >= ?')
+      .get(gameId, new Date(goldberg.listAt).toISOString()).s
+    : 0
+
   // Plain-language verdict for the UI.
   let verdict
   if (candidates.some(c => c.parsedUnlockCount > 0)) {
@@ -1444,7 +1610,10 @@ async function diagnoseGame(gameId) {
   }
   else if (!candidates.length) {
     if (!emulator && !configAppIds.length) verdict = 'no-emulator'
-    else verdict = mismatch ? 'appid-mismatch' : 'no-files'
+    else if (mismatch) verdict = 'appid-mismatch'
+    // The list in place, hours played since, and still no file: "unlock something, then check
+    // again" is no answer (the maker's Khazan, 7 h after KoZo wrote its list).
+    else verdict = playedSinceList >= SILENT_AFTER_SEC ? 'emu-silent' : 'no-files'
   }
   else if (mismatch)                                 verdict = 'appid-mismatch'
   else {
@@ -1462,7 +1631,7 @@ async function diagnoseGame(gameId) {
 
   return {
     emulator, storedAppId, configAppIds, mismatch, candidates, verdict,
-    goldberg, deepDirs, crackDir,
+    goldberg, deepDirs, crackDir, playedSinceList,
     installPath: game.install_path || null,
     schemaCount: schemaNames.length,
     runeFilled: runeFill.filled,
@@ -1482,7 +1651,7 @@ function fileKind({ text, parse, path: file = '', parsed = 0, empty = false }) {
     try {
       const data = JSON.parse(t)
       const rows = Array.isArray(data) ? data : Object.values(data || {})
-      if (rows.length && rows.every(r => r && typeof r === 'object' && ('earned' in r || 'achieved' in r))) return 'locked'
+      if (rows.length && rows.every(r => r && typeof r === 'object' && JSON_FLAGS.some(k => k in lowerKeys(r)))) return 'locked'
     } catch {}
   }
   if (/(^|[\\/])(user_)?stats\.ini$/i.test(file)) return 'stats'
@@ -1656,6 +1825,8 @@ const WATCH_NAMES = new Set([
   'stats.bin', 'creamapi.achievements.cfg',
   'achievement',      // RAZOR1911 (%APPDATA%\.1911\<appid>\achievement)
   'user_stats.ini',   // TENOKE (SteamData\user_stats.ini)
+  'achievements.bin', // ALI213
+  'achieve.dat',      // SKIDROW
 ])
 
 function watchGame(gameId) {
@@ -1697,7 +1868,8 @@ function watchGame(gameId) {
   }
 
   const onHit = (fp) => {
-    if (WATCH_NAMES.has(path.basename(fp).toLowerCase())) scheduleScan(gameId, fp)
+    const n = path.basename(fp).toLowerCase()
+    if (WATCH_NAMES.has(n) || GSE_BIN.test(n)) scheduleScan(gameId, fp)
   }
   watcher.on('add', onHit).on('change', onHit)
   // An 'error' emit with no listener is an uncaught main-process exception —
@@ -1826,5 +1998,6 @@ module.exports = {
   inspectGoldberg, enableGoldbergAchievements, deepScanForAppIds, collectCandidates, gameTopDir,
   // Pure parsers — exported for the standalone test script (scripts/test-parsers.js)
   parseGoldbergJson, parseCodexIni, parseTenokeIni, parseSseBinary, goldbergSaveBases, decodeText,
-  iniAchievementRecords, holdsNoEntries, runeListText, fileKind, fillRuneList, parseRazorText,
+  iniAchievementRecords, holdsNoEntries, runeListPlan, unixSeconds, parserForFile, fileKind, fillRuneList, parseRazorText,
+  gseBinUnlocks, readGseBin,
 }

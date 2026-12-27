@@ -15,7 +15,7 @@ const Module = require('module')
 
 const root = path.join(__dirname, '..', 'electron')
 // In the home folder, not Temp: KoZo rightly refuses Temp as a backup location.
-const tmp = fs.mkdtempSync(path.join(os.homedir(), '.kozo-copy-test-'))
+const tmp = require('./lib/tempDir').tempDir('.kozo-copy-test-', os.homedir())
 
 // ── Stubs: settings in memory, no logging, a switchable "game running" ──────
 const store = {}

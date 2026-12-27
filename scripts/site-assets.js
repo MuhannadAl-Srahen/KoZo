@@ -8,7 +8,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 
-app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-site-assets-')))
+app.setPath('userData', require('./lib/tempDir').tempDir('kozo-site-assets-'))
 app.commandLine.appendSwitch('mute-audio')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')

@@ -113,12 +113,21 @@ function webApiBurst(gameId) {
   setTimeout(() => burstScheduled.delete(gameId), 120 * 1000)
 }
 
+// The game's files read once without waiting first, so the read that holds the main process finds
+// them in memory: on a slow disk that was 440 ms for the start's sweep in a player's log (issue
+// #55), 3 to 16 ms a game once warm. Every scan does it, a live one during a game too.
+function warmFiles(entry) {
+  const files = [entry.schemaFile, ...(entry.accounts || []).flatMap(a => [a.statsFile, a.libraryFile])].filter(Boolean)
+  return Promise.all(files.map(f => fs.promises.readFile(f).catch(() => null)))
+}
+
 // `entry` = { watcher, statsFile, schemaFile, sessionId }. Passed in rather than
 // looked up, so a one-shot scan never has to register itself in the shared
 // watchers map (that placeholder made a session starting mid-scan skip its real
 // live watcher for the whole session — see scanGameOnce).
 async function scanGame(gameId, entry) {
   if (!entry) return { added: 0 }
+  await warmFiles(entry)
   const gamesQ = require('../db/queries/games')
   const achievementsQ = require('../db/queries/achievements')
 
@@ -334,13 +343,6 @@ async function scanAllSteamGames({ quiet = false } = {}) {
   for (const g of games) {
     const hush = quiet && !watchers.has(g.id)
     if (hush) sync.silenceGame(g.id)
-    // The game's files read once without waiting first, so the read below (which holds the main
-    // process) finds them in memory: right after Windows starts the disk is slow (440 ms for
-    // this sweep in a player's log, issue #55; 3 to 16 ms a game once warm).
-    try {
-      const files = statsFilesFor(g.steam_app_id)
-      if (files) await Promise.all([files.schemaFile, ...files.accounts.flatMap(a => [a.statsFile, a.libraryFile])].filter(Boolean).map(f => fs.promises.readFile(f).catch(() => null)))
-    } catch {}
     try { totalAdded += (await scanGameOnce(g.id))?.added || 0 } catch {}
     finally { if (hush) sync.unsilenceGame(g.id) }
     await breathe()

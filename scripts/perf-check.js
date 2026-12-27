@@ -76,7 +76,7 @@ ipcMain.handle = (ch, fn) => realHandle(ch, async (...a) => {
 })
 
 const realDb = path.join(app.getPath('appData'), 'KoZo', 'kozo.db')
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-perf-'))
+const tmp = require('./lib/tempDir').tempDir('kozo-perf-')
 app.setPath('userData', tmp)
 app.setPath('documents', path.join(tmp, 'Documents'))
 process.env.KOZO_SMOKE = '1'

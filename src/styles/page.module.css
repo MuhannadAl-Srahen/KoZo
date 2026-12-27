@@ -60,7 +60,8 @@
 .content {
   flex: 1;
   overflow-y: auto;
-  padding: var(--content-pt) var(--gutter) var(--content-pb);
+  /* --corner-room: while a corner card is open (global.css), so the last cards scroll clear of it. */
+  padding: var(--content-pt) var(--gutter) calc(var(--content-pb) + var(--corner-room, 0px));
   transform: translateZ(0);
 }
 

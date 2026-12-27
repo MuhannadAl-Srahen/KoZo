@@ -3,6 +3,8 @@
 // with the same rules as Statistics: games hidden from the Library don't count,
 // and a year is a local year, by when a session started.
 
+const { LAST_PLAY_DAY } = require('./sessions')
+
 function getDb() { return require('../database').getDb() }
 
 // Pure: the most days in a row, from local 'YYYY-MM-DD' keys in any order.
@@ -79,8 +81,12 @@ function yearReview(year, finished = []) {
   `).get(p)
 
   const dayRows = db.prepare(`
-    SELECT DISTINCT DATE(s.started_at, 'localtime') AS day
+    SELECT DATE(s.started_at, 'localtime') AS day
     FROM sessions s JOIN games g ON g.id = s.game_id WHERE ${VISIBLE_SESSION} AND ${IN_YEAR}
+    UNION
+    SELECT ${LAST_PLAY_DAY} AS day
+    FROM sessions s JOIN games g ON g.id = s.game_id
+    WHERE ${VISIBLE_SESSION} AND s.started_at >= @from AND s.started_at < @to AND substr(${LAST_PLAY_DAY}, 1, 4) = @year
   `).all(p)
 
   const topGames = db.prepare(`

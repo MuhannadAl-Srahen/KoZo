@@ -29,7 +29,7 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding')
 app.commandLine.appendSwitch('mute-audio')
 app.commandLine.appendSwitch('force-device-scale-factor', '1')
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-phone-'))
+const tmp = require('./lib/tempDir').tempDir('kozo-phone-')
 app.setPath('userData', tmp)
 app.setPath('documents', path.join(tmp, 'Documents'))
 process.env.KOZO_SMOKE = '1'

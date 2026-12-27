@@ -13,7 +13,7 @@ const path = require('path')
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 
 async function trial(label, { persistent = false, rewatch = false, recursive = false } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-fswatch-'))
+  const dir = require('./lib/tempDir').tempDir('kozo-fswatch-')
   const file = path.join(dir, 'UserGameStats_1_2.bin')
   fs.writeFileSync(file, 'one')
   const seen = []

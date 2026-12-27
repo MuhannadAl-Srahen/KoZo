@@ -444,6 +444,7 @@ export default function Library() {
       <div
         key={game.id}
         data-gpnav=""
+        data-game-id={game.id}
         className={dragOverId === game.id ? s.cardDragOver : undefined}
         draggable={draggable || undefined}
         onDragStart={draggable ? (e) => {
@@ -474,7 +475,7 @@ export default function Library() {
     <div className={s.page}>
       {/* ── Toolbar (changes based on selection mode) ── */}
       {!selectionMode ? (
-        <div className={`${s.toolbar} ${s.oneRow}`}>
+        <div className={`${s.toolbar} ${s.oneRow}`} data-gpbar="">
           <h1 className={s.pageTitle}>My Library</h1>
 
           {/* Search */}
@@ -556,7 +557,7 @@ export default function Library() {
         </div>
       ) : (
         /* ── Selection toolbar ── */
-        <div className={s.toolbar}>
+        <div className={s.toolbar} data-gpbar="">
           <button className={s.btnSecondary} onClick={exitSelection}>
             <IconX size={14} stroke={2} />
             Done

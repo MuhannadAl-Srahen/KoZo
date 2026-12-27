@@ -1,8 +1,10 @@
 import React from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IconTrophy, IconCheck, IconClock, IconPlayerPlayFilled, IconStar, IconEyeOff } from '@tabler/icons-react'
-import { getBannerBg, getBannerIcon, formatPlaytime, formatDate, fileUrl, parseGenres, formatMonthKey } from '../../lib/utils'
+import { getBannerBg, getBannerIcon, formatPlaytime, formatDate, fileUrl, parseGenres } from '../../lib/utils'
 import { LIBRARY_STATUSES, sourceOf, accentOf } from '../../lib/cardModel'
+import { openCardProps } from '../../lib/openCard'
+import PlanChip from '../ui/PlanChip'
 import GeneratedCover from '../ui/GeneratedCover'
 import InfoModal from '../ui/InfoModal'
 import s from './GameCard.module.css'
@@ -51,6 +53,7 @@ function PortraitCard({ game, variant, selectionMode, selected, onToggle, onFavo
     <div
       className={`${s.card} ${variant === 'small' ? s.cardSmall : ''} ${(!game.is_installed || game.is_hidden) && !selectionMode ? s.cardDimmed : ''} ${game._isLive && !selectionMode ? s.cardLive : ''} ${selected ? s.cardSelected : ''}`}
       onClick={handleClick}
+      {...openCardProps(game.name, handleClick)}
       data-gpclick=""
       onContextMenu={onContextMenu ? (e) => { e.preventDefault(); onContextMenu(e, game) } : undefined}
     >
@@ -76,11 +79,15 @@ function PortraitCard({ game, variant, selectionMode, selected, onToggle, onFavo
         })()}
 
         {/* Status LED — top-left corner of the cover, on a dark ring plate so it
-            reads over any art. Colour carries the state; words in the tooltip. */}
+            reads over any art. Colour carries the state; the word comes up beside it on
+            hover or focus. */}
+        {accent && !selectionMode && !game.is_hidden && <span className={s.statusWord} data-status-word="">{accent.label}</span>}
         {accent && !selectionMode && (
           <span
             className={`${s.statusLed} ${accent.tone === 'live' ? s.stateDotLive : ''}`}
             style={{ '--state-color': accent.color }}
+            role="img"
+            aria-label={accent.label}
             title={src ? `${src.label} · ${accent.label}` : accent.label}
           />
         )}
@@ -113,9 +120,7 @@ function PortraitCard({ game, variant, selectionMode, selected, onToggle, onFavo
           {genres.length > 0 && (
             <div className={s.bannerGenres}>{genres.slice(0, 2).join(' · ')}</div>
           )}
-          {game.planned_month && (
-            <span className={s.planChip} title="Planned to play this month">{formatMonthKey(game.planned_month)}</span>
-          )}
+          <PlanChip month={game.planned_month} className={s.planChip} />
           {!game.is_installed && !selectionMode && (
             <span className={s.notInstalledChip} data-not-installed>Not installed</span>
           )}
@@ -228,6 +233,7 @@ function ListCard({ game, selectionMode, selected, onToggle, onFavorite, onConte
     <div
       className={`${s.listCard} ${(!game.is_installed || game.is_hidden) && !selectionMode ? s.cardDimmed : ''} ${game._isLive && !selectionMode ? s.listCardLive : ''} ${selected ? s.listCardSelected : ''}`}
       onClick={handleClick}
+      {...openCardProps(game.name, handleClick)}
       data-gpclick=""
       onContextMenu={onContextMenu ? (e) => { e.preventDefault(); onContextMenu(e, game) } : undefined}
     >

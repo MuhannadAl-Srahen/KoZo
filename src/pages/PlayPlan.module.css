@@ -3,8 +3,8 @@
 .pageTitle { composes: pageTitle from '../styles/page.module.css'; display: inline-flex; align-items: center; gap: var(--sp-8); }
 .content { composes: content from '../styles/page.module.css'; display: flex; flex-direction: column; gap: var(--sp-16); }
 .spacer { flex: 1; }
-.btnPrimary { composes: btn btnPrimary btnMd from '../styles/controls.module.css'; }
-.btnSecondary { composes: btn btnSecondary btnMd from '../styles/controls.module.css'; }
+.btnPrimary { composes: btn btnPrimary btnMd btnPill from '../styles/controls.module.css'; }
+.btnSecondary { composes: btn btnSecondary btnMd btnPill from '../styles/controls.module.css'; }
 .muted { color: var(--text-muted); font-size: var(--fs-sm); padding: var(--sp-12); }
 
 /* ── Add games picker ────────────────────────────────────────── */

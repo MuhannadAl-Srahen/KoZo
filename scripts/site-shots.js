@@ -34,6 +34,7 @@ const LIME_ONLY = new Set(['activity', 'achievements', 'plan-board', 'gamelist',
 }
 BrowserWindow.prototype.show = function () { this.showInactive() }
 BrowserWindow.prototype.focus = function () {}
+require('./lib/quietWindows')
 app.on('browser-window-created', (_e, w) => { try { w.setPosition(-4000, 60); w.webContents.setBackgroundThrottling(false) } catch {} })
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
@@ -41,7 +42,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 app.commandLine.appendSwitch('mute-audio')
 app.commandLine.appendSwitch('force-device-scale-factor', '2')
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kozo-shots-'))
+const tmp = require('./lib/tempDir').tempDir('kozo-shots-')
 app.setPath('userData', tmp)
 app.setPath('documents', path.join(tmp, 'Documents'))
 process.env.KOZO_SMOKE = '1'

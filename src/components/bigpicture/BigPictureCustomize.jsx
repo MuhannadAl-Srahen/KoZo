@@ -57,7 +57,7 @@ export default function BigPictureCustomize({ onClose }) {
         <p className={s.lead}>Changes show at once, behind this panel.</p>
 
         <Choice label="Layout" value={bp.layout} onPick={v => set({ layout: v })}
-          options={[['shelves', 'Shelves'], ['spotlight', 'Spotlight'], ['grid', 'Grid']]} />
+          options={[['spotlight', 'Full art'], ['shelves', 'Shelves'], ['grid', 'Grid']]} />
         <div className={s.row}>
           <span className={s.label}>Focus color</span>
           <div className={s.swatches} role="radiogroup" aria-label="Focus color">

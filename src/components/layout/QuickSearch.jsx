@@ -145,7 +145,10 @@ export default function QuickSearch() {
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive(i => Math.min(flat.length - 1, i + 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(i => Math.max(0, i - 1)) }
     else if (e.key === 'Enter') { e.preventDefault(); choose(flat[active]) }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
+  }
+  // On the whole window, not the box alone: with the focus on a result, or a controller's B, it closes too.
+  function onEscape(e) {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
   }
   async function addToList(h) {
     const r = await window.kozo?.api?.gameList?.add?.({ steam_app_id: h.steam_app_id, name: h.name, banner_url: null, status: 'want_to_play', rating: null, game_id: null })
@@ -157,7 +160,7 @@ export default function QuickSearch() {
   return (
     <>
       <div className={s.backdrop} onMouseDown={(e) => { if (e.target === e.currentTarget) close() }} data-quick-search="">
-        <div className={s.box} role="dialog" aria-label="Quick search">
+        <div className={s.box} role="dialog" aria-label="Quick search" onKeyDown={onEscape}>
           <div className={s.inputRow}>
             <IconSearch size={17} stroke={1.8} className={s.inputIcon} />
             <input

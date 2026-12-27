@@ -108,14 +108,12 @@ function unlockInfo(appId) {
   } catch { return best }
 
   for (const c of cands) {
-    let text
+    let unlocks = []
     try {
       if (!fs.existsSync(c.path)) continue
       if (c.parse === 'sse') continue          // needs a schema to match CRCs; skip here
-      text = fs.readFileSync(c.path, 'utf8')
+      unlocks = c.parse === 'gse-bin' ? cw.readGseBin(c.path, null) : c.parse(cw.decodeText(fs.readFileSync(c.path))) || []
     } catch { continue }
-    let unlocks = []
-    try { unlocks = c.parse(text) || [] } catch { continue }
     if (!best.file || unlocks.length > best.unlocked) {
       best = { unlocked: unlocks.length, file: c.path, source: c.source }
     }

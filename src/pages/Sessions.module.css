@@ -9,23 +9,6 @@
    thumbnail at one end and a duration at the other. */
 .inner { composes: contentInner from '../styles/page.module.css'; }
 
-/* Wrapping is deliberate: at the window minimum the filters drop to a second
-   line instead of crushing the game selector. */
-.toolbar {
-  composes: toolbar from '../styles/page.module.css';
-  flex-wrap: wrap;
-}
-
-/* flex-shrink 0 rather than a min-width floor: the composed .pageTitle already
-   declares min-width, and which of two equal-specificity rules wins depends on
-   stylesheet order — so the override has to be a property the base never sets.
-   The effect is the same, and stricter: the filters wrap before the title
-   gives up a pixel. */
-.pageTitle {
-  composes: pageTitle from '../styles/page.module.css';
-  flex: 1 0 auto;
-}
-
 .filters {
   composes: toolbarGroup from '../styles/page.module.css';
   flex-wrap: wrap;

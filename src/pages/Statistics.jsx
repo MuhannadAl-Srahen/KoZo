@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom'
 import EmptyState from '../components/ui/EmptyState'
 import CoverThumb from '../components/ui/CoverThumb'
 import PlaytimeTreemap from '../components/stats/PlaytimeTreemap'
+import ActivityTools from '../components/stats/ActivityTools'
 import { Skeleton, PanelSkeleton, ChartSkeleton } from '../components/ui/Skeleton'
 import s from './Statistics.module.css'
 
@@ -402,9 +403,7 @@ export default function Statistics() {
 
   return (
     <div className={s.page}>
-      <div className={s.toolbar}>
-        <h1 className={s.pageTitle}>Statistics</h1>
-        <div className={s.spacer} />
+      <ActivityTools>
         {fetching && (
           <IconLoader2 size={15} stroke={1.8} className="spin" style={{ color: 'var(--text-muted)' }} />
         )}
@@ -434,7 +433,7 @@ export default function Statistics() {
             </button>
           ))}
         </div>
-      </div>
+      </ActivityTools>
 
       {loading && <StatsGhost />}
 

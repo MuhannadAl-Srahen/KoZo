@@ -65,54 +65,97 @@ async function writePack(outPath, entries, onProgress) {
   return { files: files.length, bytes: fs.statSync(outPath).size }
 }
 
-function readIndex(fd) {
-  const head = Buffer.alloc(MAGIC.length + 4)
-  fs.readSync(fd, head, 0, head.length, 0)
-  if (!head.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('This is not a KoZo backup file')
-  const len = head.readUInt32BE(MAGIC.length)
-  const buf = Buffer.alloc(len)
-  fs.readSync(fd, buf, 0, len, head.length)
-  return { index: JSON.parse(buf.toString('utf8')), start: head.length + len }
+const CUT_SHORT = 'The KoZo file is cut short'
+const MAX_INDEX = 64 * 1024 * 1024
+const MAX_DATA = 512 * 1024 * 1024
+
+// Fills `buf` from `at`, or says the file is cut short.
+async function readFull(fh, buf, at) {
+  let done = 0
+  while (done < buf.length) {
+    const { bytesRead } = await fh.read(buf, done, buf.length - done, at + done)
+    if (bytesRead <= 0) throw new Error(CUT_SHORT)
+    done += bytesRead
+  }
+  return buf
 }
 
-// Unpacks into `destFor(p)` (return null to skip a file). A path that tries to
-// leave its folder ("..") is refused. Existing files are kept when `keep(p,
-// dest)` says so (vault blobs are named by their hash: same name, same bytes).
-function readPack(packPath, { destFor, keep = () => false, onProgress } = {}) {
-  const fd = fs.openSync(packPath, 'r')
+// The list of files, checked against the file's real size before anything is written: a
+// download that stopped early used to be unpacked up to the point where it broke off.
+async function readIndex(fh) {
+  const size = (await fh.stat()).size
+  const headLen = MAGIC.length + 4
+  if (size < headLen) throw new Error('This is not a KoZo backup file')
+  const head = await readFull(fh, Buffer.alloc(headLen), 0)
+  if (!head.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('This is not a KoZo backup file')
+  const len = head.readUInt32BE(MAGIC.length)
+  if (len > size - headLen) throw new Error(CUT_SHORT)
+  if (len > MAX_INDEX) throw new Error('This KoZo file is damaged')
+  let index = null
+  try { index = JSON.parse((await readFull(fh, Buffer.alloc(len), headLen)).toString('utf8')) } catch (e) {
+    if (e.message === CUT_SHORT) throw e
+  }
+  const start = headLen + len
+  if (!Array.isArray(index?.files) || !index.files.every(f => typeof f?.p === 'string' && Number.isSafeInteger(f.n) && f.n >= 0)) {
+    throw new Error('This KoZo file is damaged')
+  }
+  if (start + index.files.reduce((sum, f) => sum + f.n, 0) > size) throw new Error(CUT_SHORT)
+  return { index, start }
+}
+
+// Pure: where a file of the pack goes inside `root`, or null when its name could lead anywhere
+// else. A name is only ever plain parts between forward slashes: no "..", no backslash, no
+// drive letter or stream (":"). A .kozo can come from someone else, and "x\\..\\..\\y" passed
+// the old check, which only looked for ".." between forward slashes.
+function destInside(root, rel) {
+  if (!root || !require('./saveVault').safeRelPath(rel)) return null
+  const base = path.resolve(root), dest = path.resolve(base, ...rel.split('/'))
+  return dest.startsWith(base.endsWith(path.sep) ? base : base + path.sep) ? dest : null
+}
+
+// Unpacks into `destFor(p)` (return null to skip a file). `keep(p, dest, size)` says when the
+// file already there stays. Each file is written beside its place and renamed once it is whole,
+// so nothing half-written ever carries the real name. fs.promises: a pack can hold gigabytes.
+async function readPack(packPath, { destFor, keep = async () => false, onProgress } = {}) {
+  const fsp = fs.promises
+  const fh = await fsp.open(packPath, 'r')
   try {
-    const { index, start } = readIndex(fd)
+    const { index, start } = await readIndex(fh)
     let pos = start
     const out = { files: 0, skipped: 0, data: null }
     const chunk = Buffer.alloc(1 << 20)
-    index.files.forEach((f, i) => {
-      const at = pos
+    for (let i = 0; i < index.files.length; i++) {
+      const f = index.files[i], at = pos
       pos += f.n
-      if (String(f.p).split('/').includes('..')) { out.skipped++; return }
       if (f.p === 'data.json') {
-        const buf = Buffer.alloc(f.n)
-        fs.readSync(fd, buf, 0, f.n, at)
-        out.data = buf
-        return
+        if (f.n > MAX_DATA) throw new Error('This KoZo file is damaged')
+        out.data = await readFull(fh, Buffer.alloc(f.n), at)
+        continue
       }
       const dest = destFor(f.p)
-      if (!dest || keep(f.p, dest)) { out.skipped++; return }
-      fs.mkdirSync(path.dirname(dest), { recursive: true })
-      const wfd = fs.openSync(dest, 'w')
+      if (!dest || await keep(f.p, dest, f.n)) { out.skipped++; continue }
+      await fsp.mkdir(path.dirname(dest), { recursive: true })
+      const tmp = `${dest}.kozo-part`
+      const wfh = await fsp.open(tmp, 'w')
       try {
-        let left = f.n, off = at
-        while (left > 0) {
-          const n = fs.readSync(fd, chunk, 0, Math.min(chunk.length, left), off)
-          if (n <= 0) throw new Error('The KoZo file is cut short')
-          fs.writeSync(wfd, chunk, 0, n)
-          left -= n; off += n
+        for (let off = 0; off < f.n;) {
+          const part = chunk.subarray(0, Math.min(chunk.length, f.n - off))
+          await readFull(fh, part, at + off)
+          await wfh.writeFile(part)
+          off += part.length
         }
-      } finally { fs.closeSync(wfd) }
+        await wfh.close()
+        await fsp.rename(tmp, dest)
+      } catch (e) {
+        await wfh.close().catch(() => {})
+        await fsp.rm(tmp, { force: true }).catch(() => {})
+        throw e
+      }
       out.files++
       onProgress?.(i + 1, index.files.length)
-    })
+    }
     return out
-  } finally { fs.closeSync(fd) }
+  } finally { await fh.close() }
 }
 
 // The app's own pack: data.json (autoBackup's payload, no secrets or
@@ -129,22 +172,33 @@ async function exportAll(outPath, onProgress) {
   return { ...r, games: (payload.games || []).length }
 }
 
+// Pure-ish: does the file already here stay? A folder's meta.json says which game here owns it,
+// so another PC's never replaces it. A blob is named by its content: the same name at the same
+// size is the same file, while a shorter one was cut off by an earlier import and is replaced.
+async function keepExisting(p, dest, size) {
+  const isBlob = /\/blobs\//.test(p)
+  if (!isBlob && !/\/meta\.json$/.test(p)) return false
+  try {
+    const st = await fs.promises.stat(dest)
+    return !isBlob || st.size === size
+  } catch { return false }
+}
+
 // Saves go into this PC's vault folder (blobs already there are kept); the
 // data is written to a temp file for ipc's importBackupFile.
-function importAll(packPath, onProgress) {
+async function importAll(packPath, onProgress) {
   const saves = require('./saveBackup').rootPath()
-  const r = readPack(packPath, {
-    destFor: (p) => (p.startsWith('Saves/') && saves ? path.join(saves, ...p.slice(6).split('/')) : null),
-    // A folder's meta.json says which game here owns it, so another PC's never replaces it.
-    keep: (p, dest) => /\/blobs\/|\/meta\.json$/.test(p) && fs.existsSync(dest),
+  const r = await require('../lib/busyWork').around('opening a KoZo file', () => readPack(packPath, {
+    destFor: (p) => (p.startsWith('Saves/') ? destInside(saves, p.slice(6)) : null),
+    keep: keepExisting,
     onProgress,
-  })
+  }))
   let dataPath = null
   if (r.data) {
     dataPath = path.join(require('os').tmpdir(), `kozo-pack-${Date.now()}.json`)
-    fs.writeFileSync(dataPath, r.data)
+    await fs.promises.writeFile(dataPath, r.data)
   }
   return { files: r.files, skipped: r.skipped, dataPath }
 }
 
-module.exports = { writePack, readPack, listFiles, exportAll, importAll }
+module.exports = { writePack, readPack, destInside, keepExisting, listFiles, exportAll, importAll }
