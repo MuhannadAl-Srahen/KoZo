@@ -304,6 +304,10 @@
 .card:hover .cardArt, .cardBtn:focus-visible .cardArt { transform: translateY(-4px); box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55), 0 0 0 3px rgba(255, 255, 255, 0.85); }
 .cardBtn:focus-visible { outline: none; }   /* the ring goes on the cover, not around its name too */
 .card:hover .cardName { color: #fff; }
+/* While the rows slide under a resting pointer (pages/BigPicture.jsx), the cards passing under
+   it don't light up one after another; the hero follows the one under the pointer once they stop. */
+.root[data-bp-scrolling] .card:not([data-gpfocus]):hover .cardArt { transform: none; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35); }
+.root[data-bp-scrolling] .card:hover .cardName { color: rgba(255, 255, 255, 0.9); }
 /* Controller focus: the poster lifts inside the row's padding with an accent
    ring and glow; the title under it turns white. */
 .card[data-gpfocus] { outline: none; box-shadow: none; }
