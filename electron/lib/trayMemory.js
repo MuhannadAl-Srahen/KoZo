@@ -17,7 +17,16 @@ const logger = require('../logger')
 
 const MODULES = ['steamCalendar', 'steamApi', 'deals', 'steamForYou', 'steamNews', 'saveManifest', 'priceHistory']
 
+// What was let go is read again by work that runs in the tray: the save backup check 45 s after
+// each start looks through the save list, and a KoZo that starts in the tray never unloads a
+// window at all. So it is looked at again: soon after the start, then every 10 minutes.
+const FIRST_LOOK_MS = 2 * 60 * 1000
+const LOOK_EVERY_MS = 10 * 60 * 1000
+const GROWN_BYTES = 4 * 1024 * 1024
+
 let gcFn = null
+let lastAfter = 0
+let timer = null
 function collect() {
   try {
     if (!gcFn) {
@@ -39,9 +48,25 @@ function release() {
     try { if (mod.exports.dropMemory?.()) dropped.push(name) } catch {}
   }
   const collected = collect()
-  const after = process.memoryUsage().heapUsed
+  const after = lastAfter = process.memoryUsage().heapUsed
   logger.info('tray: let go of what only the window uses', { dropped, heapMb: [Math.round(before / 1048576), Math.round(after / 1048576)], collected })
   return { dropped, before, after }
 }
 
-module.exports = { release, MODULES }
+// Pure: is it worth letting go again? Only with no window, no game, and something new held.
+function shouldRelease({ windowGone, sessionActive, used, lastAfter }) {
+  return !!windowGone && !sessionActive && used - lastAfter >= GROWN_BYTES
+}
+
+// `state()` says { windowGone, sessionActive }.
+function watch(state) {
+  clearTimeout(timer)
+  const look = () => {
+    try { if (shouldRelease({ ...state(), used: process.memoryUsage().heapUsed, lastAfter })) release() } catch {}
+    arm(LOOK_EVERY_MS)
+  }
+  const arm = (ms) => { timer = setTimeout(look, ms); timer.unref?.() }
+  arm(FIRST_LOOK_MS)
+}
+
+module.exports = { release, watch, shouldRelease, MODULES }

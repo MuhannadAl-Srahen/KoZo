@@ -1,5 +1,5 @@
 /* The sidebar. `aside` holds the space in the layout; `.panel` is what you
-   see. In the slim rail (Settings → Appearance → Sidebar) the aside is 64px
+   see. In the slim rail (the button by the logo) the aside is 64px
    and the panel slides open over the page on hover or controller focus. */
 .sidebar {
   position: relative;

@@ -333,7 +333,7 @@ export default function Sidebar() {
     window.kozo?.api?.games?.get?.(id).then(r => {
       const g = r?.ok ? r.data : null
       if (!alive || !g) return
-      setPlayingArt(g.hero_local_path ? fileUrl(g.hero_local_path) : g.banner_local_path ? fileUrl(g.banner_local_path, g.banner_rev) : g.banner_url || null)
+      setPlayingArt(g.hero_local_path ? fileUrl(g.hero_local_path, g.banner_rev) : g.banner_local_path ? fileUrl(g.banner_local_path, g.banner_rev) : g.banner_url || null)
     })
     return () => { alive = false }
   }, [activeSession?.gameId])
@@ -347,7 +347,7 @@ export default function Sidebar() {
         <div className={s.logoText}>
           <span className={s.appName}>KoZo</span>
         </div>
-        {/* Full and slim sidebar, one click (also in Settings → Appearance). */}
+        {/* Full and slim sidebar, one click. The only place for it. */}
         <button
           type="button"
           className={s.collapseBtn}

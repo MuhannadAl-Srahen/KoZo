@@ -118,6 +118,7 @@ contextBridge.exposeInMainWorld('kozo', {
       storeDetails: (appId) => ipcRenderer.invoke('steam:storeDetails', appId),
       comingSoon: (feed, page) => ipcRenderer.invoke('steam:comingSoon', feed, page),
       calendar: (range) => ipcRenderer.invoke('steam:calendar', range),
+      currentHero: (gameId) => ipcRenderer.invoke('steam:currentHero', gameId),
       appAssets: (appIds) => ipcRenderer.invoke('steam:appAssets', appIds),
       similar: (appId) => ipcRenderer.invoke('steam:similar', appId),
       similarMore: (appId) => ipcRenderer.invoke('steam:similarMore', appId),
@@ -143,8 +144,6 @@ contextBridge.exposeInMainWorld('kozo', {
       diagnose: (gameId) => ipcRenderer.invoke('crack:diagnose', gameId),
       enableAchievements: (gameId) => ipcRenderer.invoke('crack:enableAchievements', gameId),
       // Cracked games with achievement data on disk that aren't in the library.
-      discover: () => ipcRenderer.invoke('crack:discover'),
-      dismissDiscovered: (appId) => ipcRenderer.invoke('crack:dismissDiscovered', appId),
     },
     shell: {
       openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
@@ -214,7 +213,8 @@ contextBridge.exposeInMainWorld('kozo', {
       sync: () => ipcRenderer.invoke('drive:sync'),
       setBudget: (gb) => ipcRenderer.invoke('drive:setBudget', gb),
       setClient: (c) => ipcRenderer.invoke('drive:setClient', c),
-      offer: () => ipcRenderer.invoke('drive:offer'),
+      offer: (o) => ipcRenderer.invoke('drive:offer', o),
+      declineOffer: (step) => ipcRenderer.invoke('drive:declineOffer', step),
       applyOffer: (a) => ipcRenderer.invoke('drive:applyOffer', a),
       restoreState: () => ipcRenderer.invoke('drive:restoreState'),
       restoreRetry: () => ipcRenderer.invoke('drive:restoreRetry'),
@@ -301,8 +301,6 @@ contextBridge.exposeInMainWorld('kozo', {
     app: {
       getStartup: () => ipcRenderer.invoke('app:getStartup'),
       setStartup: (enable) => ipcRenderer.invoke('app:setStartup', enable),
-      getStartMinimized: () => ipcRenderer.invoke('app:getStartMinimized'),
-      setStartMinimized: (enable) => ipcRenderer.invoke('app:setStartMinimized', enable),
       getVersion: () => ipcRenderer.invoke('app:getVersion'),
       checkForUpdates: () => ipcRenderer.invoke('app:checkForUpdates'),
       updateState: () => ipcRenderer.invoke('app:updateState'),
@@ -314,12 +312,6 @@ contextBridge.exposeInMainWorld('kozo', {
       minimize: () => ipcRenderer.invoke('app:minimize'),
       isInFront: () => ipcRenderer.invoke('app:isInFront'),
       bringToFront: () => ipcRenderer.invoke('app:bringToFront'),
-      getGpu: () => ipcRenderer.invoke('app:getGpu'),
-      setGpu: (on) => ipcRenderer.invoke('app:setGpu', on),
-      relaunch: () => ipcRenderer.invoke('app:relaunch'),
-    },
-    notifications: {
-      test: () => ipcRenderer.invoke('notifications:test'),
     },
     controller: {
       status: () => ipcRenderer.invoke('controller:status'),

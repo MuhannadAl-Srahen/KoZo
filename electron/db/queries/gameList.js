@@ -111,7 +111,14 @@ function updateGameListItem(id, data) {
   return getGameListItem(id)
 }
 
+// `removed_here` (services/libraryMerge.js): not offered again from another PC's backup.
+function rememberRemoved(kind, table, id) {
+  getDb().prepare(`INSERT OR REPLACE INTO removed_here (kind, name, steam_app_id, at)
+    SELECT ?, name, COALESCE(CAST(CAST(steam_app_id AS INTEGER) AS TEXT), ''), ? FROM ${table} WHERE id = ? AND name IS NOT NULL`).run(kind, new Date().toISOString(), id)
+}
+
 function deleteGameListItem(id) {
+  rememberRemoved('list', 'game_list', id)
   getDb().prepare('DELETE FROM game_list WHERE id = ?').run(id)
 }
 
@@ -209,4 +216,4 @@ function isBlankRow(r) {
     && !r.is_favorite && !r.price_target_cents && !r.release_watch && !['finished', 'dropped'].includes(r.status)
 }
 
-module.exports = { isBlankRow, setPlannedMonth, ensureListRowForGame, syncLibraryToList, listStatusForGame, reorderGameListPage, listGameListItems, getGameListItem, addGameListItem, updateGameListItem, deleteGameListItem, distinctGenres }
+module.exports = { isBlankRow, setPlannedMonth, ensureListRowForGame, syncLibraryToList, listStatusForGame, reorderGameListPage, listGameListItems, getGameListItem, addGameListItem, updateGameListItem, deleteGameListItem, rememberRemoved, distinctGenres }

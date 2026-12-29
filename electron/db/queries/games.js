@@ -64,6 +64,7 @@ function updateGame(id, data) {
 }
 
 function deleteGame(id) {
+  require('./gameList').rememberRemoved('library', 'games', id)
   getDb().prepare('DELETE FROM games WHERE id = ?').run(id)
 }
 

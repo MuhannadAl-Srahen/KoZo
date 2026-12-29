@@ -349,7 +349,7 @@ async function main() {
     await googleDrive.sync()
     check('Drive loses the junk and the old lists', !onDrive('blobs/' + junk.h + '.gz') && !onDrive('snapshots/old1.json') && !onDrive('snapshots/old2.json'), drive.names().join())
     check('Drive keeps every save', onDrive('snapshots/old1_saves.json') && onDrive('snapshots/mine.json') && onDrive('blobs/' + save.h + '.gz'))
-    check('nothing comes back down', (await googleDrive.whatIsThere()).saves.files === 0)
+    check('nothing comes back down', (await googleDrive.whatIsThere()).saves.games === 0)
     undo()
     store.gdrive_token = ''
     check('a second look changes nothing', (await vault.tidyAll([game])) === null)
@@ -467,9 +467,43 @@ async function main() {
     await vault.snapshotAsync(held, [hold], 'manual')
     await googleDrive.sync(); await googleDrive.sync()
     check('a backup made after that goes up and stays', drive.names().some(n => n.startsWith('Saves/Held Save/vault/snapshots/')))
+
+    // Put on Drive by an earlier install: this one's own list of what it uploaded is empty. What
+    // the player deletes by hand goes all the same (it stayed on Drive).
+    const forget = () => { for (const f of fs.readdirSync(path.join(tmp, 'userData'))) if (/^drive-state/.test(f)) fs.rmSync(path.join(tmp, 'userData', f)) }
+    const pt = (id) => 'Saves/Held Save/vault/snapshots/' + id + '.json'
+    write(path.join(hold, 'slot.sav'), 'one more'); await vault.snapshotAsync(held, [hold], 'manual'); await googleDrive.sync()
+    const [newest, older] = vault.listSnapshots(held)
+    forget()
+    await vault.removeAsync(held, older.id); await googleDrive.sync()
+    check('one backup an earlier install put on Drive leaves it when deleted', !drive.names().includes(pt(older.id)) && drive.names().includes(pt(newest.id)), drive.names().join())
+    forget()
+    await vault.removeAll(held); await googleDrive.sync()
+    check('and so do all of a game', !drive.names().some(n => n.startsWith('Saves/Held Save/')) && others.every(n => drive.names().includes(n)), drive.names().join())
+    // Thinned out here, put on Drive by an earlier install: it stays there, and isn't offered back.
+    write(path.join(hold, 'slot.sav'), 'thin a'); await vault.snapshotAsync(held, [hold], 'manual')
+    write(path.join(hold, 'slot.sav'), 'thin b'); await vault.snapshotAsync(held, [hold], 'manual'); await googleDrive.sync()
+    const old = vault.listSnapshots(held).at(-1)
+    forget()
+    fs.rmSync(pointFile('Held Save', old.id)); googleDrive.noteDeleted('Held Save/vault/snapshots/' + old.id + '.json')
+    const heldOffer = async () => (await googleDrive.whatIsThere()).saves.items.some(i => i.name === 'Held Save')
+    const pendingOffer = await heldOffer()
+    await googleDrive.sync(); await googleDrive.sync()
+    check('an old backup KoZo thinned out here is not offered back', drive.names().includes(pt(old.id)) && !pendingOffer && !(await heldOffer()))
     undo()
     store.gdrive_token = ''
     store.backup_copy_dir = copyDir
+
+    // The game moved to another folder, with its saves in it: they come back to the new one.
+    const oldAt = path.join(tmp, 'games', 'common', 'Moved Game'), newAt = path.join(tmp, 'drive2', 'common', 'Moved Game')
+    write(path.join(oldAt, 'Saves', 'slot.sav'), 'before the move')
+    const before = await vault.snapshotAsync({ id: 9204, name: 'Moved Game', install_path: oldAt }, [path.join(oldAt, 'Saves')], 'manual')
+    fs.mkdirSync(path.dirname(newAt), { recursive: true }); fs.renameSync(oldAt, newAt)
+    write(path.join(newAt, 'Saves', 'slot.sav'), 'after the move')
+    const movedGame = { id: 9204, name: 'Moved Game', install_path: newAt, moved_from: JSON.stringify([oldAt]), save_paths: JSON.stringify([path.join(oldAt, 'Saves')]) }
+    check('a moved game: the folder KoZo backs up is the new one', require(path.join(root, 'services', 'autoSaveBackup.js')).getSavePaths(movedGame).join() === path.join(newAt, 'Saves'))
+    await vault.restore(movedGame, before.id)
+    check('a moved game: a restore goes to the new folder, not the old', read(path.join(newAt, 'Saves', 'slot.sav')) === 'before the move' && !exists(oldAt))
 
     // Loose saves beside the game itself: those files, never the whole game.
     const g = path.join(tmp, 'games', 'Loose Game')

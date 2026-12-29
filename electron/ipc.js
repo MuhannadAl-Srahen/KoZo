@@ -448,6 +448,7 @@ function deleteGames(ids, { listRows = false } = {}) {
     const db = require('./db/database').getDb()
     const row = db.prepare('SELECT * FROM game_list WHERE game_id = ?').get(id)
     gamesQ.deleteGame(id)
+    if (g) logger.info('library: game deleted', { id, name: g.name })
     if (row && listRows) {
       db.prepare('DELETE FROM game_list WHERE id = ?').run(row.id)
     } else if (row) {
@@ -516,13 +517,15 @@ handle('saves:find', (gameId) => {
   return { game: game.name, locations: findSaveLocations(game), confirmed: getSavePaths(game), off: !!game.save_backup_off }
 })
 // One game's automatic backups, off or on; and every backup it has, deleted (asked twice there).
-handle('saves:setOff', (gameId, off) => { require('./services/autoSaveBackup').setOff(saveGame(gameId).id, !!off); bk(); return true })
+// The Backups page behind that window is told each time: it kept a game's row after Delete all.
+const savesChanged = (r) => { require('./services/autoSaveBackup').tellChanged(); return r }
+handle('saves:setOff', (gameId, off) => { require('./services/autoSaveBackup').setOff(saveGame(gameId).id, !!off); bk(); return savesChanged(true) })
 handle('saves:deleteAll', async (gameId) => {
   const r = await require('./services/saveVault').removeAll(saveGame(gameId))
   try { require('./services/googleDrive').syncSoon(3000) } catch {}
-  return r
+  return savesChanged(r)
 })
-handle('saves:setPaths', (gameId, paths) => require('./services/autoSaveBackup').setSavePaths(saveGame(gameId).id, paths))
+handle('saves:setPaths', (gameId, paths) => savesChanged(require('./services/autoSaveBackup').setSavePaths(saveGame(gameId).id, paths)))
 // Back up now: the confirmed locations, or one given path.
 handle('saves:backup', async (gameId, sourcePath) => {
   const game = saveGame(gameId)
@@ -530,7 +533,7 @@ handle('saves:backup', async (gameId, sourcePath) => {
   if (!paths.length) throw new Error('Confirm where this game keeps its saves first')
   const r = await require('./services/saveVault').snapshotAsync(game, paths, 'manual')
   if (r.skipped) throw new Error(r.skipped === 'empty' ? 'That save folder is empty' : `Nothing backed up (${r.skipped})`)
-  return r
+  return savesChanged(r)
 })
 handle('saves:listBackups', (gameId) => {
   const game = saveGame(gameId)
@@ -557,8 +560,12 @@ handle('games:switchToSteam', async (gameId) => {
 handle('games:dismissSteamCopy', (gameId) => require('./services/steamCopy').dismissOffer(gamesQ.getGame(Number(gameId))))
 
 handle('saves:dismissOffer', (gameId) => { require('./services/crackSaves').dismissOffer(saveGame(gameId)); return true })
-handle('saves:restore', (gameId, id) => require('./services/saveVault').restore(saveGame(gameId), id))
-handle('saves:deleteBackup', (gameId, id) => require('./services/saveVault').removeAsync(saveGame(gameId), id))
+handle('saves:restore', async (gameId, id) => savesChanged(await require('./services/saveVault').restore(saveGame(gameId), id)))
+handle('saves:deleteBackup', async (gameId, id) => {
+  const r = await require('./services/saveVault').removeAsync(saveGame(gameId), id)
+  try { require('./services/googleDrive').syncSoon(3000) } catch {}
+  return savesChanged(r)
+})
 handle('saves:export', async (gameId, id) => {
   const { app } = require('electron')
   const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -728,23 +735,27 @@ async function libraryFiles() {
   offeredLibraries = { at: Date.now(), list }
   return list
 }
-async function driveOffer() {
+// `all`: also what was removed or left out here before, marked and unticked (the player asked for
+// Google Drive in Backups; by itself KoZo never brings those up again).
+let lastOffer = null
+async function driveOffer({ all = false } = {}) {
   const merge = require('./services/libraryMerge')
-  const { libraries, saves } = await require('./services/googleDrive').whatIsThere()
+  const { libraries, saves, stamp } = await require('./services/googleDrive').whatIsThere({ left: merge.leftSaves(), all })
   offeredLibraries = { at: Date.now(), list: libraries }
-  const none = { list: { total: 0, fresh: 0, names: [] }, library: { total: 0, fresh: 0, sessions: 0, seconds: 0, unlocks: 0, names: [] } }
-  const c = libraries.length ? merge.counts(libraries.map(l => l.data)) : none
-  return {
+  const none = { list: { total: 0, fresh: 0, items: [] }, library: { total: 0, fresh: 0, sessions: 0, seconds: 0, unlocks: 0, items: [] } }
+  const c = libraries.length ? merge.counts(libraries.map(l => l.data), merge.removedHere(), all) : none
+  return lastOffer = {
     pcs: libraries.map(l => ({ name: l.pc, at: l.at })),
     list: c.list, library: c.library, saves,
     emptyHere: merge.isEmptyHere(),
     // A download already running (closed window, or started before a restart) isn't asked again.
     downloading: !!(driveRestore && driveRestore.running),
+    stamp,
     anything: c.list.fresh > 0 || c.library.fresh > 0 || c.library.sessions > 0 || c.library.unlocks > 0 || (saves.games > 0 && !driveRestore?.running),
   }
 }
-handle('drive:offer', async () => {
-  const offer = await driveOffer()
+handle('drive:offer', async ({ all = false } = {}) => {
+  const offer = await driveOffer({ all })
   markDriveNewsSeen(offer)   // these questions are the news
   return offer
 })
@@ -759,10 +770,12 @@ function setDriveNews(next) {
   broadcast('drive:news', next)
 }
 function driveNewsCounts(o) {
-  return { list: o.list.fresh, games: o.library.fresh, sessions: o.library.sessions, unlocks: o.library.unlocks, saves: o.saves.games }
+  const news = (part) => part.items.filter(i => !i.removed).length
+  return { list: news(o.list), games: news(o.library), sessions: o.library.sessions, unlocks: o.library.unlocks, saves: news(o.saves) }
 }
 function markDriveNewsSeen(offer) {
   settingsQ.setSetting('drive_news_seen', JSON.stringify(driveNewsCounts(offer)))
+  settingsQ.setSetting('drive_news_libs', offer.stamp)
   if (driveNews) setDriveNews(null)
 }
 async function checkDriveNews() {
@@ -776,7 +789,13 @@ async function checkDriveNews() {
   if (!offer.pcs.length) return null   // alone on this account: nothing can be new
   let seen = null
   try { seen = JSON.parse(settingsQ.getSetting('drive_news_seen') || 'null') } catch {}
-  const r = require('./services/libraryMerge').newsSince(driveNewsCounts(offer), seen)
+  // The other PC's file is the one already answered: what this PC lacks of it by now was removed
+  // here, and is no news (KoZo offered it again at every start). A game save there still is.
+  const answered = settingsQ.getSetting('drive_news_libs')
+  const same = seen && (!answered || answered === offer.stamp)
+  if (same && !answered) settingsQ.setSetting('drive_news_libs', offer.stamp)   // answered before 2.0.1
+  const now = driveNewsCounts(offer)
+  const r = require('./services/libraryMerge').newsSince(same ? { ...seen, saves: now.saves } : now, seen)
   settingsQ.setSetting('drive_news_seen', JSON.stringify(r.seen))
   if (r.isNew) setDriveNews(offer)
   else if (driveNews) setDriveNews(null)
@@ -792,13 +811,26 @@ handle('drive:checkNews', () => { driveNewsStamp = null; return checkDriveNews()
   setTimeout(look, 90 * 1000)
   setInterval(look, 60 * 60 * 1000)
 }
-// One question's yes. `restoreLook`: this PC had nothing when the questions started, so its
+// What one answer leaves out is not offered again (libraryMerge.leave).
+const OFFER_KIND = { list: 'list', library: 'library', saves: 'save' }
+function leaveRest(step, keys = []) {
+  const picked = new Set(keys)
+  require('./services/libraryMerge').leave(OFFER_KIND[step], (lastOffer?.[step]?.items || []).filter(i => !picked.has(i.key)))
+}
+handle('drive:declineOffer', (step) => {
+  if (!OFFER_KIND[step]) throw new Error('Unknown question')
+  leaveRest(step)
+  return true
+})
+// One question's yes, for the ticked games (`keys`). `restoreLook`: this PC had nothing when the questions started, so its
 // profile and look come along with the library, as a restore on a new Windows always did.
-handle('drive:applyOffer', async ({ step, restoreLook = false } = {}) => {
-  if (step === 'saves') return startDriveRestore()
+handle('drive:applyOffer', async ({ step, keys = [], restoreLook = false } = {}) => {
+  if (step === 'saves') { leaveRest(step, keys); return startDriveRestore(keys) }
   if (step !== 'list' && step !== 'library') throw new Error('Unknown question')
   const backups = (await libraryFiles()).map(l => l.data)
-  const r = require('./services/libraryMerge').merge(backups, { list: step === 'list', library: step === 'library' })
+  const merge = require('./services/libraryMerge')
+  const r = merge.merge(backups, { list: step === 'list', library: step === 'library', removed: restoreLook ? null : merge.removedHere(), pick: { [step]: new Set(keys) } })
+  leaveRest(step, keys)
   if (step === 'library' && restoreLook && backups[0]) importSettings(backups[0].settings)
   try { require('./services/xpTracker').rebase() } catch {}
   broadcast('game:updated', null)
@@ -821,16 +853,18 @@ function sendRestore(force = false) {
   restoreSentAt = now
   broadcast('drive:restoreProgress', driveRestore)
 }
-function startDriveRestore() {
+// games: the backup folders to bring, kept until they are here; null = the ones it was doing.
+function startDriveRestore(games = null) {
   if (driveRestore?.running) return driveRestore
   const drive = require('./services/googleDrive')
   const end = require('./lib/busyWork').start('downloading your game saves')
-  settingsQ.setSetting('drive_restore_pending', '1')
+  if (games) settingsQ.setSetting('drive_restore_pending', JSON.stringify(games))
+  else games = pendingRestore()
   driveRestore = { running: true, done: 0, total: 0, bytesDone: 0, bytes: 0, games: 0, error: null, finished: false }
   sendRestore(true)
   ;(async () => {
     try {
-      const r = await drive.restoreDown((p) => { driveRestore = { ...driveRestore, ...p }; sendRestore() })
+      const r = await drive.restoreDown((p) => { driveRestore = { ...driveRestore, ...p }; sendRestore() }, games)
       if (r.adopt.length) {
         const libraries = await libraryFiles().catch(() => [])
         adoptSaveFolders(r.adopt, libraries.map(l => l.data))
@@ -849,12 +883,16 @@ function startDriveRestore() {
   })()
   return driveRestore
 }
+// The folders still to bring. '1' is an older KoZo's: all of them.
+function pendingRestore() {
+  try { const v = JSON.parse(settingsQ.getSetting('drive_restore_pending') || 'null'); return Array.isArray(v) ? v : null } catch { return null }
+}
 handle('drive:restoreState', () => driveRestore)
 handle('drive:restoreRetry', () => startDriveRestore())
 handle('drive:restoreDismiss', () => { if (driveRestore && !driveRestore.running) driveRestore = null; sendRestore(true); return true })
 // Carries on after a restart (an update installed, KoZo closed, the PC turned off).
 setTimeout(() => {
-  if (settingsQ.getSetting('drive_restore_pending') !== '1') return
+  if (!settingsQ.getSetting('drive_restore_pending')) return
   require('./services/processWatcher').runWhenIdle('driveRestoreResume', () => {
     if (!require('./services/googleDrive').connected()) return
     logger.info('drive: carrying on with the save download')
@@ -1298,17 +1336,6 @@ async function doLaunch(id) {
 
   throw new Error('No way to launch. Set the install path and executable (Edit → Browse).')
 }
-
-// ── Crack discovery ──────────────────────────────────────────────────────────
-// Games with emulator achievement data on this PC that aren't in the library.
-// Read-only: it lists what it found, the user decides what (if anything) to add.
-handle('crack:discover', async () => {
-  return require('./services/crackDiscovery').discover()
-})
-
-handle('crack:dismissDiscovered', (appId) => {
-  return require('./services/crackDiscovery').dismiss(appId)
-})
 
 // ── Sessions ─────────────────────────────────────────────────────────────────
 handle('sessions:list', (filters) => sessionsQ.listSessions(filters))
@@ -2063,6 +2090,23 @@ async function scanNow(paths) {
     for (const g of results) if (g.steam_app_id) seenAppId.add(String(g.steam_app_id))
   } catch (e) { logger.warn('scanner: launchers could not be read', { message: e.message }) }
 
+  // An id from a no-launcher game's own files that is another game's (pcScanner.isOtherGamesId) goes;
+  // the name search below finds the right one.
+  if (!process.env.KOZO_SMOKE) try {
+    const { isOtherGamesId } = require('./services/pcScanner')
+    const fromFiles = results.filter(g => g.detected_type === 'Cracked' && g.steam_app_id && !libraryRowFor(g))
+    if (fromFiles.length) {
+      const facts = await require('./services/steamApi').getGameFacts(fromFiles.map(g => g.steam_app_id))
+      for (const g of fromFiles) {
+        const theirs = facts.get(Number(g.steam_app_id))?.name
+        if (!isOtherGamesId(g, theirs)) continue
+        logger.info(`scanner: "${g.name}" carries the Steam id of "${theirs}", left out`, { id: g.steam_app_id })
+        seenAppId.delete(String(g.steam_app_id))
+        g.steam_app_id = null
+      }
+    }
+  } catch (e) { logger.warn('scanner: Steam ids not checked', { message: e.message }) }
+
   // Enrich cracked games (no appid) by matching their name to a Steam title,
   // which gives them real cover art and a clean name, just like Add Game. Games
   // already in the library are skipped (nothing to add), and lookups are cached
@@ -2115,7 +2159,8 @@ async function scanNow(paths) {
     // _Redist with QuickSFV.EXE, an unsure file) could otherwise take the row by its folder and
     // leave the card with the real game file as a copy with nothing to fix.
     const doubtful = (g) => (g.exe_unsure || g.no_game_file ? 1 : 0)
-    for (const g of results.slice().sort((a, b) => doubtful(a) - doubtful(b))) {
+    const outer = (g) => String(g.game_root || g.install_path || '').length   // a game's own folder before one inside it
+    for (const g of results.slice().sort((a, b) => doubtful(a) - doubtful(b) || outer(a) - outer(b))) {
       let hit = plan.matchRow(g, rows, taken)
       // Another copy of a game matched above (a second game file inside that game's own
       // folder, the same Steam id, or the same name): it's in the Library, with nothing to add
@@ -2125,6 +2170,8 @@ async function scanNow(paths) {
       if (copy) hit = plan.matchRow(g, rows)
       if (!hit) continue
       const row = hit.row
+      // Something else inside that game's own folder (a tool, a crack copy): no card of its own.
+      if (copy && hit.by === 'folder') { g.insideOther = true; continue }
       taken.add(row.id)
       const { auto, offer } = copy ? { auto: {}, offer: {} } : plan.planChanges(g, row, { exists, driveGone })
       if (auto.installed) fixes.push({ row, g, set: { is_installed: 1 } })
@@ -2155,7 +2202,7 @@ async function scanNow(paths) {
     logger.warn('scanner: library pass failed', { message: e.message })
   }
 
-  return results
+  return results.filter(g => !g.insideOther)
 }
 
 // Scan PC, for games already in KoZo: the changes the user ticked (services/scanPlan.js).
@@ -2507,6 +2554,7 @@ handle('steam:similarMore', (appId) => require('./services/steamApi').similarMor
 // Searching by genre: Steam's tags by name, and the games that carry one.
 handle('steam:tags', async () => [...await require('./services/steamApi').getTagNames()].map(([id, name]) => ({ id, name })))
 handle('steam:byGenre', (tagId, opts) => require('./services/steamApi').gamesByGenre(tagId, opts || {}))
+handle('steam:currentHero', (gameId) => require('./services/steamApi').currentHero(Number(gameId)))
 handle('steam:appAssets', async (appIds) => Object.fromEntries(await require('./services/steamApi').getAppAssets(appIds, { allowStale: true })))
 
 // Called when the Upcoming tab opens: warms the store-details cache for every
@@ -2832,6 +2880,26 @@ setTimeout(() => {
   })
 }, 45000)
 
+// One time: banners stored from Steam's classic address, which can be years old, become the ones
+// Steam shows now (steamApi.currentHero).
+setTimeout(() => {
+  try {
+    const settingsQ = require('./db/queries/settings')
+    if (settingsQ.getSetting('heroes_current_v1') === '1') return
+    require('./services/processWatcher').runWhenIdle('heroesCurrent', async () => {
+      const { currentHero } = require('./services/steamApi')
+      const rows = require('./db/database').getDb().prepare('SELECT id FROM games WHERE steam_app_id IS NOT NULL AND hero_local_path IS NOT NULL').all()
+      let changed = 0, failed = 0
+      for (const g of rows) {
+        if (require('./services/processWatcher').isSessionActive()) return   // try again next launch
+        try { if ((await currentHero(g.id))?.changed) changed++ } catch { failed++ }
+      }
+      if (failed <= rows.length / 2) settingsQ.setSetting('heroes_current_v1', '1')   // offline: next launch
+      if (changed) { bk(); broadcast('game:updated', null); logger.info(`art: ${changed} old Steam banner(s) replaced with the current ones`) }
+    })
+  } catch {}
+}, 60000)
+
 // ── App system settings (startup, minimize) ───────────────────────────────────
 const TASK_NAME = 'KoZo_AutoStart'
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
@@ -3043,27 +3111,6 @@ setTimeout(() => {
 }, 30000)
 
 // Big Picture runs the main window full screen while it's open.
-// Graphics acceleration (read at startup by main.js from gpu.json).
-function gpuFile() { return path.join(require('electron').app.getPath('userData'), 'gpu.json') }
-handle('app:getGpu', () => {
-  let saved = true
-  try { saved = JSON.parse(require('fs').readFileSync(gpuFile(), 'utf8')).acceleration !== false } catch {}
-  let active = true
-  try { active = require('electron').app.getGPUFeatureStatus().gpu_compositing?.startsWith('enabled') ?? true } catch {}
-  return { acceleration: saved, active }
-})
-handle('app:setGpu', (on) => {
-  require('fs').writeFileSync(gpuFile(), JSON.stringify({ acceleration: !!on }))
-  return !!on
-})
-handle('app:relaunch', () => {
-  const { app } = require('electron')
-  app.relaunch()
-  app.isQuitting = true
-  app.quit()
-  return true
-})
-
 // true / false, or null when that isn't known (foregroundProbe.js).
 handle('app:isInFront', () => {
   const f = require('./services/foregroundProbe').current()
@@ -3107,17 +3154,6 @@ handle('discord:apply', () => {
   d.stop()
   d.refresh()
   return d.getStatus()
-})
-
-handle('app:getStartMinimized', () => {
-  const settingsQ = require('./db/queries/settings')
-  return settingsQ.getSetting('start_minimized') === '1'
-})
-
-handle('app:setStartMinimized', (enable) => {
-  const settingsQ = require('./db/queries/settings')
-  settingsQ.setSetting('start_minimized', enable ? '1' : '0')
-  return true
 })
 
 // ── Folder picker ──────────────────────────────────────────────────────────────
@@ -3202,15 +3238,6 @@ handle('overlay:testBreak', () => {
   return true
 })
 
-// Settings > General > Notifications: one notification the way real news would come
-// (services/notifications.js): Windows with no game running, else the overlay.
-handle('notifications:test', async () => {
-  const n = require('./services/notifications')
-  const title = 'KoZo notifications are on'
-  const body = 'Release dates, games you want on sale and price alerts show like this.'
-  return n.notify({ kind: 'test', title, body, open: '/settings?tab=general',
-    overlay: n.overlayNotice({ kind: 'date', header: 'KoZo', title, body }) })
-})
 handle('overlay:test', () => {
   const payload = {
     gameId: 0,

@@ -50,7 +50,6 @@ export const DEFAULT_APPEARANCE = {
   bgColor: '#1a1030',             // the Custom theme's color (any hex; a very light one gives a light KoZo, see bgTone)
   textColor: null,                // the main text color (any hex) or null = the theme's own
   gamePage: 'store',              // Game Detail layout: store | cinematic
-  gameListEdit: 'tab',            // Game List window: tab (all in an Edit tab) | overview (status and plan on the Overview)
   font: 'dm',                     // FONTS key, the whole app
   cardStyle: 'classic',           // classic | poster | glass | minimal (GameCard / GameList css)
   textScale: 1,                   // 0.9 to 1.2, scales every --fs-* token
@@ -59,9 +58,6 @@ export const DEFAULT_APPEARANCE = {
   cardGlow: 'soft',               // off | soft | strong (hover glow)
   cardShadow: 'normal',           // flat | normal | deep
   glow: 'soft',                   // accent glow everywhere: off | soft | strong
-  sidebarSide: 'left',            // left | right
-  sidebarWidth: 205,              // px, full sidebar
-  pageWidth: 'full',              // full | centered
   scrollbar: 'thin',              // one style now (Thin / Hidden was taken out of Settings)
   ambient: 'off',                 // off | on (slow accent glow behind the app)
   hideLibraryHiddenTab: false,     // the Library's Hidden tab (and its games) left out
@@ -108,7 +104,8 @@ function normalize(saved) {
   delete p.displayFont
   if (!FONTS[p.font]) p.font = 'dm'
   if (!['store', 'cinematic'].includes(p.gamePage)) p.gamePage = 'store'
-  if (!['tab', 'overview'].includes(p.gameListEdit)) p.gameListEdit = 'tab'
+  // Settings taken out in 2.0.1 (the maker): a saved choice nobody can change back doesn't stay.
+  for (const k of ['gameListEdit', 'sidebarSide', 'sidebarWidth', 'pageWidth']) delete p[k]
   // The Upcoming calendar choice (Steam weeks or Classic) is gone: the maker saw no use for it.
   delete p.upcomingLayout
   // 75% was the first default darkness and hid most of the picture.
@@ -176,7 +173,7 @@ function apply(p) {
   el.dataset.motion = ['heavy', 'soft', 'off'].includes(p.motion) ? p.motion : 'soft'
   // Customization (styles/customize.css): attributes for the switches,
   // variables for the values.
-  const attrs = { theme: effectiveTheme(p), cardStyle: p.cardStyle, cardBorder: p.cardBorder, cardGlow: p.cardGlow, cardShadow: p.cardShadow, glow: p.glow, sidebarSide: p.sidebarSide, pageWidth: p.pageWidth, scrollbar: p.scrollbar, ambient: p.ambient }
+  const attrs = { theme: effectiveTheme(p), cardStyle: p.cardStyle, cardBorder: p.cardBorder, cardGlow: p.cardGlow, cardShadow: p.cardShadow, glow: p.glow, scrollbar: p.scrollbar, ambient: p.ambient }
   for (const [k, v] of Object.entries(attrs)) {
     if (v && v !== DEFAULT_APPEARANCE[k]) el.dataset[k] = v
     else delete el.dataset[k]
@@ -191,7 +188,6 @@ function apply(p) {
   if (p.font && p.font !== 'dm') { el.style.setProperty('--font', font.css); el.dataset.font = p.font } else { el.style.removeProperty('--font'); delete el.dataset.font }
   if (font.track) el.style.setProperty('--font-tracking', font.track); else el.style.removeProperty('--font-tracking')
   if (p.textScale && p.textScale !== 1) el.style.setProperty('--text-scale', String(p.textScale)); else el.style.removeProperty('--text-scale')
-  if (p.sidebarWidth && p.sidebarWidth !== 205) el.style.setProperty('--sidebar-width', `${p.sidebarWidth}px`); else el.style.removeProperty('--sidebar-width')
   if (p.accent2) el.style.setProperty('--accent-2', p.accent2); else el.style.removeProperty('--accent-2')
   if (p.theme === 'system') el.dataset.windows = ''; else delete el.dataset.windows
   if (p.theme === 'custom' && bgTone(p.bgColor).light) el.dataset.customBg = ''; else delete el.dataset.customBg

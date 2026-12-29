@@ -7,7 +7,6 @@ import { LIST_STATUSES, LIST_STATUS_ORDER } from '../../lib/cardModel'
 import MonthPicker from '../ui/MonthPicker'
 import RatingPicker from '../ui/RatingPicker'
 import { useSteamArt } from '../../lib/steamArt'
-import { useAppearance } from '../../context/AppearanceContext'
 import { formatMonthKey } from '../../lib/utils'
 import sg from '../game/SteamGameModal.module.css'
 import s from './AddGameModal.module.css'
@@ -16,12 +15,8 @@ const STATUS_OPTIONS = LIST_STATUS_ORDER.map(value => ({ value, label: LIST_STAT
 
 // A Game List game's window. A game on Steam gets the same store window as
 // Upcoming (SteamGameModal), at its full size from the first frame, plus what's
-// yours to change. Where that goes is Settings > Appearance > Game List window
-// (prefs.gameListEdit): all in an Edit tab, or status and play plan on the
-// Overview. A game with no Steam page has no store info, so it keeps the small form.
+// yours to change in an Edit tab. A game with no Steam page has no store info, so it keeps the small form.
 export default function EditGameListModal({ item, onClose, onSaved, onDeleted }) {
-  const { prefs } = useAppearance()
-  const onOverview = prefs.gameListEdit === 'overview'
   const [tab, setTab]               = useState(item._openTab || 'overview')
   const [name, setName]             = useState(item.name)
   const [status, setStatus]         = useState(item.status)
@@ -219,8 +214,7 @@ export default function EditGameListModal({ item, onClose, onSaved, onDeleted })
       onRequestClose={requestClose}
       tab={tab}
       onTab={setTab}
-      chips={!onOverview && <div className={sg.reviewChip}>{LIST_STATUSES[status]?.label || status}</div>}
-      overviewTop={onOverview && <div>{statusField}{planField}{ratingField}{saveError}</div>}
+      chips={<div className={sg.reviewChip}>{LIST_STATUSES[status]?.label || status}</div>}
       extraTab={[
         { key: 'prices', label: 'Prices', node: <GamePrices appId={item.steam_app_id} name={item.name} banner={item.banner_url} /> },
         {
@@ -229,9 +223,9 @@ export default function EditGameListModal({ item, onClose, onSaved, onDeleted })
           node: (
             <div style={{ maxWidth: 620 }}>
               {nameField}
-              {!onOverview && statusField}
-              {!onOverview && planField}
-              {!onOverview && ratingField}
+              {statusField}
+              {planField}
+              {ratingField}
               {saveError}
             </div>
           ),

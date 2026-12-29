@@ -13,8 +13,8 @@ const GAP = 6
 
 // The small copy of a cover only where the block is small too: a big block showed it soft.
 function artFor(g, wide, w) {
-  if (wide && g.hero_local_path) return fileUrl(g.hero_local_path)
-  return fileUrl(g.banner_local_path, null, { card: w <= 220 }) || g.banner_url || null
+  if (wide && g.hero_local_path) return fileUrl(g.hero_local_path, g.banner_rev)
+  return fileUrl(g.banner_local_path, g.banner_rev, { card: w <= 220 }) || g.banner_url || null
 }
 
 function Tile({ item, rect, onOpen, i }) {

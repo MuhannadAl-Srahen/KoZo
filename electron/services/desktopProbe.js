@@ -25,11 +25,12 @@
 //   M <mask> <fallback> <ms> the wake combo, the second combo that also works, the hold time
 //   REC 1|0                  report the held buttons (B lines) while Settings records a combo
 //   FOCUS <hwnd>             bring this window to the front
+//   MEM <pid> <pid> ...      how much memory these processes use (memoryLog.js)
 // Lines it prints:
 //   WAKE, BACK (B alone held 0.7 s with KoZo in front: back to the game), C,
 //   F <pid> <name> <path>, H (heartbeat), S <pid> <exe>, X <pid>,
 //   U <pid> <error> (a session process it can't watch), P+<slot> / P-<slot>,
-//   B <buttons>, FOCUSED 1|0
+//   B <buttons>, FOCUSED 1|0, MEM <pid>:<KB> ... (Task Manager's number for each)
 
 const { spawn } = require('child_process')
 const fs   = require('fs')
@@ -94,6 +95,14 @@ public static class KozoProbe {
   [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", ExactSpelling = true, CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder sb, ref int size);
+
+  // PROCESS_MEMORY_COUNTERS_EX2 is new in Windows 10 22H2; an older one refuses it (no answer).
+  [StructLayout(LayoutKind.Sequential)]
+  public struct MEM2 {
+    public uint cb; public uint faults; public UIntPtr peakWs; public UIntPtr ws; public UIntPtr a; public UIntPtr b; public UIntPtr c; public UIntPtr d;
+    public UIntPtr pagefile; public UIntPtr peakPagefile; public UIntPtr privateUsage; public UIntPtr privateWs; public ulong sharedCommit;
+  }
+  [DllImport("kernel32.dll")] static extern bool K32GetProcessMemoryInfo(IntPtr h, ref MEM2 m, uint size);
 
   const uint SYNCHRONIZE = 0x00100000;
   const uint QUERY_LIMITED = 0x1000;
@@ -265,6 +274,22 @@ public static class KozoProbe {
     Emit("FOCUSED\t" + (GetForegroundWindow() == w ? "1" : "0"));
   }
 
+  static void Memory(string[] parts) {
+    StringBuilder sb = new StringBuilder("MEM");
+    for (int i = 1; i < parts.Length; i++) {
+      uint pid;
+      if (!uint.TryParse(parts[i], out pid)) continue;
+      IntPtr h = OpenProcess(QUERY_LIMITED, false, pid);
+      if (h == IntPtr.Zero) continue;
+      try {
+        MEM2 m = new MEM2();
+        m.cb = (uint)Marshal.SizeOf(typeof(MEM2));
+        if (K32GetProcessMemoryInfo(h, ref m, m.cb)) sb.Append("\t" + pid + ":" + (m.privateWs.ToUInt64() / 1024));
+      } finally { CloseHandle(h); }
+    }
+    Emit(sb.ToString());
+  }
+
   static bool Command(string line) {
     if (line == "EOF") return false;
     string[] p = line.Split('\t');
@@ -279,6 +304,7 @@ public static class KozoProbe {
         break;
       case "REC": rec = p.Length > 1 && p[1] == "1"; lastButtons = -1; break;
       case "FOCUS": if (p.Length > 1) Focus(p[1]); break;
+      case "MEM": Memory(p); break;
     }
     return true;
   }
@@ -363,6 +389,7 @@ function parseLine(line) {
   if (kind === 'B') return { kind: 'buttons', buttons: Number(a) || 0 }
   if (kind === 'FOCUSED') return { kind: 'focused', ok: a === '1' }
   if (kind === 'F') return { kind: 'front' }
+  if (kind === 'MEM') return { kind: 'memory', kb: new Map(s.split('\t').slice(1).map(x => x.split(':').map(Number)).filter(([pid, n]) => pid > 0 && n > 0)) }
   return null
 }
 
@@ -388,6 +415,7 @@ function onLine(line) {
       break
     case 'slot': require('./controllerWake').onSlot(p.slot, p.connected); break
     case 'buttons': require('./controllerWake').onButtons(p.buttons); break
+    case 'memory': memoryAnswer?.(p.kb); break
     case 'focused': if (!p.ok) logger.info('desktopProbe: Windows kept another window in front'); break
   }
 }
@@ -500,6 +528,20 @@ function stop() {
 }
 
 function isRunning() { return !!proc }
+const pid = () => proc?.pid || 0
+
+// Task Manager's memory number of these processes, pid -> KB. null when the helper is off, says
+// nothing for 3 s, or runs on a Windows too old to tell.
+let memoryAnswer = null
+function memory(pids) {
+  if (!proc) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const done = (kb) => { clearTimeout(t); memoryAnswer = null; resolve(kb?.size ? kb : null) }
+    const t = setTimeout(done, 3000)
+    memoryAnswer = done
+    send(['MEM', ...pids].join('\t'))
+  })
+}
 
 // The library's exe names (processWatcher). Sent only when they change.
 function setWatchNames(names) {
@@ -537,6 +579,6 @@ function focusWindow(hwnd) {
 }
 
 module.exports = {
-  start, stop, restart, refresh, isRunning, PS_SCRIPT, parseLine,
+  start, stop, restart, refresh, isRunning, pid, memory, PS_SCRIPT, parseLine,
   setWatchNames, setWatchPids, setMasks, setRecording, focusWindow,
 }

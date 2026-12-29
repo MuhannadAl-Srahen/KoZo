@@ -7,6 +7,19 @@
 .done { display: flex; flex-direction: column; gap: var(--sp-8); margin: 0; padding: 0; list-style: none; }
 .done li { display: flex; align-items: flex-start; gap: var(--sp-6); font-size: var(--fs-sm); line-height: 1.5; color: var(--text-primary); }
 .done svg { flex-shrink: 0; margin-top: 3px; color: var(--a); }
+/* Every game a question would bring, each with a tick. */
+.pick { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+.pickHead { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-xs); font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.link { padding: 2px 4px; border: 0; background: none; font: inherit; color: var(--a-text, var(--a)); cursor: pointer; }
+.link:hover { text-decoration: underline; }
+.find { padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-ctl, 8px); background: var(--surface-2); font: inherit; font-size: var(--fs-sm); color: var(--text-primary); }
+.rows { display: flex; flex-direction: column; max-height: min(300px, 38vh); overflow-y: auto; border: 1px solid var(--border); border-radius: var(--r-card); padding: 4px; }
+.row { display: flex; align-items: center; gap: var(--sp-10); padding: 7px 8px; border-radius: var(--r-ctl, 8px); cursor: pointer; }
+.row:hover { background: var(--surface-3); }
+.row input { flex-shrink: 0; width: 16px; height: 16px; accent-color: var(--a); }
+.name { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--text-primary); overflow-wrap: anywhere; }
+.name small { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
+.detail { flex-shrink: 0; font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 /* What the thing is, before what it adds: set apart by a quiet rule, not a box. */
 .what {
   display: flex; align-items: flex-start; gap: var(--sp-8);

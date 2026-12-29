@@ -101,15 +101,6 @@
 /* Section icons carry the accent — a quiet wayfinding tint, not a glow. */
 .sectionHeader > svg { color: var(--a); }
 
-.subSection {
-  border-top: 1px solid var(--border-subtle);
-  margin-top: var(--sp-12);
-  padding-top: var(--sp-12);
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-10);
-}
-
 .sectionDesc {
   font-size: var(--fs-sm);
   color: var(--text-secondary);
@@ -892,7 +883,7 @@
 :global(html[data-motion]) .section:nth-of-type(3) { animation-delay: 60ms; }
 :global(html[data-motion]) .section:nth-of-type(n+4) { animation-delay: 90ms; }
 
-/* Layout > Sidebar > Groups and tabs (SidebarEditor): each group's title is a box to type its
+/* Layout > Sidebar (SidebarEditor): each group's title is a box to type its
    name in, with its count and arrows; tabs drag between groups, a line shows where one lands. */
 .navList { max-width: 560px; }
 .navGroupHead {

@@ -80,6 +80,8 @@
 .icon { display: inline-flex; width: 16px; justify-content: center; flex-shrink: 0; }
 .label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hint { font-size: var(--fs-2xs); color: var(--text-muted); }
+.itemTall { padding-top: var(--sp-4); padding-bottom: var(--sp-4); }
+.note { display: block; font-size: var(--fs-2xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
 .check { color: var(--a); flex-shrink: 0; }
 .chev { color: var(--text-muted); flex-shrink: 0; }
 

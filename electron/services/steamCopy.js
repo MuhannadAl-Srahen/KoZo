@@ -34,11 +34,13 @@ function shouldOffer({ isCracked, appid, steamDir, installPath, dismissedDir }) 
 // Pure: the file KoZo watches in the Steam copy. The same file name when the Steam copy
 // has it (the usual case), else the scanner's pick among real game files, else none: a
 // wrong file is worse than none (Play still goes through Steam, which starts the game).
-function pickSteamExe(exes, currentExe, folderName, { isHelperExe, pickBestExe }) {
+function pickSteamExe(exes, currentExe, folderName, { isHelperExe, isLauncherExe, pickBestExe }) {
   const same = exes.find(e => e.name.toLowerCase() === String(currentExe || '').toLowerCase())
   if (same) return same
-  const real = exes.filter(e => !isHelperExe(e.name))
-  if (!real.length) return null
+  const files = exes.filter(e => !isHelperExe(e.name))
+  if (!files.length) return null
+  const games = files.filter(e => !isLauncherExe?.(e.name))   // a launcher closes once the game is up
+  const real = games.length ? games : files
   const name = pickBestExe(real, folderName)
   return real.find(e => e.name === name) || null
 }

@@ -63,6 +63,30 @@ function launchAfterPick({ oldFile, oldExists, newFile, oldIsTool, hasLauncher }
   return oldFile
 }
 
+// Pure: a game file of a game KoZo has is running, and it isn't the one KoZo watches. Is the saved
+// one surely wrong: not in the folder any more, or a tool or launcher? A saved game file that is
+// there stays trusted (DirectX 11 and 12 versions, a separate multiplayer file).
+function savedFileIsWrong({ savedThere, savedIsTool, seenIsTool, seenIsGame, hasLauncher }) {
+  if (seenIsTool || !seenIsGame) return false
+  return !savedThere || (savedIsTool && !hasLauncher)
+}
+
+// Started outside KoZo (Play has arm() above). The watcher skipped it as part of a game it knows,
+// so with a wrong file saved the play was lost and nobody was told: HITMAN with a mod tool saved.
+async function seenRunning(game, exePath) {
+  if (!game?.exe_name || !game.install_path || pending?.gameId === game.id || (asks()[game.id] || 0) >= MAX_ASKS) return false
+  const scanner = require('./pcScanner')
+  const tool = (n) => scanner.isHelperExe(n) || scanner.isLauncherExe(n)
+  if (!savedFileIsWrong({
+    savedThere: fs.existsSync(path.join(game.install_path, game.exe_name)), savedIsTool: tool(game.exe_name),
+    seenIsTool: tool(path.win32.basename(exePath)), seenIsGame: require('./exeCheck').looksLikeGame(exePath),
+    hasLauncher: !!game.launch_file,
+  })) return false
+  listen()
+  await check(game.id, { byItself: true })
+  return true
+}
+
 function asks() {
   try { return JSON.parse(require('../db/queries/settings').getSetting('launch_miss_dismissed') || '{}') || {} } catch { return {} }
 }
@@ -95,7 +119,7 @@ function listen() {
   })
 }
 
-async function check(gameId) {
+async function check(gameId, { byItself = false } = {}) {
   const pw = require('./processWatcher')
   // Tracked, or another game is being played: nothing to ask.
   if (pw.isSessionActive()) return
@@ -120,7 +144,7 @@ async function check(gameId) {
     isGame: looksLikeGame,
   })
   logger.info(`launchCheck: "${game.exe_name}" never started for "${game.name}", ${candidates.length} likely program(s)`)
-  setPending({ gameId, name: game.name, exe_name: game.exe_name, candidates })
+  setPending({ gameId, name: game.name, exe_name: game.exe_name, candidates, byItself })
 
   const win = require('../main').getMainWindow()
   const inFront = !!win && !win.isDestroyed() && win.isVisible() && win.isFocused()
@@ -171,4 +195,4 @@ async function choose(gameId, proc) {
   return gamesQ.getGame(gameId)
 }
 
-module.exports = { arm, check, current, dismiss, choose, candidatesFor, launchAfterPick, delays }
+module.exports = { arm, seenRunning, savedFileIsWrong, check, current, dismiss, choose, candidatesFor, launchAfterPick, delays }

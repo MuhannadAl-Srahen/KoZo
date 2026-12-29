@@ -32,14 +32,8 @@ if (!gotLock) {
   process.exit(0)
 }
 
-// Settings → General → Graphics acceleration. Off is the fix for graphics
-// drivers that time out or crash with KoZo open (seen with some AMD cards and
-// a transparent overlay over a full-screen game). It must be decided before
-// the app is ready, so it lives in a tiny file next to the DB, not in the DB.
-try {
-  const gpu = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'gpu.json'), 'utf8'))
-  if (gpu?.acceleration === false) app.disableHardwareAcceleration()
-} catch {}
+// Off by itself on a PC whose graphics driver breaks with KoZo open (lib/gpuGuard.js).
+if (require('./lib/gpuGuard').isOff()) app.disableHardwareAcceleration()
 
 // Suppress Chrome DevTools Autofill warnings (not implemented in Electron)
 app.commandLine.appendSwitch('disable-features', 'AutofillServerCommunication')
@@ -54,7 +48,9 @@ let mainWindow = null
 // the bulk of KoZo's idle RAM — the window is only ~1s to recreate, and
 // tracking/achievements/overlay toasts/Alt+K all run from the main process
 // regardless of whether this window currently exists.
-const UNLOAD_AFTER_HIDDEN_MS = 60 * 1000
+// It was 60 s, and the graphics process waited 30 s more: KoZo closed to the tray showed 175 to
+// 240 MB for a minute and a half. Opened again soon after, it is back on the page it was on.
+const UNLOAD_AFTER_HIDDEN_MS = 8 * 1000
 let destroyTimer = null
 function clearDestroyTimer() {
   if (destroyTimer) { clearTimeout(destroyTimer); destroyTimer = null }
@@ -64,30 +60,34 @@ function armDestroyTimer() {
   destroyTimer = setTimeout(() => {
     destroyTimer = null
     if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      rememberPage(mainWindow)
       mainWindow.destroy()
       // And the caches only its pages use (lib/trayMemory.js). During a game too: it waited for
       // the game to end, so they stayed exactly while memory was wanted most.
       setTimeout(() => {
         if (mainWindow && !mainWindow.isDestroyed()) return
         try { require('./lib/trayMemory').release() } catch {}
-      }, 5000)
+      }, 1000)
     }
   }, UNLOAD_AFTER_HIDDEN_MS)
 }
 
 // A game started with KoZo in the tray: its window goes now, not 60 s into the game, with what
-// it left in the graphics process (gpuTrim.forGame). Opened again within two minutes (a game
-// that closed at once), it comes back to the page it was on. Says whether the graphics process
+// it left in the graphics process (gpuTrim.forGame). Says whether the graphics process
 // was restarted, so the overlay can wait for the new one.
-let leftFor = null
 function unloadForGame() {
   const w = mainWindow
   if (!w || w.isDestroyed() || w.isVisible() || w.isMinimized()) return false
   clearDestroyTimer()
-  try { leftFor = { hash: new URL(w.webContents.getURL()).hash.replace(/^#/, ''), at: Date.now() } } catch { leftFor = null }
+  rememberPage(w)
   w.destroy()
   try { require('./lib/trayMemory').release() } catch {}
   try { return require('./services/gpuTrim').forGame() } catch { return false }
+}
+// Opened again within two minutes, the window comes back to the page it was on.
+let leftFor = null
+function rememberPage(w) {
+  try { leftFor = { hash: new URL(w.webContents.getURL()).hash.replace(/^#/, ''), at: Date.now() } } catch { leftFor = null }
 }
 function takeLeftPage() {
   const p = leftFor
@@ -97,15 +97,9 @@ function takeLeftPage() {
 
 Menu.setApplicationMenu(null)
 
-// "Start minimized" applies only when Windows started KoZo: opening it yourself
-// always shows the window. The startup entries pass --startup; the uptime check
-// covers entries registered before they did.
-function shouldStartMinimized() {
-  try {
-    const atBoot = process.argv.includes('--startup') || require('os').uptime() < 180
-    return atBoot && require('./db/queries/settings').getSetting('start_minimized') === '1'
-  } catch { return false }
-}
+// Started by Windows (the startup entries pass --startup), KoZo stays in the tray. Opening it
+// yourself always shows the window. It was a switch in Settings until 2.0.1.
+const shouldStartMinimized = () => process.argv.includes('--startup')
 
 // Is each game still on this PC? At most every 15 s, and a call that comes too early runs when
 // the 15 s are over instead of being dropped (the focus that would have caught a finished
@@ -217,11 +211,17 @@ function createWindow() {
       mainWindow.hide()
     }
   })
-  mainWindow.on('hide', () => { stopFastInstallCheck(); if (!app.isQuitting) armDestroyTimer() })
+  mainWindow.on('hide', () => {
+    stopFastInstallCheck()
+    if (app.isQuitting) return
+    armDestroyTimer()
+    try { require('./lib/memoryLog').windowClosed() } catch {}
+  })
   mainWindow.on('minimize', stopFastInstallCheck)
   mainWindow.on('restore', () => { checkInstalled(); armFastInstallCheck({ now: true, steam: 'force' }) })
   mainWindow.on('show', () => {
     clearDestroyTimer()
+    try { require('./lib/memoryLog').windowOpened() } catch {}
     // Cheap DB-only pass, so a release that passed while KoZo sat in the tray
     // shows up the moment the window opens.
     try { require('./services/releaseWatch').check() } catch {}
@@ -331,9 +331,13 @@ function showFromAnywhere({ gamepad = false, afterShow = null } = {}) {
 
 // Focus the existing window if a second instance is launched (recreating it
 // first if it was unloaded while sitting hidden in the tray).
-app.on('second-instance', () => { getOrCreateMainWindow() })
+// Not while KoZo is closing: its database is shut already (16 clicks on the icon during a slow
+// quit each opened a window on it, the maker's log of 2026-12-27).
+app.on('second-instance', () => { if (!app.isQuitting) getOrCreateMainWindow() })
 
 app.whenReady().then(() => {
+  require('./services/gpuTrim').countEnds()
+  require('./lib/gpuGuard').watch()
   // Serve local cached images securely: kozo://local/<url-encoded absolute path>.
   // Reads the file directly and returns it (more reliable than net.fetch of a
   // file URL). Only allows files inside the app's own data dir OR image files
@@ -529,7 +533,7 @@ Close any program that may be using it and start KoZo again.`)
 
   // Periodic safety-net for automatic backup (no-op unless the user enabled it)
   require('./services/autoBackup').startPeriodic()
-  // Memory in the log every 30 minutes (lib/memoryLog.js).
+  // Memory in the log every 10 minutes (lib/memoryLog.js).
   try { require('./lib/memoryLog').start() } catch {}
 
   // The network library, loaded a package at a time before the first job goes online
@@ -635,6 +639,12 @@ Close any program that may be using it and start KoZo again.`)
       try { require('./services/googleDrive').syncSoon(5000) } catch {}
     })
   }, 45000)
+
+  // What the work above read again while KoZo sits in the tray (lib/trayMemory.js).
+  require('./lib/trayMemory').watch(() => ({
+    windowGone: !mainWindow || mainWindow.isDestroyed(),
+    sessionActive: watcher.isSessionActive(),
+  }))
 
   // Card-size cover copies whose cover is gone (services/cardCovers.js).
   setTimeout(() => { watcher.runWhenIdle('cardCoversCleanup', () => require('./services/cardCovers').cleanup()) }, 90000)

@@ -110,7 +110,7 @@ function mirrorWrite(abs) {
   }
 }
 // Google Drive only drops what KoZo deleted here on purpose (googleDrive.noteDeleted).
-function noteDeleted(abs, all = false) { try { require('./googleDrive').noteDeleted(path.relative(backupRoot(), abs), all) } catch {} }
+function noteDeleted(abs, how) { try { require('./googleDrive').noteDeleted(path.relative(backupRoot(), abs), how) } catch {} }
 function mirrorDelete(abs) {
   noteDeleted(abs)
   const dest = mirrorPathOf(abs)
@@ -206,6 +206,7 @@ const readSnapshotFor = (game, id) => readSnapshot(vaultDir(game), id)
 // goes to the folder the game's current crack reads (crackSaves.js). Restoring to the
 // old crack's folder left an updated game on an empty profile.
 function targetsFor(game, sources, files = null) {
+  sources = require('./gameMove').followAll(sources, game)   // the game's own folder, moved since
   try {
     const cs = require('./crackSaves')
     return cs.retarget(sources, {
@@ -515,8 +516,8 @@ async function mirrorWriteAsync(abs) {
     logger.warn('saveVault: second copy failed', { message: e.message })
   }
 }
-async function mirrorDeleteAsync(abs) {
-  noteDeleted(abs)
+async function mirrorDeleteAsync(abs, how) {
+  noteDeleted(abs, how)
   const dest = mirrorPathOf(abs)
   if (dest) await fs.promises.rm(dest, { force: true }).catch(() => {})
 }
@@ -737,7 +738,7 @@ function removeAsync(game, id) {
     if (!vault) return false
     const file = path.join(vault, 'snapshots', `${safeId(id)}.json`)
     await fs.promises.rm(file, { force: true })
-    await mirrorDeleteAsync(file)
+    await mirrorDeleteAsync(file, 'asked')
     const { snaps, bad } = await loadSnapshots(vault)
     if (!bad) await gcAsync(vault, snaps)
     return true
@@ -761,7 +762,7 @@ function removeAll(game) {
       await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 3 })
       await fs.promises.rmdir(path.dirname(dir)).catch(() => {})   // the game's folder, when nothing else is in it
     }
-    noteDeleted(vault, true)
+    noteDeleted(vault, 'all')
     logger.info(`saveVault: every backup of "${game.name}" deleted`)
     return true
   })

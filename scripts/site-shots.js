@@ -100,7 +100,7 @@ async function seedLibrary(db) {
   const set = (k, v) => db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(k, v)
   set('onboarding_done', '1')
   set('accent_color', '#9fff02')
-  set('appearance', JSON.stringify({ density: 'comfortable', corners: 'default', sidebar: 'full', motion: 'soft', theme: 'custom', bgColor: '#000000', gamePage: 'store', font: 'inter', cardStyle: 'classic', cardGlow: 'soft', glow: 'soft', scrollbar: 'thin', pageWidth: 'full' }))
+  set('appearance', JSON.stringify({ density: 'comfortable', corners: 'default', sidebar: 'full', motion: 'soft', theme: 'custom', bgColor: '#000000', gamePage: 'store', font: 'inter', cardStyle: 'classic', cardGlow: 'soft', glow: 'soft', scrollbar: 'thin' }))
   set('folder_names_v1', '1')
   if (process.env.KOZO_STEAM_KEY) set('steam_api_key', process.env.KOZO_STEAM_KEY)
 

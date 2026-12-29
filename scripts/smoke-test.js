@@ -249,6 +249,7 @@ app.whenReady().then(async () => {
     const menuItem = (label) => [...document.querySelectorAll('[role=menu] button, [role=menuitem]')].find(b => b.innerText.trim().startsWith(label))
     ${body}
   })()`)
+  check('Library: the grid is the only view', await ev(`localStorage.setItem('kozo:view:library', 'list') || (!document.querySelector('.app-main button[title="List"], .app-main button[title="Big grid"]') && !!document.querySelector('.app-main [data-card-size]'))`))
   // Cards open from the keyboard too, and say what their color means (lib/openCard.js).
   const keys = await libEv(`
     const c = [...document.querySelectorAll('.app-main [data-gpclick]')].find(x => x.getAttribute('aria-label') === 'Smoke Alpha')
@@ -411,14 +412,14 @@ app.whenReady().then(async () => {
       for (let i = 0; i < 40; i++) { const r = document.querySelector('[data-backup-game="${gid}"]'); if (r) return r.innerText; await new Promise(x => setTimeout(x, 250)) }
       return 'NO ROW: ' + (document.querySelector('[data-backups-restore]')?.innerText || 'no section').slice(0, 400)
     })()`)
-    check('Put a save back: the game is listed with its restore points and Restore', /2 restore points/.test(listed) && /Restore/.test(listed), listed)
-    check('Backups: the newest size and the size of them all are both said', /newest .+ on disk in all/.test(listed), listed)
+    check('Put a save back: the game is listed with its backups and Restore', /2 backups/.test(listed) && /Restore/.test(listed), listed)
     await ev(`document.querySelector('[data-backup-game="${gid}"] button')?.click(); true`); await sleep(1200)
     check('Put a save back: its window leads with the newest backup', await ev(`!!document.querySelector('[role=dialog] [data-restore-newest]')`))
-    await ev(`[...document.querySelectorAll('[data-restore-newest] button')].find(b => /Restore it/.test(b.innerText))?.click(); true`); await sleep(1000)
+    await ev(`[...document.querySelectorAll('[data-restore-newest] button')].find(b => /Restore/.test(b.innerText))?.click(); true`); await sleep(1000)
+    check('Put a save back: it says in one sentence what happens', await ev(`/Your save goes back to .+ so you can undo/.test(document.querySelector('[role=dialog]')?.innerText || '')`))
     await ev(`document.querySelector('[data-restore-confirm]')?.click(); true`); await sleep(1800)
     check('Put a save back: the newest backup is on disk again', fs.readFileSync(saveFile, 'utf8') === 'LEVEL 2', fs.readFileSync(saveFile, 'utf8'))
-    check('Put a save back: Newest still means the newest real backup, not the copy made before restoring', await ev(`!/Before a restore/.test(document.querySelector('[data-restore-newest]')?.innerText || '')`))
+    check('Put a save back: Newest still means the newest real backup, not the copy made before restoring', await ev(`!/before a restore/.test(document.querySelector('[data-restore-newest]')?.parentElement.innerText || '') && /your save before a restore/.test(document.querySelector('[data-older-backups]')?.textContent || '') && !document.querySelector('[data-older-backups]').open`))
     await ev(`document.querySelector('[data-restore-undo]')?.click(); true`); await sleep(1800)
     check('Put a save back: Undo puts back the save from before', fs.readFileSync(saveFile, 'utf8') === 'BROKEN', fs.readFileSync(saveFile, 'utf8'))
     // One game's backups turned off in the same window: what it has stays unless deleted there.
@@ -428,7 +429,7 @@ app.whenReady().then(async () => {
     const press = (label) => ev(`[...document.querySelectorAll('[data-save-backups] button')].find(b => b.innerText.trim() === '${label}')?.click(); true`)
     const had = await points()
     await flip(); await sleep(600)
-    check('Backups off for one game: asks what to do with the ones there are', await ev(`/Keep the ${had} restore points/.test(document.querySelector('[data-save-backups-ask=keep]')?.innerText || '')`))
+    check('Backups off for one game: asks what to do with the ones there are', await ev(`/Keep the ${had} backups/.test(document.querySelector('[data-save-backups-ask=keep]')?.innerText || '')`))
     if (process.env.SMOKE_SHOT_DIR) fs.writeFileSync(path.join(process.env.SMOKE_SHOT_DIR, 'saves-off.png'), (await win.webContents.capturePage()).toPNG())
     await press('Keep them'); await sleep(300)
     fs.writeFileSync(saveFile, 'LEVEL 3')
@@ -437,14 +438,21 @@ app.whenReady().then(async () => {
     auto.beforePlay({ id: gid, name: 'Smoke Restore Game' }); await sleep(800)
     check('Backups off for one game: nothing new is backed up, the old ones stay', had > 0 && await points() === had, `${had} -> ${await points()}`)
     await flip(); await sleep(1800)
-    check('Backups page behind it counts the new one by itself', await ev(`/${had + 1} restore points/.test(document.querySelector('[data-backup-game="${gid}"]')?.innerText || '')`))
+    check('Backups page behind it counts the new one by itself', await ev(`/${had + 1} backups/.test(document.querySelector('[data-backup-game="${gid}"]')?.textContent || '')`))
     check('Backups on again: the save is backed up at once', await points() === had + 1, String(await points()))
     await flip(); await sleep(600)
     await press('Delete them'); await sleep(300); await press('Delete all'); await sleep(1500)
+    check('Backups page behind it shows they are gone by itself', await ev(`/Backups off$/.test(document.querySelector('[data-backups-off] [data-backup-game="${gid}"] [class*=connStatus]')?.textContent || '')`), await ev(`document.querySelector('[data-backup-game="${gid}"]')?.textContent || ''`))
     check('Delete them: its backups are gone, the save is not', await points() === 0 && fs.readFileSync(saveFile, 'utf8') === 'LEVEL 3', String(await points()))
     await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true`); await sleep(400)
     await go('#/', 600); await go('#/settings?tab=data', 1200)
-    check('Backups page says the game is off', await ev(`(async () => { for (let i = 0; i < 40; i++) { const r = document.querySelector('[data-backup-game="${gid}"]'); if (r) return /Backups off/.test(r.innerText); await new Promise(x => setTimeout(x, 250)) } return false })()`))
+    check('Backups page: a game with backups off is only in the closed Backups off list', await ev(`(async () => { for (let i = 0; i < 40; i++) { const r = document.querySelector('[data-backup-game="${gid}"]'); if (r) return /Backups off/.test(r.textContent) && !!r.closest('[data-backups-off]') && !r.closest('details').open && document.querySelectorAll('[data-backup-game="${gid}"]').length === 1; await new Promise(x => setTimeout(x, 250)) } return false })()`))
+    // Where a game was before it moved is kept by the database itself (services/gameMove.js).
+    const mvDb = require(path.join(root, 'electron', 'db', 'database.js')).getDb(), mv = (p) => mvDb.prepare('UPDATE games SET install_path = ? WHERE id = ?').run(p, gid)
+    mvDb.prepare('UPDATE games SET install_path = NULL, moved_from = NULL WHERE id = ?').run(gid)
+    for (const p of ['C:\\Old\\Game', 'D:\\New\\Game', 'd:\\new\\game', 'C:\\Old\\Game', 'E:\\Last\\Game']) mv(p)
+    const mvList = mvDb.prepare('SELECT moved_from FROM games WHERE id = ?').get(gid).moved_from
+    check('Moved game: the folders it was in are remembered, each once', mvList && JSON.parse(mvList).join('|').toLowerCase() === 'c:\\old\\game|d:\\new\\game', mvList)
     await ev(`window.kozo.api.games.delete(${gid}).then(() => true)`)
     try { fs.rmSync(saveDir, { recursive: true, force: true }) } catch {}
   }
@@ -516,7 +524,6 @@ app.whenReady().then(async () => {
     const plain = await open('Smoke Window Plain')
     check('Game List window: no Steam page keeps the small form', plain.width === Math.min(560, plain.room) && plain.tabs.length === 0 && /Status/i.test(plain.text), `${plain.width} of ${plain.room}`)
     await ev(`location.hash = '#/settings?tab=layout'; true`); await sleep(1800)
-    check('Settings: Game List window switch', await ev(`[...document.querySelectorAll('button[role=radio]')].some(b => b.textContent.includes('On the Overview'))`))
     await ev(`location.hash = '#/settings?tab=tracking'; true`); await sleep(1800)
     check('Settings: stop counting after switching away, 1 minute by default', await ev(`document.querySelector('[aria-label="Stop counting after switching away"] [aria-pressed=true]')?.innerText === '1m'`))
     // Play Plan: a dropped game leaves the month's count (the maker: "what if I don't like it?").
@@ -820,13 +827,14 @@ app.whenReady().then(async () => {
     await go('#/', 1200)
     await ev(`document.querySelector('[data-tour="scan-pc"]')?.click(); true`)
     let cards = []
-    for (let i = 0; i < 60 && !cards.length; i++) {
+    // Also until they are drawn: a card (content-visibility) has no text before its first frame.
+    for (let i = 0; i < 60 && !(cards.length && cards[0].text); i++) {
       await sleep(250)
       cards = await ev(`[...document.querySelectorAll('[data-scan-card]')].map(c => ({ name: c.dataset.scanName, state: c.dataset.scanCard, text: c.innerText }))`)
     }
     const card = (part) => cards.find(c => c.name.includes(part)) || { state: 'missing', text: '' }
     check('Scan: a removed game installed again can be brought back', card('Smoke Back').state === 'update' && /Removed/.test(card('Smoke Back').text) && /Back in your Library/.test(card('Smoke Back').text), JSON.stringify(card('Smoke Back')))
-    check('Scan: a tool stored as the game gets the real file offered', card('Smoke Fix').state === 'update' && /Game file: SmokeFix\.exe \(was WorldBuilder\.exe\)/.test(card('Smoke Fix').text), JSON.stringify(card('Smoke Fix')))
+    check('Scan: a tool stored as the game gets the real file offered', card('Smoke Fix').state === 'update' && /Game file\s*SmokeFix\.exe, was WorldBuilder\.exe/.test(card('Smoke Fix').text), JSON.stringify(card('Smoke Fix')))
     check('Scan: a moved game is found again by itself, its file kept', /Found again/.test(card('Moved').text) &&
       row(ids.moved).install_path === path.join(scanRoot, 'Smoke - Moved') && row(ids.moved).is_installed === 1 && row(ids.moved).exe_name === 'SmokeMoved.exe', JSON.stringify(card('Moved')))
     check('Scan: a game that is fine has nothing to do', card('Smoke Fine').state === 'in-library' && /In your Library/.test(card('Smoke Fine').text), JSON.stringify(card('Smoke Fine')))
@@ -975,8 +983,9 @@ app.whenReady().then(async () => {
     check('Google: sign-in finds the other PC', signedIn?.ok && signedIn.data?.offer?.anything === true && signedIn.data.offer.pcs?.[0]?.name === 'SMOKE-PC', JSON.stringify(signedIn?.data?.offer)?.slice(0, 200))
     check('Google: the first question is the Game List', (await waitStep('list')) === 'list', await offerStep())
     const q1 = await offerText()
-    check('Google: it says duplicates stay out', /Game List from SMOKE-PC/.test(q1) && /won't be added twice/.test(q1) && /Question 1 of 3/.test(q1), q1.slice(0, 200))
-    check('Google: it counts only what is new', /3 games on it, 2 not on this PC/.test(q1), q1.slice(0, 200))
+    check('Google: it says where it is from', /Game List on SMOKE-PC/.test(q1) && /Question 1 of 3/.test(q1), q1.slice(0, 200))
+    const listed = () => ev(`[...document.querySelectorAll('[data-offer-item]')].map(e => e.dataset.offerItem).sort().join('|')`)
+    check('Google: it lists every new game by name, and only those', (await listed()) === 'Smoke Other PC Game|Smoke Wish' && /2 of 2 chosen/.test(q1), await listed())
     check('Google: nothing changed before an answer', count('games') === startCounts.games && count('game_list') === startCounts.list)
 
     await press('yes')
@@ -985,7 +994,7 @@ app.whenReady().then(async () => {
     check('Google: no duplicates on the list', db.prepare("SELECT COUNT(*) c FROM game_list WHERE name = 'Smoke Wish'").get().c === 1 && db.prepare('SELECT COUNT(*) c FROM game_list WHERE lower(name) = lower(?)').get(hereSecond.name).c === 1)
     check('Google: a row already here keeps its status', db.prepare('SELECT status FROM game_list WHERE lower(name) = lower(?)').get(hereSecond.name).status !== 'dropped')
     check('Google: that question added no games', count('games') === startCounts.games)
-    check('Google: the second question says what comes', /Library from SMOKE-PC/.test(await offerText()) && /Question 2 of 3/.test(await offerText()), (await offerText()).slice(0, 200))
+    check('Google: the second question says what comes', /played on SMOKE-PC/.test(await offerText()) && (await listed()) === 'Smoke Other PC Game' && /Question 2 of 3/.test(await offerText()), (await offerText()).slice(0, 200))
 
     await press('yes')
     check('Google: game saves come third', (await waitStep('saves')) === 'saves', await offerStep())
@@ -1001,7 +1010,8 @@ app.whenReady().then(async () => {
     const xp = require(path.join(root, 'electron', 'services', 'xp.js')).computeXp()
     check('Google: no surprise XP after the next session', Number(settings.getSetting('xp_last_total')) === xp.totalXp, settings.getSetting('xp_last_total') + ' vs ' + xp.totalXp)
 
-    check('Google: the saves question says they stay backups', /Question 3 of 3/.test(await offerText()) && /current saves stay/.test(await offerText()), (await offerText()).slice(0, 200))
+    check('Google: the saves question names the games', (await listed()) === folder && /1 backup/.test(await offerText()), await offerText())
+    check('Google: the saves question says they stay backups', /Question 3 of 3/.test(await offerText()) && /current saves are not touched/.test(await offerText()), (await offerText()).slice(0, 200))
     await press('yes')
     check('Google: then it is done', (await waitStep('done')) === 'done', await offerStep())
     const lines = await offerText()
@@ -1039,13 +1049,29 @@ app.whenReady().then(async () => {
     check('Google: the old shared file is not written', !drive.names().includes('Data/kozo-autobackup.json'))
 
     // A No leaves everything as it was, and closes when there's nothing else to ask.
-    put('Data/kozo-library-third.json', JSON.stringify({ app: 'kozo', install: 'third', pc: 'THIRD', exported_at: at(1), games: [], game_list: [{ id: 1, name: 'Smoke Third Wish', status: 'want_to_play' }] }))
-    const listBefore = count('game_list')
+    put('Data/kozo-library-third.json', JSON.stringify({ app: 'kozo', install: 'third', pc: 'THIRD', exported_at: at(1), games: [], game_list: [{ id: 1, name: 'Smoke Third Wish', status: 'want_to_play' }, { id: 2, name: 'Smoke Third Other', status: 'upcoming' }] }))
+    let listBefore = count('game_list')
     await ev('window.kozo.api.drive.connect()')
     check('Google: only what has something new is asked', (await waitStep('list')) === 'list' && !/Question/.test(await offerText()), (await offerText()).slice(0, 120))
     await press('no')
     await sleep(300)
     check('Google: No adds nothing and closes', count('game_list') === listBefore && (await offerStep()) === '', await offerStep())
+    const after = await ev('window.kozo.api.drive.offer()')
+    check('Google: after a No, the same games are not offered again', after.data.anything === false, JSON.stringify(after.data.list))
+    // Get everything back still has them, marked and unticked; ticking one adds only that one.
+    const all = await ev('window.kozo.api.drive.offer({ all: true })')
+    check('Google: asked for in Backups, they are there and marked', all.data.list.items.filter(i => i.removed).map(i => i.name).sort().join() === 'Smoke Third Other,Smoke Third Wish', JSON.stringify(all.data.list))
+    BrowserWindow.getAllWindows().forEach(w => w.webContents.send('drive:offer', all.data))
+    await waitStep('list')
+    const ticks = () => ev(`[...document.querySelectorAll('[data-offer-item] input')].map(i => i.checked).join()`)
+    check('Google: they start unticked, so nothing comes back by a quick Yes', (await ticks()) === 'false,false' && (await ev(`document.querySelector('[data-offer-yes]').disabled`)), await ticks())
+    await ev(`document.querySelector('[data-offer-item="Smoke Third Other"] input').click(); true`); await sleep(100)
+    await press('yes')
+    check('Google: only the ticked game is added', (await waitStep('done')) === 'done' && count('game_list') === listBefore + 1 && db.prepare("SELECT COUNT(*) c FROM game_list WHERE name = 'Smoke Third Other'").get().c === 1, await offerText())
+    await press('done'); await sleep(2500)
+    db.prepare("DELETE FROM game_list WHERE name = 'Smoke Third Other'").run()
+    listBefore = count('game_list')
+    db.prepare("INSERT OR REPLACE INTO removed_here (kind, name, steam_app_id, at) VALUES ('list', 'Smoke Third Other', '', '')").run()
 
     // Later, the other PC has more: a bar at the top, once. Not a window.
     const bar = () => ev(`document.querySelector('[data-drive-news]')?.innerText || ''`)
@@ -1070,6 +1096,22 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 4 && (await offerStep()); i++) { await press('no'); await sleep(250) }
     await news()
     check('Google news: answering No is an answer', (await bar()) === '', await bar())
+    // A game this PC and the other one both have, removed here: not offered again (the maker: "if I
+    // remove some games from the game list, after I open KoZo another time it tells me to add them").
+    const offered = () => ev(`window.kozo.api.drive.offer().then(r => r.data.list)`)
+    db.prepare("DELETE FROM removed_here WHERE name = 'Smoke Fifth Wish'").run()   // the No above left it out
+    const freshBefore = (await offered()).fresh
+    const both = await ev(`window.kozo.api.gameList.add({ name: 'Smoke Fifth Wish', steam_app_id: null, status: 'want_to_play', rating: null, game_id: null }).then(r => r.data?.id ?? r.data)`)
+    const freshWith = (await offered()).fresh
+    await ev(`window.kozo.api.gameList.delete(${both}).then(() => true)`)
+    await news()
+    const freshAfter = (await offered()).fresh
+    check('Google news: a game removed from the Game List is not offered again', (await bar()) === '' && freshWith === freshBefore - 1 && freshAfter === freshWith, `${freshBefore} ${freshWith} ${freshAfter} ${await bar()}`)
+    // Even with nothing remembered as removed (before 2.0.1), the same file is no news at a new start.
+    db.prepare('DELETE FROM removed_here').run()
+    settings.setSetting('drive_news_seen', JSON.stringify({ ...JSON.parse(settings.getSetting('drive_news_seen')), list: 0 }))
+    await news()
+    check("Google news: another PC's unchanged file is never news again", (await bar()) === '', await bar())
 
     googleDrive.connect = realConnect
     await googleDrive.disconnect()
@@ -2099,6 +2141,11 @@ app.whenReady().then(async () => {
     await press()
     check('Play check: after two Not nows it stops asking about this game', (await card()) === '', await card())
     db.prepare("UPDATE settings SET value = '{}' WHERE key = 'launch_miss_dismissed'").run()
+    // Started outside KoZo, with a file saved that isn't in its folder: it asks too.
+    running = [{ name: 'smoke-real-game.exe' }]
+    const asked = await launchCheck.seenRunning(gamesQ.getGame(never), path.join(folder, 'smoke-real-game.exe')); await sleep(200)
+    check('Play check: a game started outside KoZo with a wrong file saved is asked about', asked && /It's running, but KoZo is waiting for/.test(await card()) && (await picks()) === 'smoke-real-game.exe', await card())
+    await ev(`document.querySelector('[data-launch-later]').click(); true`); await sleep(200)
     await press()
     await ev(`document.querySelector('[data-launch-pick="smoke-real-game.exe"]').click(); true`); await sleep(350)
     const after = gamesQ.getGame(never)
@@ -2175,23 +2222,26 @@ app.whenReady().then(async () => {
     const heads = async (tab) => { await go('#/settings?tab=' + tab, 1200); return ev(`[...document.querySelectorAll('.app-main section')].map(x => x.querySelector('span')?.textContent.trim() || '')`) }
     const look = await heads('appearance'), lay = await heads('layout'), gen = await heads('general'), trk = await heads('tracking')
     check('Settings: Appearance is only the look', ['Theme', 'Game cards', 'Animations'].every(h => look.includes(h)) && !look.includes('Sidebar') && !look.includes('Game page'), look.join('|'))
-    check('Settings: Layout has the sidebar, the start page and windows; no game page choice', ['Sidebar', 'Start page', 'Game List window'].every(h => lay.includes(h)) && !lay.includes('Game page'), lay.join('|'))
+    check('Settings: full or slim sidebar is only the button by the logo', await go('#/settings?tab=layout', 1200).then(() => ev(`!document.querySelector('[data-sidebar-editor] button[aria-pressed]') && !!document.querySelector('[aria-label="Make the sidebar slim"], [aria-label="Show the full sidebar"]')`)))
+    check('Settings: Layout is the sidebar, the start page and what to show, nothing else', lay.join('|') === 'Sidebar|Start page|Show or hide', lay.join('|'))
     // Fewer settings in view (the maker: "too too much for the user to handle"): the rarely
     // changed ones sit closed under More options, and the search opens them.
     check('Settings: rarely used settings are folded under More options', await (async () => {
       const folded = async (tab, title) => { await go('#/settings?tab=' + tab, 1000); return ev(`[...document.querySelectorAll('[data-more-options] [class*=sectionHeader] > span, [data-more-options] [class*=toggleLabel]')].some(x => x.textContent.trim() === ${JSON.stringify(title)}) && !document.querySelector('[data-more-options]').open`) }
-      return (await folded('general', 'Graphics')) && (await folded('appearance', 'Background')) && (await folded('layout', 'Page width')) && (await folded('tracking', 'Achievement data on this PC'))
+      return folded('appearance', 'Background')
     })())
+    check('Settings: Windows notifications, start minimized, graphics and achievement data are gone, KoZo does them by itself',
+      !/Notifications|Graphics/.test(gen.join()) && !/Achievement data/.test(trk.join()) && !(await ev(`['getGpu', 'setGpu', 'setStartMinimized'].some(k => k in window.kozo.api.app)`)), gen.join('|') + ' / ' + trk.join('|'))
     await go('#/settings?tab=about', 1000)
     check('Settings: no Features tab, no Diagnostics', await ev(`![...document.querySelectorAll('nav[aria-label="Settings sections"] button')].some(b => b.innerText.trim() === 'Features') && !/Diagnostics|Test achievement tracking/.test(document.querySelector('.app-main').innerText)`))
     await go('#/settings?tab=appearance', 1000)
     check('Settings: no Scrollbars choice, no Mocha or Crimson theme, no Teal, Rose or Amber color', await ev(`(() => { const t = document.querySelector('.app-main').innerText; return !/Scrollbars/.test(t) && ![...document.querySelectorAll('button[aria-pressed]')].some(b => /^(Mocha|Crimson|Teal|Rose|Amber)$/.test(b.textContent.trim())) })()`))
     // The search: words with a typo find the setting, a click opens its tab, unfolds it and lights it up.
-    await ev(`(() => { const i = document.querySelector('[data-settings-search]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'graphcs driver'); i.dispatchEvent(new Event('input', { bubbles: true })); return true })()`); await sleep(400)
+    await ev(`(() => { const i = document.querySelector('[data-settings-search]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'walpaper picture'); i.dispatchEvent(new Event('input', { bubbles: true })); return true })()`); await sleep(400)
     const found = await ev(`[...document.querySelectorAll('[data-settings-result]')].map(b => b.dataset.settingsResult)`)
-    check('Settings search: a typo still finds the setting', found?.[0] === 'graphics', JSON.stringify(found))
+    check('Settings search: a typo still finds the setting', found?.[0] === 'background', JSON.stringify(found))
     await ev(`document.querySelector('[data-settings-result]')?.click(); true`); await sleep(1500)
-    check('Settings search: a click opens its tab, unfolds More options and lights the setting up', await ev(`location.hash.includes('tab=general') && !!document.querySelector('[data-more-options]')?.open && !!document.querySelector('[data-setting-found]')`), await ev(`location.hash`))
+    check('Settings search: a click opens its tab, unfolds More options and lights the setting up', await ev(`location.hash.includes('tab=appearance') && !!document.querySelector('[data-more-options]')?.open && !!document.querySelector('[data-setting-found]')`), await ev(`location.hash`))
     check('Settings: "When a game starts" is in General, not Tracking; no second Controller there', gen.includes('When a game starts') && !trk.includes('When a game starts') && !gen.includes('Controller'), gen.join('|') + ' / ' + trk.join('|'))
     const phoneTab = (await heads('phone')).join('|')
     await go('#/settings?tab=accounts', 1200)
@@ -2602,6 +2652,14 @@ app.whenReady().then(async () => {
     })()`)
     check('Big Picture: the banner of the game you point at stays', bpBanner.end > 0.2 && bpBanner.peak <= bpBanner.end + 0.02, JSON.stringify(bpBanner))
     check('Big Picture: covers are decoded with the page, never later', bpBanner.covers)
+    // New art for the game on screen: the old picture goes at once, never old and then new.
+    const bpArt2 = path.join(path.dirname(bpArt), 'smoke-wide-2.png')
+    fs.copyFileSync(bpArt, bpArt2)
+    await ev(`(() => { const root = document.querySelector('[data-bigpicture-root]'), src = () => [...root.querySelectorAll('[class*=backdropImg], [class*=backdropSoft]')].map(i => i.getAttribute('src')).join(); window.__bpEls = [...root.querySelectorAll('[class*=backdrop] img, img[class*=backdrop]')]; window.__bpSrc = src(); return true })()`)
+    bpDb.prepare('UPDATE games SET hero_local_path = ?, banner_rev = COALESCE(banner_rev, 0) + 1 WHERE id = ?').run(bpArt2, bpGame)
+    win.webContents.send('game:updated', bpGame); await sleep(900)
+    const bpNew = await ev(`(() => { const now = [...document.querySelectorAll('[data-bigpicture-root] img[class*=backdrop]')]; return { was: window.__bpSrc.includes('smoke-wide.png'), now: now.length > 0 && now.every(i => i.src.includes('smoke-wide-2')), fresh: now.every(i => !window.__bpEls.includes(i)) } })()`)
+    check('Big Picture: new art replaces the old at once', bpNew.was && bpNew.now && bpNew.fresh, JSON.stringify(bpNew))
     bpDb.prepare('UPDATE games SET hero_local_path = NULL WHERE id = ?').run(bpGame)
     // An uninstalled game is never on Home or Up next and has no Play anywhere; the Library opens on
     // Installed and shows it under All, marked.
@@ -3653,6 +3711,11 @@ app.whenReady().then(async () => {
     await ev(`location.hash = '#/upcoming'; true`); await sleep(2500)
     await ev(`location.hash = '#/deals'; true`); await sleep(2500)
     const was = { deals: JSON.stringify(deals.stored()?.data ?? null), games: manifest.status().games }
+    // The calendar keeps its memory while its file is being saved (its first visit here asks Steam).
+    const calendar = require(path.join(root, 'electron', 'services', 'steamCalendar.js'))
+    let waited = 0
+    while (!calendar.dropMemory() && waited < 15000) { await sleep(250); waited += 250 }
+    if (waited) console.log(`  (the calendar was still being read or saved for ${waited} ms)`)
     const r = require(path.join(root, 'electron', 'lib', 'trayMemory.js')).release()
     // Discounts keeps its answer while it is asking Steam (here, offline, it can still be asking).
     check('tray memory: what only the window uses is let go', r.dropped.includes('steamApi') && r.dropped.includes('steamCalendar') && r.after <= r.before, JSON.stringify(r))

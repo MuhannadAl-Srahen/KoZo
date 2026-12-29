@@ -20,7 +20,9 @@ function isEnabled() {
 }
 
 function getSavePaths(game) {
-  try { const v = JSON.parse(game?.save_paths || '[]'); return Array.isArray(v) ? v.filter(Boolean) : [] } catch { return [] }
+  let list = []
+  try { const v = JSON.parse(game?.save_paths || '[]'); if (Array.isArray(v)) list = v.filter(Boolean) } catch {}
+  return require('./gameMove').followAll(list, game)   // the game moved, and its own folder holds the save
 }
 
 function setSavePaths(gameId, paths) {
@@ -57,7 +59,7 @@ function tellFailed(game, body) {
   told = true
   try {
     const n = require('./notifications'), title = "Your game saves aren't being backed up"
-    n.notify({ kind: 'save_backup', title, body: `${game?.name || 'A game'}: ${body}`, open: '/settings?tab=data',
+    n.notify({ kind: 'save_backup', title, open: '/settings?tab=data',
       overlay: n.overlayNotice({ kind: 'date', header: 'Backups', title, body: `${game?.name || 'A game'}: ${body}` }) }).catch(() => {})
   } catch {}
 }
@@ -118,7 +120,8 @@ function backupGameAfterSession(game, session = null) {
     if (!pending.delete(game.id)) return
     const slowJob = require('../lib/slowJob')
     try {
-      const fresh = require('../db/queries/games').getGame(game.id) || game
+      const fresh = require('../db/queries/games').getGame(game.id)
+      if (!fresh) { logger.info(`autoSaveBackup: "${game.name}" was deleted from the Library, no backup after playing`); return }
       if (isOff(fresh)) return
       const learned = session?.started_at ? await slowJob.track('after-play: folders the game wrote to', require('./saveDetect').learnFromSession(fresh, session.started_at, session.ended_at)) : []
       slowJob.time('after-play: confirm save folders', () => require('./saveDetect').confirmFor(fresh, learned))

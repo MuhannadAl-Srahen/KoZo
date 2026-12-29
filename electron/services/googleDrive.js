@@ -296,10 +296,12 @@ function writeState(st) { try { fs.writeFileSync(statePath(), JSON.stringify(st)
 // but left out for its size limit. It used to drop whatever wasn't here, so a backup drive that
 // died, was formatted or came back damaged emptied the Drive copy at the next start.
 function gonePath() { return path.join(require('electron').app.getPath('userData'), 'drive-deleted.txt') }
-// `all`: everything under it (a game whose backups were all deleted), noted with a / at the end.
-function noteDeleted(rel, all = false) {
+// `how`: 'all' is everything under it (a game whose backups were all deleted), noted with a / at
+// the end. 'asked' is one restore point the player deleted, noted with a ! at the end. Both go
+// whoever put them on Drive; the rest only when this KoZo did (sync).
+function noteDeleted(rel, how) {
   if (!settings().getSetting('gdrive_token') || !rel || rel.startsWith('..')) return
-  try { fs.appendFileSync(gonePath(), ['Saves', ...rel.split(/[\\/]/)].join('/') + (all ? '/' : '') + '\n') } catch (e) { logger.warn('googleDrive: could not note a deleted backup', { message: e.message }) }
+  try { fs.appendFileSync(gonePath(), ['Saves', ...rel.split(/[\\/]/)].join('/') + (how === 'all' ? '/' : how === 'asked' ? '!' : '') + '\n') } catch (e) { logger.warn('googleDrive: could not note a deleted backup', { message: e.message }) }
 }
 function readDeleted() { try { return new Set(fs.readFileSync(gonePath(), 'utf8').split('\n').filter(Boolean)) } catch { return new Set() } }
 
@@ -439,8 +441,11 @@ async function sync() {
           up++
         }
       }
-      // Remove from Drive only what THIS install put there and deleted here on purpose
-      // (noteDeleted), or left out for the size limit. A fresh install (empty state) deletes nothing.
+      // Remove from Drive only what was deleted here on purpose (noteDeleted), or left out for the
+      // size limit, and of that only what THIS install put there: a fresh install (empty state)
+      // thins out nothing of another PC's. What the player deleted by hand goes in any case. It
+      // was held to the same rule, so a game whose backups an earlier install had put up stayed
+      // on Drive after Delete all, and the note about it was gone (the maker's a deleted game).
       const drop = readDeleted(), noted = new Set(drop)
       for (const g of games) for (const sn of g.snaps) {
         if (plan.keep.has(`${g.key}|${sn.id}`)) continue
@@ -451,12 +456,16 @@ async function sync() {
       const folderOf = (name) => folders.find(d => name.startsWith(d))
       let removed = 0
       for (const [name, f] of remote) {
-        if (!state.up[name] || name.startsWith('Data/')) continue
-        if (!(drop.has(name) || folderOf(name)) || want.has(name) || snapsWanted.has(name)) continue
+        if (name.startsWith('Data/') || want.has(name) || snapsWanted.has(name)) continue
+        const asked = folderOf(name) || noted.has(name + '!')
+        if (!asked && !(state.up[name] && drop.has(name))) continue
         // Snapshots first in the same pass doesn't matter: blobs a kept snapshot
         // uses are in `want`.
-        try { await api('delete', `${API}/files/${f.id}`); delete state.up[name]; removed++ } catch { noted.delete(name); noted.delete(folderOf(name)) }
+        try { await api('delete', `${API}/files/${f.id}`); delete state.up[name]; removed++ } catch { for (const n of [name, name + '!', folderOf(name)]) noted.delete(n) }
       }
+      // An old restore point KoZo thinned out here, put on Drive by another install: it stays there,
+      // and is not one this PC lacks (it was offered back at every start).
+      state.thinned = [...new Set([...(state.thinned || []), ...noted])].filter(n => SNAPSHOT.test(n) && remote.has(n))
       // Done with those; what couldn't be removed, or was deleted meanwhile, waits for the next one.
       if (noted.size) { try { fs.writeFileSync(gonePath(), [...readDeleted()].filter(n => !noted.has(n)).map(n => n + '\n').join('')) } catch {} }
       writeState(state)
@@ -519,16 +528,18 @@ async function librariesIn(remote) {
 
 // Changes only when another PC's library file or the save backups changed, so looking for
 // news downloads nothing the rest of the time.
-async function remoteStamp() {
-  const remote = await listRemote(await folderId())
+// The other PCs' library files as one text; the same text = nothing new in them.
+function librariesStamp(remote) {
   const mine = libraryName(require('./autoBackup').installId())
   const parts = []
-  let saves = 0
   for (const [name, f] of remote) {
-    if (name.startsWith('Saves/')) saves++
-    else if (LIBRARY_FILE.test(name) && name !== mine) parts.push(`${name}:${f.size}:${f.modified}`)
+    if (LIBRARY_FILE.test(name) && name !== mine) parts.push(`${name}:${f.size}:${f.modified}`)
   }
-  return `${parts.sort().join('|')}#${saves}`
+  return parts.sort().join('|')
+}
+async function remoteStamp() {
+  const remote = await listRemote(await folderId())
+  return `${librariesStamp(remote)}#${[...remote.keys()].filter(n => n.startsWith('Saves/')).length}`
 }
 
 async function otherLibraries() {
@@ -549,32 +560,62 @@ function missingSaves(remote, savesRoot, exists = fs.existsSync) {
   }
   return out.sort((x, y) => rankOf(x.name) - rankOf(y.name))
 }
+const SNAPSHOT = /^Saves\/[^/]+\/vault\/snapshots\/[^/]+\.json$/
 const rankOf = (n) => (/\/meta\.json$/.test(n) ? 2 : /\/snapshots\//.test(n) ? 1 : 0)
-const gamesIn = (items) => new Set(items.filter(i => /\/snapshots\//.test(i.name)).map(i => i.game)).size
+const gamesIn = (items) => new Set(items.filter(i => SNAPSHOT.test(i.name)).map(i => i.game)).size
+// Pure: without the restore points this PC deleted or thinned out itself. The pieces stay in the
+// list: another restore point may need them.
+function notDropped(items, noted, thinned = []) {
+  const gone = new Set(thinned), folders = [...noted].filter(n => n.endsWith('/'))
+  return items.filter(i => !folders.some(d => i.name.startsWith(d))
+    && !(SNAPSHOT.test(i.name) && (gone.has(i.name) || noted.has(i.name) || noted.has(i.name + '!'))))
+}
+// Pure: the games those files are backups of, each with what the question says about it. Only
+// games with a restore point to bring: loose pieces alone are no backup.
+function saveGames(items, hasHere = () => false) {
+  const by = new Map()
+  for (const i of items) {
+    const g = by.get(i.game) || { key: i.game, name: i.game, points: 0, bytes: 0, at: null, here: hasHere(i.game) }
+    by.set(i.game, g)
+    g.bytes += i.size || 0
+    if (!SNAPSHOT.test(i.name)) continue
+    g.points++
+    const t = /\/(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)[^/]*$/.exec(i.name)
+    const at = t && `${t[1]}T${t[2]}:${t[3]}:${t[4]}Z`
+    if (at && (!g.at || at > g.at)) g.at = at
+  }
+  return [...by.values()].filter(g => g.points).sort((x, y) => x.name.localeCompare(y.name))
+}
 const sizeOf = (items) => items.reduce((sum, i) => sum + (i.size || 0), 0)
 
-async function whatIsThere() {
+// `left`: backup folders the player said no to. `all` keeps them in, marked.
+async function whatIsThere({ left = new Set(), all = false } = {}) {
   const remote = await listRemote(await folderId())
   const savesRoot = require('./saveBackup').rootPath()
-  const items = missingSaves(remote, savesRoot)
-  const bytes = sizeOf(items)
-  const free = require('./backupHome').freeSpace(savesRoot)
-  const needs = bytes + KEEP_FREE
+  const missing = notDropped(missingSaves(remote, savesRoot), readDeleted(), readState().thinned)
+  const items = saveGames(missing, (g) => fs.existsSync(path.join(savesRoot, g, 'vault', 'snapshots')))
+    .map(g => ({ ...g, removed: left.has(g.name) })).filter(g => all || !g.removed)
   return {
     libraries: await librariesIn(remote),
-    saves: { files: items.length, games: gamesIn(items), bytes, needs, enough: free == null || free >= needs },
+    stamp: librariesStamp(remote),
+    // room: how many bytes fit (null when Windows won't say).
+    saves: { games: items.length, bytes: items.reduce((n, g) => n + g.bytes, 0), items, room: roomFor(savesRoot) },
   }
 }
 
-// Downloads the save backups this PC lacks. They only go into the vault: a game's current
+function roomFor(savesRoot) {
+  const free = require('./backupHome').freeSpace(savesRoot)
+  return free == null ? null : Math.max(0, free - KEEP_FREE)
+}
+
+// Downloads the save backups this PC lacks, all or only of `games` (their folder names). They only go into the vault: a game's current
 // saves stay until the user puts one back. Waits while a game runs.
-async function restoreDown(onProgress) {
+async function restoreDown(onProgress, games = null) {
   const remote = await listRemote(await folderId())
   const savesRoot = require('./saveBackup').rootPath()
-  const items = missingSaves(remote, savesRoot)
-  const bytes = sizeOf(items)
-  const free = require('./backupHome').freeSpace(savesRoot)
-  if (free != null && free < bytes + KEEP_FREE) throw new Error('This PC does not have enough free space for those backups.')
+  const items = notDropped(missingSaves(remote, savesRoot), readDeleted(), readState().thinned).filter(i => !games || games.includes(i.game))
+  const bytes = sizeOf(items), room = roomFor(savesRoot)
+  if (room != null && room < bytes) throw new Error('This PC does not have enough free space for those backups.')
   let done = 0, bytesDone = 0
   const adopt = []
   const report = () => onProgress?.({ done, total: items.length, bytesDone, bytes })
@@ -622,4 +663,4 @@ function status() {
   }
 }
 
-module.exports = { configured, connected, connect, disconnect, sync, syncSoon, restoreDown, status, cloudPrunePlan, noteDeleted, localPlan, whatIsThere, otherLibraries, remoteStamp, pickLibraries, missingSaves }
+module.exports = { configured, connected, connect, disconnect, sync, syncSoon, restoreDown, status, cloudPrunePlan, noteDeleted, localPlan, whatIsThere, otherLibraries, remoteStamp, pickLibraries, missingSaves, notDropped, saveGames }

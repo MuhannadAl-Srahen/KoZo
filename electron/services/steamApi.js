@@ -88,7 +88,7 @@ function noteKey(key, refused) {
     if (!refused) return
     logger.warn('steam: the saved Web API key was refused')
     const n = require('./notifications'), title = 'Steam refused your API key', body = 'Paste a new one in Settings, or empty the box: KoZo works without a key.'
-    n.notify({ kind: 'steam_key', title, body, open: '/settings?tab=accounts',
+    n.notify({ kind: 'steam_key', title, open: '/settings?tab=accounts',
       overlay: n.overlayNotice({ kind: 'date', header: 'Steam', title, body }) }).catch(() => {})
   } catch {}
 }
@@ -1104,9 +1104,11 @@ async function parentArtAppId(appId, name) {
 // Library hero (wide art on GameDetail): classic path first, then the hashed one.
 async function downloadHero(appId, gameId, _viaParent = false) {
   const heroPath = path.join(getBannersDir(), `${gameId}_hero.jpg`)
-  const urls = [`https://cdn.akamai.steamstatic.com/steam/apps/${appId}/library_hero.jpg`]
+  // Steam's current picture first, as with the cover: the classic address often keeps the art a
+  // game had years ago, so a refresh gave a game its new cover beside its old banner, and Big
+  // Picture showed that old one until the sharp copy of the current one came (7 of 35 games).
   const a = await assetsFor(appId).catch(() => null)
-  if (a?.hero2x || a?.hero) urls.push(a.hero2x || a.hero)
+  const urls = [a?.hero || a?.hero2x, `https://cdn.akamai.steamstatic.com/steam/apps/${appId}/library_hero.jpg`].filter(Boolean)
   for (const url of urls) {
     try {
       await downloadFile(url, heroPath)
@@ -1119,6 +1121,46 @@ async function downloadHero(appId, gameId, _viaParent = false) {
     if (parent) return downloadHero(parent, gameId, true)
   }
   throw new Error(`No hero art for appId ${appId}`)
+}
+
+// A picture as 32 x 10 dots, to tell "the same picture, sharper" from "another picture". Copies of
+// one picture differ by 1 or less on average, two pictures by 40 or more (the maker's 35 games).
+const TINY = { width: 32, height: 10 }
+const OTHER_PICTURE = 12
+function tinyOf(buffer) {
+  const img = require('electron').nativeImage.createFromBuffer(buffer)
+  return img.isEmpty() ? null : img.resize({ ...TINY, quality: 'good' }).toBitmap()   // B G R A
+}
+function samePicture(a, b) {
+  if (!a || !b || a.length !== b.length) return false
+  let sum = 0
+  for (let i = 0; i < a.length; i++) if (i % 4 !== 3) sum += Math.abs(a[i] - b[i])
+  return sum / (a.length * 0.75) < OTHER_PICTURE
+}
+
+// Is a game's stored Steam banner still the one Steam shows? Another picture: the stored one is
+// replaced ({ changed: true }). Otherwise the address of the sharp copy, with the stored one as
+// `tiny` for the page to compare with (GTA IV's sharp copy is another picture). Art the player
+// picked (a time in its name) is never looked at.
+async function currentHero(gameId) {
+  const db = require('../db/database').getDb()
+  const g = db.prepare('SELECT id, steam_app_id, hero_local_path FROM games WHERE id = ?').get(gameId)
+  if (!g?.steam_app_id || !/[\\/]\d+_hero\.jpg$/.test(g.hero_local_path || '')) return null
+  const a = await assetsFor(g.steam_app_id)
+  if (!a?.hero) return null
+  const stored = await fs.promises.readFile(g.hero_local_path)
+  const head = await getAxios().head(a.hero, { timeout: 8000 })
+  if (Number(head.headers['content-length']) !== stored.length) {
+    const res = await getAxios().get(a.hero, { responseType: 'arraybuffer', timeout: 30000 })
+    const now = Buffer.from(res.data), tiny = tinyOf(now)
+    if (tiny && !samePicture(tinyOf(stored), tiny)) {
+      await fs.promises.writeFile(g.hero_local_path + '.part', now)
+      await fs.promises.rename(g.hero_local_path + '.part', g.hero_local_path)
+      db.prepare('UPDATE games SET banner_rev = COALESCE(banner_rev, 0) + 1 WHERE id = ?').run(gameId)
+      return { changed: true }
+    }
+  }
+  return { sharp: a.hero2x || null, tiny: [...(tinyOf(stored) || [])] }
 }
 
 // Returns the best WORKING remote cover URL for a 2:3 card without downloading:
@@ -1744,7 +1786,7 @@ module.exports = {
   warmUpcoming,
   shrinkCover, getTasteProfile, clearTasteProfile, getPicks, scorePicks, pickSources, moreLikeComingSoon, getReviews,
   getBannersDir, downloadFile,
-  getAppAssets, downloadHero, similarGames, similarMore, scoreSimilar, baseName, getGameFacts, getTagNames, assetUrl,
+  getAppAssets, downloadHero, currentHero, samePicture, similarGames, similarMore, scoreSimilar, baseName, getGameFacts, getTagNames, assetUrl,
   parseMoreLike, strongTags, similarQueries, gamesByGenre, genreGames, storeGet, SEARCH_SKIP, queryStore, ASSET_BASE,
   getComingSoon, parseComingSoonHtml,
   testApiKey, searchGames, findAppByName, parentArtAppId, refreshGameData, refreshBanners, downloadBanner,

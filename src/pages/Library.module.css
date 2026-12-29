@@ -19,7 +19,7 @@
    whole row sat bunched up on the left (the maker). The search fills first, up to its limit. */
 .spacer { flex: 1 1 0; min-width: 0; margin-left: calc(-1 * var(--sp-8)); }
 .oneRow > .searchBox { flex-grow: 1000; max-width: 340px; }
-.oneRow > .btnSecondary, .oneRow > .btnPrimary, .oneRow > .viewToggle, .oneRow > .pageTitle { flex-shrink: 0; white-space: nowrap; }
+.oneRow > .btnSecondary, .oneRow > .btnPrimary, .oneRow > .pageTitle { flex-shrink: 0; white-space: nowrap; }
 .selectSlot { flex: 0 1 var(--slot); min-width: 104px; }
 @container (max-width: 1160px) {
   .btnLabel { display: none; }
@@ -183,43 +183,6 @@
   line-height: 1.4;
 }
 
-.viewToggle {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  overflow: hidden;
-  background: var(--surface-2);
-}
-
-.viewBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 7px 10px;
-  background: transparent;
-  color: var(--text-muted);
-  border: none;
-  cursor: pointer;
-  transition: background 0.1s, color 0.1s;
-}
-
-.viewBtn:hover {
-  background: var(--surface-3);
-  color: var(--text-secondary);
-}
-
-/* Active segment — accent tint + accent text (the app-wide btnActive recipe),
-   with an inset ring so the selected segment reads inside the joined group. */
-.viewBtnActive {
-  background: var(--ad);
-  color: var(--a);
-  box-shadow: inset 0 0 0 1px var(--ab);
-}
-.viewBtnActive:hover {
-  background: var(--ad);
-  color: var(--a);
-}
-
 /* ── Game grid ──────────────────────────────────────────────── */
 .content {
   composes: content from '../styles/page.module.css';
@@ -251,14 +214,6 @@
   grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 220px), 1fr));   /* Ctrl+wheel: lib/useCardZoom */
   gap: var(--sp-12);
   contain: layout style;
-}
-
-.listGrid {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-6);
-  contain: layout style;
-  max-width: var(--content-max);
 }
 
 /* "N games found in your launchers" (Import from launchers) */

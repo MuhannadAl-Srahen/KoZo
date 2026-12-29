@@ -332,6 +332,7 @@ export const HELPER_EXE_RE = new RegExp([
   '[-_. ](installer|setup)[-_. 0-9]*\\.exe$',          // CnCNet5_YR_Installer.exe
   '(^|[-_. ])(map|level|world)[-_. ]?(editor|edit|builder)[-_. 0-9]*\\.exe$',   // WorldBuilder.exe
   '(^|[-_. ])editor[-_. 0-9]*\\.exe$|modkit|modtools',
+  'patcher[-_. 0-9]*\\.exe$|mod[-_. ]?(manager|organi[sz]er|installer)|quicksfv|^node\\.exe$',   // PeacockPatcher.exe, Mod Manager.exe, a repack's checksum tool
   'resolution[-_. 0-9]*\\.exe$',                       // YuriScreenResolution.exe
   '^(7z|7za|7zr|8za)([-_. ]?v?[0-9.]*)?\\.exe$',      // archivers shipped beside a game: 8za_v2.exe
 ].join('|'), 'i')

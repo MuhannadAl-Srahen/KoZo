@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  IconPlus, IconList, IconLayoutColumns,
+  IconPlus,
   IconDeviceGamepad2, IconScan, IconLoader2, IconCheckbox, IconSquare,
   IconX, IconSearch, IconEyeOff, IconChevronRight,
   IconArchive, IconCalendarEvent, IconTrash, IconDownload, IconEdit, IconArrowBackUp,
@@ -26,11 +26,6 @@ import { LIBRARY_TABS, tabOf, countTabs, shownTabs, settleTab, startTab } from '
 import { useAppearance } from '../context/AppearanceContext'
 import { CardSkeletonGrid } from '../components/ui/Skeleton'
 import s from './Library.module.css'
-
-const VIEW_OPTIONS = [
-  { key: 'big',   label: 'Big grid',   Icon: IconLayoutColumns },
-  { key: 'list',  label: 'List',       Icon: IconList },
-]
 
 const SORT_OPTIONS = [
   { value: 'last_played', label: 'Last played'  },
@@ -73,8 +68,6 @@ function sortGames(games, sortBy) {
   })
 }
 
-const VIEW_KEY = 'kozo:view:library'
-
 // The tabs under the toolbar (lib/libraryTabs.js). A tab shows only while it holds a game.
 const TAB_META = {
   current:  { label: 'Current',  color: 'var(--a)', hint: 'Playing and not started yet' },
@@ -100,10 +93,7 @@ export default function Library() {
 
   const [games, setGames]           = useState(libraryCache ?? [])
   const [liveIds, setLiveIds]       = useState(new Set())
-  // Big grid or list. The old Small grid view is gone (Ctrl + mouse wheel sizes
-  // the cards now), so a saved 'small' opens the grid.
-  const [view, setView]             = useState(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'big'))
-  const zoomStyle = useCardZoom('library', view, undefined, { min: 140, max: 380 })   // Ctrl + mouse wheel card size
+  const zoomStyle = useCardZoom('library', 'big', undefined, { min: 140, max: 380 })   // Ctrl + mouse wheel card size
   const [loading, setLoading]       = useState(!libraryCache)
   const [showAddModal, setAddModal] = useState(false)
   const [prefillExe, setPrefillExe]                 = useState('')
@@ -217,11 +207,6 @@ export default function Library() {
   const [selectedIds, setSelectedIds]             = useState(new Set())
   const [confirmDelete, setConfirmDelete]         = useState(false)
   const [bulkDeleting, setBulkDeleting]           = useState(false)
-
-  function changeView(v) {
-    setView(v)
-    localStorage.setItem(VIEW_KEY, v)
-  }
 
   function changeTab(k) {
     libraryTab = k
@@ -431,11 +416,9 @@ export default function Library() {
       setLaunchMsg({ variant: 'error', title: 'Could not change the games', message: res?.error || 'Unknown error.' })
     }
   }
-  const gridClass = view === 'list' ? s.listGrid : s.bigGrid
-
   // Card-size covers while the cards are small enough for them (lib/useCardCover.js).
   const gridRef = useRef(null)
-  const cardCover = useCardCover(gridRef, ':scope > *', [view, zoomStyle?.['--card-min'], loading, tab, gamesWithLive.length])
+  const cardCover = useCardCover(gridRef, ':scope > *', [zoomStyle?.['--card-min'], loading, tab, gamesWithLive.length])
 
   // One grid card with drag-to-reorder.
   function renderCard(game) {
@@ -459,7 +442,6 @@ export default function Library() {
       >
         <GameCard
           game={game}
-          view={view}
           selectionMode={selectionMode}
           selected={selectedIds.has(game.id)}
           onToggle={toggleGame}
@@ -535,20 +517,7 @@ export default function Library() {
             </button>
           )}
 
-          <div className={s.viewToggle}>
-            {VIEW_OPTIONS.map(({ key, label, Icon }) => (
-              <button
-                key={key}
-                className={`${s.viewBtn} ${view === key ? s.viewBtnActive : ''}`}
-                title={label}
-                onClick={() => changeView(key)}
-              >
-                <Icon size={15} stroke={1.6} />
-              </button>
-            ))}
-          </div>
-
-          <CardSizeSlider pageKey="library" view={view} opts={{ min: 140, max: 380 }} />
+          <CardSizeSlider pageKey="library" view="big" opts={{ min: 140, max: 380 }} />
 
           <button className={s.btnPrimary} data-tour="add-game" onClick={() => setAddModal(true)}>
             <IconPlus size={15} stroke={2} />
@@ -717,7 +686,7 @@ export default function Library() {
             when a status filter matched nothing — a blank page with no
             explanation and no way back out. */}
         {loading && (
-          <CardSkeletonGrid gridClassName={gridClass} count={view === 'list' ? 7 : 12} list={view === 'list'} />
+          <CardSkeletonGrid gridClassName={s.bigGrid} />
         )}
 
         {!loading && games.length === 0 && (
@@ -768,7 +737,7 @@ export default function Library() {
         )}
 
         {!loading && games.length > 0 && (
-          <div className={gridClass} style={zoomStyle} ref={gridRef}>
+          <div className={s.bigGrid} style={zoomStyle} ref={gridRef}>
             {gamesWithLive.map(renderCard)}
           </div>
         )}

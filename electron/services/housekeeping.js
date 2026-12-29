@@ -80,8 +80,8 @@ const same = (a, b) => !!a && !!b && path.win32.normalize(a).toLowerCase() === p
 // Pure: may this user's own Start menu entry go? Windows shows it beside the installer's, both
 // called KoZo. It stays when the installer's isn't there, when either opens something else, and
 // when Windows' notifications are used, which need it.
-function isExtraShortcut({ mine, installers, exe, osNotifications }) {
-  return !osNotifications && same(mine, exe) && same(installers, exe)
+function isExtraShortcut({ mine, installers, exe }) {
+  return same(mine, exe) && same(installers, exe)
 }
 
 async function dropExtraShortcuts() {
@@ -94,8 +94,7 @@ async function dropExtraShortcuts() {
   const extra = []
   if (app.isPackaged) {
     const link = path.join(mine, 'KoZo.lnk')
-    const osNotifications = require('../db/queries/settings').getSetting('os_notifications') === '1'
-    if (process.env.ProgramData && isExtraShortcut({ mine: target(link), installers: target(path.join(programs(process.env.ProgramData), 'KoZo.lnk')), exe, osNotifications })) extra.push(link)
+    if (process.env.ProgramData && isExtraShortcut({ mine: target(link), installers: target(path.join(programs(process.env.ProgramData), 'KoZo.lnk')), exe })) extra.push(link)
   } else {
     // A run from the source once left an "Electron" entry that opens its own electron.exe.
     const link = path.join(mine, 'Electron.lnk')
