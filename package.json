@@ -1,7 +1,7 @@
 {
   "name": "kozo",
   "productName": "KoZo",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "KoZo — Desktop Game Tracker for Windows",
   "author": "Muhannad Al-Sraheen",
   "license": "MIT",
@@ -30,7 +30,8 @@
       "electron/**/*",
       "renderer-dist/**/*",
       "package.json",
-      "build/release-notes.md"
+      "build/release-notes.md",
+      "!**/node_modules/better-sqlite3/{deps,src}/**"
     ],
     "win": {
       "target": "nsis",
@@ -54,14 +55,6 @@
     ]
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^6.3.1",
-    "concurrently": "^10.1.0",
-    "electron": "41.7.1",
-    "electron-builder": "26.8.1",
-    "vite": "^8.4.3",
-    "wait-on": "^9.5.1"
-  },
-  "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "@fontsource/chakra-petch": "^5.3.1",
     "@fontsource/dm-sans": "^5.3.1",
@@ -74,17 +67,25 @@
     "@fontsource/poppins": "^5.3.1",
     "@fontsource/rajdhani": "^5.3.1",
     "@tabler/icons-react": "^3.59.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "electron": "41.7.1",
+    "electron-builder": "26.8.1",
+    "hls.js": "^1.7.5",
+    "qrcode-generator": "2.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "vite": "^8.4.3",
+    "wait-on": "^9.5.1"
+  },
+  "dependencies": {
     "axios": "^1.22.0",
     "better-sqlite3": "^12.11.1",
     "chokidar": "^5.0.0",
     "electron-updater": "^6.8.11",
-    "hls.js": "^1.7.5",
     "js-yaml": "^5.6.0",
-    "ps-list": "^9.0.0",
-    "qrcode-generator": "2.0.4",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "ps-list": "^9.0.0"
   },
   "trustedDependencies": [
     "electron"
