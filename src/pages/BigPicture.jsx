@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   IconPlayerPlayFilled, IconX, IconClock, IconTrophy, IconDice5, IconCalendar, IconSearch, IconStarFilled,
@@ -18,6 +18,7 @@ import { setZoomLock, useAppearance, DEFAULT_BIG_PICTURE } from '../context/Appe
 import BigPictureCustomize from '../components/bigpicture/BigPictureCustomize'
 import { posterOf, useHeroArt } from '../lib/heroArt'
 import useCardCover from '../lib/useCardCover'
+import { smoothScroll } from '../lib/smoothScroll'
 import s from './BigPicture.module.css'
 
 // Big Picture: KoZo full screen for the couch and the TV.
@@ -39,6 +40,17 @@ const TABS = [
 ]
 const START_WAIT_MS = 20000
 const WHEEL_REST_MS = 350   // one turn of the wheel, one shelf
+// At least this many cards at the start of the current and neighbouring Home shelves load
+// before a slide. They are inside a clipped scroller, so loading="lazy" only starts fetching
+// them once the row moves into view, and covers popped in during the motion. The Home layout
+// raises this to what fits the screen (a 4K TV shows more than 10 across).
+const PRELOAD_CARDS = 10
+// Pointer focus waits this long after the last scroll frame of the rows.
+const SCROLL_IDLE_MS = 90
+// Only touch a data flag when it changes: setting it on every animation frame invalidated styles.
+function setFlag(el, name, on) {
+  if (el && el.hasAttribute(name) !== on) el.toggleAttribute(name, on)
+}
 // The page is laid out for 1600 x 900 and grows with a bigger screen: its sizes stop at a most, so
 // on a 1440p or 4K screen the text and buttons came out desktop-sized.
 const tvZoom = (w, h) => 0.85 * Math.max(1, Math.min(w / 1600, h / 900))
@@ -51,11 +63,18 @@ const LIBRARY_KEY = 'kozo:bp:library'   // 'all', else installed only
 // decoding="sync", never "async": every game you point at draws its 4K banner, and after about 14
 // Chromium drops decoded covers to make room. Async ones were decoded later and never painted
 // again, so covers went blank until you left the page (18 of 32 hovers; none with sync).
-function Poster({ g, wide = false, small = false }) {
+function Poster({ g, wide = false, small = false, eager = false }) {
   const [failed, setFailed] = useState(false)
+  const imgRef = useRef(null)
   const src = wide && g.hero_local_path ? fileUrl(g.hero_local_path) : posterOf(g, { card: small })
+  // Decode the shelf about to slide in ahead of time, so the first frame of the slide doesn't
+  // decode a screenful of covers itself (the images are still decoding="sync" at paint).
+  useEffect(() => {
+    if (!eager || !src) return
+    imgRef.current?.decode?.().catch(() => {})
+  }, [eager, src])
   return src && !failed
-    ? <img src={src} alt="" loading="lazy" decoding="sync" onError={() => setFailed(true)} />
+    ? <img ref={imgRef} src={src} alt="" loading={eager ? 'eager' : 'lazy'} decoding="sync" onError={() => setFailed(true)} />
     : <GeneratedCover name={g.name} />
 }
 
@@ -69,15 +88,16 @@ function Clock() {
 }
 
 // `first`: where the controller ring lands when the screen opens (lib/gamepadNav.js).
-function Card({ g, live, wide, small, first, onOpen, onFocusGame, onMenu }) {
+// Memoized with Row: changing shelf only moves the rows, so 50 cards aren't redrawn mid-slide.
+const Card = React.memo(function Card({ g, live, wide, small, first, eager, onOpen, onHoverGame, onFocusGame, onMenu }) {
   const away = !isHere(g) && !live
   return (
     <div className={`${s.card} ${away ? s.cardOff : ''}`} data-gpnav="" data-game-id={g.id} data-away={away ? '' : undefined} data-gpautofocus={first ? '' : undefined}
-      onMouseEnter={() => onFocusGame?.(g)}
+      onMouseEnter={() => onHoverGame?.(g)}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e, g) }}>
       <button type="button" className={s.cardBtn} data-gpclick="" onClick={() => onOpen(g)} onFocus={() => onFocusGame?.(g)} title={g.name}>
         <span className={s.cardArt}>
-          <Poster g={g} wide={wide} small={small} />
+          <Poster g={g} wide={wide} small={small} eager={eager} />
           {live && <span className={s.cardLive}><span className={s.liveDot} /> Playing</span>}
           {away && <span className={s.cardAway}>Not installed</span>}
         </span>
@@ -85,21 +105,21 @@ function Card({ g, live, wide, small, first, onOpen, onFocusGame, onMenu }) {
       </button>
     </div>
   )
-}
+})
 
 // A row only as wide as its games: two short ones share a line (BigPicture.module.css .rows).
 // `named` false: the shelf names above the row say it (ShelfNames).
-function Row({ title, Icon, games, lead, named = true, first = false, ...cardProps }) {
+const Row = React.memo(function Row({ title, Icon, games, lead, named = true, first = false, eagerCount = 0, ...cardProps }) {
   return (
     <section className={s.row} data-gprow="" aria-label={title}>
       {named && <h2 className={s.rowTitle}><Icon size={22} /> {title}</h2>}
       <div className={s.rowScroll}>
         {lead}
-        {games.map((g, i) => <Card key={g.id} g={g} live={cardProps.liveIds?.has(g.id)} first={first && i === 0} {...cardProps} />)}
+        {games.map((g, i) => <Card key={g.id} g={g} live={cardProps.liveIds?.has(g.id)} first={first && i === 0} eager={i < eagerCount} {...cardProps} />)}
       </div>
     </section>
   )
-}
+})
 
 // The shelves by name, the one on screen lit. A controller changes shelf with up / down.
 function ShelfNames({ shelves, at, onPick }) {
@@ -280,6 +300,12 @@ export default function BigPicture() {
   const [focusGame, setFocus] = useState(null)
   const [tab, setTab] = useState('home')
   const [shelfAt, setShelfAt] = useState(0)   // Home's shelf on screen (the art layout)
+  const shelfAtRef = useRef(0)
+  const [preloadShelf, setPreloadShelf] = useState(null)   // shelf picked by name, loaded before it arrives
+  const [preloadCards, setPreloadCards] = useState(PRELOAD_CARDS)   // cards per shelf that fit the screen
+  const scrollingRowsRef = useRef(false)
+  const scrollIdleRef = useRef(0)
+  const rowsRef = useRef(null)
   // Its own size, whatever the app's UI scale (zoomed again by that, the page overflowed).
   useEffect(() => { setZoomLock(tvZoom); return () => setZoomLock(null) }, [])
   const [query, setQuery] = useState('')
@@ -390,6 +416,7 @@ export default function BigPicture() {
     const all = [...every].sort((a, b) => a.name.localeCompare(b.name))
     return { recent, upNext, added, favorites, all, byId, here: all.filter(g => hereIds.has(g.id)) }
   }, [games, upNextIds, liveIds])
+  rowsRef.current = rows
 
   const q = query.trim().toLowerCase()
   const found = (list) => (q ? list.filter(g => g.name.toLowerCase().includes(q)) : list)
@@ -433,27 +460,65 @@ export default function BigPicture() {
   useEffect(() => {
     rootRef.current?.querySelector(`.${s.main}`)?.scrollTo({ top: 0 })
     rootRef.current?.removeAttribute('data-bp-rows-moved')
+    rootRef.current?.removeAttribute('data-bp-scrolling')
+    clearTimeout(scrollIdleRef.current)
+    scrollingRowsRef.current = false
+    shelfAtRef.current = 0
     setShelfAt(0)
+    setPreloadShelf(null)
   }, [tab, openId])
+  useEffect(() => () => clearTimeout(scrollIdleRef.current), [])
+
+  // The pointer rests over the rows while they slide: the cards move under it, so mouseenter
+  // fired for every one passing by, swapping the hero art and text on each one (and loading
+  // the 4K art of cards nobody stopped on). Keep pointer focus still during the motion, and
+  // once the rows rest, point at the one really under the pointer.
+  function markRowsScrolling() {
+    scrollingRowsRef.current = true
+    setFlag(rootRef.current, 'data-bp-scrolling', true)
+    clearTimeout(scrollIdleRef.current)
+    scrollIdleRef.current = setTimeout(() => {
+      scrollingRowsRef.current = false
+      setFlag(rootRef.current, 'data-bp-scrolling', false)
+      const hovered = rootRef.current?.querySelector(`.${s.card}:hover`)
+      const g = hovered ? rowsRef.current?.byId.get(Number(hovered.dataset.gameId)) : null
+      if (g) setFocus(g)
+    }, SCROLL_IDLE_MS)
+  }
+  const hoverGame = useCallback((g) => {
+    if (!scrollingRowsRef.current) setFocus(g)
+  }, [])
 
   // Attributes, not state: they only change how the page is drawn. `moved` softens the cut under the
   // bar, `scrolled` (the game's name is mostly gone) dims the sharp art.
   function onMainScroll(e) {
     const { scrollTop, clientHeight } = e.currentTarget
-    rootRef.current?.toggleAttribute('data-bp-moved', scrollTop > 4)
-    rootRef.current?.toggleAttribute('data-bp-scrolled', scrollTop > clientHeight * 0.2)
+    const root = rootRef.current
+    setFlag(root, 'data-bp-moved', scrollTop > 4)
+    setFlag(root, 'data-bp-scrolled', scrollTop > clientHeight * 0.2)
   }
 
   // Home: the banner stays and only the rows move under it, so every game you point at shows its
   // name, hours and achievements there (a player's ask; the rows used to push it off the screen).
   function onRowsScroll(e) {
     const { scrollTop, clientHeight } = e.currentTarget
-    rootRef.current?.toggleAttribute('data-bp-rows-moved', scrollTop > 4)
-    setShelfAt(Math.round(scrollTop / clientHeight))
+    setFlag(rootRef.current, 'data-bp-rows-moved', scrollTop > 4)
+    markRowsScrolling()
+    // One render per shelf crossed, not one per frame of the slide.
+    const at = Math.round(scrollTop / clientHeight)
+    if (at !== shelfAtRef.current) {
+      shelfAtRef.current = at
+      setShelfAt(at)
+      setPreloadShelf(cur => (cur === at ? null : cur))
+    }
   }
   const goToShelf = (i) => {
     const area = rootRef.current?.querySelector('[data-gparea]')
-    area?.scrollTo({ top: i * area.clientHeight, behavior: document.documentElement.dataset.motion === 'off' ? 'auto' : 'smooth' })
+    if (!area) return
+    if (i !== shelfAtRef.current) setPreloadShelf(i)
+    markRowsScrolling()
+    const row = area.querySelectorAll('[data-gprow]')[i]
+    smoothScroll(area, { top: row ? row.offsetTop : i * area.clientHeight })
   }
   // The wheel over the banner moves the rows too; with one shelf on screen it turns to the next one.
   const wheelAt = useRef(0)
@@ -472,7 +537,7 @@ export default function BigPicture() {
     if ((window.history.state?.idx ?? 0) > 0) navigate(-1)
     else navigate('/')
   }
-  const openGame = (g) => navigate(`/big?game=${g.id}`)
+  const openGame = useCallback((g) => navigate(`/big?game=${g.id}`), [navigate])
   const closeGame = () => navigate(-1)
   useEffect(() => {
     const onKey = (e) => {
@@ -510,11 +575,36 @@ export default function BigPicture() {
   const { prefs: look } = useAppearance()
   const bp = { ...DEFAULT_BIG_PICTURE, ...(look.bigPicture || {}) }
   const [customizing, setCustomizing] = useState(false)
-  const menuFor = (e, g) => setCtx({ x: e.clientX || window.innerWidth / 2, y: e.clientY || window.innerHeight / 2, g })
+  const menuFor = useCallback((e, g) => setCtx({ x: e.clientX || window.innerWidth / 2, y: e.clientY || window.innerHeight / 2, g }), [])
   const smallCovers = useCardCover(rootRef, `.${s.card}`, [tab, openId, games?.length, bp.size, bp.layout, bp.shape])
-  const cardProps = { onOpen: openGame, onFocusGame: setFocus, onMenu: menuFor, liveIds, wide: bp.shape === 'wide', small: smallCovers }
+  const cardProps = useMemo(() => ({
+    onOpen: openGame, onHoverGame: hoverGame, onFocusGame: setFocus, onMenu: menuFor, liveIds, wide: bp.shape === 'wide', small: smallCovers,
+  }), [openGame, hoverGame, menuFor, liveIds, bp.shape, smallCovers])
 
-  const pickTile = (
+  // How many cards are across the screen: every one of them on the shelf about to slide in
+  // loads and decodes before the motion, whatever the TV's size.
+  useLayoutEffect(() => {
+    const box = rootRef.current
+    if (!box || bp.layout !== 'spotlight') return
+    const measure = () => {
+      const area = box.querySelector('[data-gparea]')
+      const card = area?.querySelector(`.${s.row} .${s.card}`)
+      const w = card?.offsetWidth
+      if (!area || !w) return
+      const strip = card.closest(`.${s.rowScroll}`) || area
+      const cs = getComputedStyle(strip)
+      const gap = parseFloat(cs.columnGap) || 0
+      const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+      const fit = Math.ceil((area.clientWidth - pad + gap) / (w + gap)) + 1
+      setPreloadCards(Math.max(PRELOAD_CARDS, Math.min(24, fit)))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(box)
+    return () => ro.disconnect()
+  }, [tab, openId, games?.length, bp.size, bp.layout, bp.shape])
+
+  const pickTile = useMemo(() => (
     <div className={`${s.card} ${s.pickCard}`} data-gpnav="">
       <button type="button" className={s.cardBtn} data-gpclick="" onClick={() => setPicking(true)}>
         <span className={s.cardArt}>
@@ -526,7 +616,7 @@ export default function BigPicture() {
         <span className={s.cardName}>KoZo chooses your next game</span>
       </button>
     </div>
-  )
+  ), [])
 
   const shelves = [
     { title: 'Continue playing', Icon: IconDeviceGamepad2, games: rows.recent },
@@ -535,6 +625,12 @@ export default function BigPicture() {
     { title: 'Recently added', Icon: IconHistory, games: rows.added },
   ].filter(x => x.games.length || x.lead)
   const oneShelf = bp.layout === 'spotlight'
+  const eagerShelves = new Set([shelfAt - 1, shelfAt, shelfAt + 1])
+  if (preloadShelf != null) {
+    // A shelf picked by name: everything on the way there (and the target) is ready before it passes.
+    const a = Math.min(shelfAt, preloadShelf), b = Math.max(shelfAt, preloadShelf)
+    for (let i = a; i <= b; i++) eagerShelves.add(i)
+  }
 
   // The game in the banner, as it is now. Home never stays on one that isn't here (pointed at in
   // the Library tab, or uninstalled meanwhile).
@@ -651,7 +747,7 @@ export default function BigPicture() {
               </div>
             ) : (
               <div className={s.rows}>
-                {shelves.map((shelf, i) => <Row key={shelf.title} {...shelf} named={!oneShelf} first={i === 0} {...cardProps} />)}
+                {shelves.map((shelf, i) => <Row key={shelf.title} {...shelf} named={!oneShelf} first={i === 0} eagerCount={oneShelf && eagerShelves.has(i) ? preloadCards : 0} {...cardProps} />)}
               </div>
             )}
             </div>

@@ -2494,12 +2494,16 @@ app.whenReady().then(async () => {
     // shows only installed ones: installed for this part, with the check that would undo it held.
     const bpCheck = require(path.join(root, 'electron', 'services', 'installCheck.js')), bpReal = { reconcile: bpCheck.reconcile, recheckMissing: bpCheck.recheckMissing }
     bpCheck.reconcile = async () => ({ checked: 0 }); bpCheck.recheckMissing = async () => ({ found: 0, moved: 0 })
-    const bpWas = bpDb.prepare('SELECT id, is_installed FROM games').all()
+    const bpWas = bpDb.prepare('SELECT id, is_installed, banner_local_path FROM games').all()
     bpDb.prepare('UPDATE games SET is_installed = 1').run()
     const bpArt = path.join(app.getPath('userData'), 'banners', 'smoke-wide.png')
     fs.mkdirSync(path.dirname(bpArt), { recursive: true })
     fs.writeFileSync(bpArt, require('electron').nativeImage.createFromBitmap(Buffer.alloc(320 * 100 * 4, 180), { width: 320, height: 100 }).toPNG())
     bpDb.prepare('UPDATE games SET hero_local_path = ? WHERE id = ?').run(bpArt, bpGame)
+    // Covers for every row: the shelf below loads and decodes its first cards before the slide.
+    const bpCover = path.join(app.getPath('userData'), 'banners', 'smoke-cover.png')
+    fs.writeFileSync(bpCover, require('electron').nativeImage.createFromBitmap(Buffer.alloc(100 * 150 * 4, 200), { width: 100, height: 150 }).toPNG())
+    bpDb.prepare('UPDATE games SET banner_local_path = ?').run(bpCover)
     await go('#/big', 2000)
     check('Big Picture: opens without the sidebar', await ev(`!!document.querySelector('[data-bigpicture-root]') && !document.querySelector('aside')`))
     check('Big Picture: full screen', win.isFullScreen())
@@ -2521,6 +2525,65 @@ app.whenReady().then(async () => {
     })()`)
     check('Big Picture: Play beside the name, nothing sideways', bpLook.play && !bpLook.wide, JSON.stringify(bpLook))
     check('Big Picture: the banner stays while the rows move under it', bpLook.down.at > 50 && bpLook.down.main === 0 && bpLook.down.stays && bpLook.down.moved && !bpLook.down.bar && bpLook.up, JSON.stringify(bpLook))
+    // Down to the next shelf slides the rows up; it jumped when Windows' "Show animations"
+    // was off, because native smooth scrolling follows Windows and not KoZo's own setting.
+    const bpSlide = await ev(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms))
+      const root = document.querySelector('[data-bigpicture-root]')
+      const area = root.querySelector('[data-gparea]')
+      const rows = [...area.querySelectorAll('[data-gprow]')]
+      const names = [...root.querySelectorAll('button[aria-pressed]')]
+      if (rows.length < 2 || !names[1]) return { rows: rows.length, names: names.length }
+      area.scrollTop = 0
+      await wait(80)
+      const from = area.scrollTop, to = rows[1].offsetTop
+      names[1].click()
+      const seen = []
+      const t0 = performance.now()
+      await new Promise(res => {
+        const tick = () => {
+          seen.push(Math.round(area.scrollTop))
+          if (performance.now() - t0 < 750) requestAnimationFrame(tick)
+          else res()
+        }
+        requestAnimationFrame(tick)
+      })
+      return { rows: rows.length, names: names.length, from, to, seen, end: Math.round(area.scrollTop) }
+    })()`)
+    const bpSlideMids = [...new Set((bpSlide.seen || []).filter(v => v > bpSlide.from + 1 && v < bpSlide.to - 1))]
+    check('Big Picture: the next shelf slides into view', bpSlide.to > bpSlide.from && bpSlideMids.length >= 2 && Math.abs(bpSlide.end - bpSlide.to) <= 2, JSON.stringify({ ...bpSlide, seen: (bpSlide.seen || []).slice(0, 12) }))
+    // The shelf below is inside a clipped scroller, so loading="lazy" only started fetching it
+    // during the slide (covers popped in) and a resting mouse fired mouseenter for every card
+    // that passed under it, swapping the banner and its art mid-slide.
+    const bpCalm = await ev(`(async () => {
+      const wait = (ms) => new Promise(r => setTimeout(r, ms))
+      const root = document.querySelector('[data-bigpicture-root]')
+      const area = root.querySelector('[data-gparea]')
+      const rows = [...area.querySelectorAll('[data-gprow]')]
+      const names = [...root.querySelectorAll('button[aria-pressed]')]
+      const hero = () => root.querySelector('h1')?.textContent || ''
+      area.scrollTop = 0
+      await wait(150)
+      const below = [...(rows[1]?.querySelectorAll('[data-game-id] img') || [])].slice(0, 3)
+      const ready = below.length > 0 && below.every(i => i.loading === 'eager' && i.complete && i.naturalWidth > 0)
+      const before = hero()
+      const target = [...(rows[1]?.querySelectorAll('[data-game-id]') || [])].find(c => c.querySelector('button')?.title !== before)
+      names[1]?.click()
+      await wait(40)
+      const scrolling = root.hasAttribute('data-bp-scrolling')
+      target?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      await wait(30)
+      const during = hero()
+      await wait(750)
+      const after = hero()
+      const settled = !root.hasAttribute('data-bp-scrolling')
+      target?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      await wait(60)
+      const hovered = hero()
+      return { ready, scrolling, settled, before, during, after, hovered, target: target?.querySelector('button')?.title || null }
+    })()`)
+    check('Big Picture: the next shelf is loaded before it slides in', bpCalm.ready, JSON.stringify(bpCalm))
+    check('Big Picture: a resting mouse does not switch the banner mid-slide, then does once the rows rest', bpCalm.scrolling && bpCalm.settled && bpCalm.during === bpCalm.before && bpCalm.after === bpCalm.before && !!bpCalm.target && bpCalm.hovered === bpCalm.target, JSON.stringify(bpCalm))
     // Pointing at a game in the Library tab: its banner comes up and stays. It faded in to full and
     // then vanished, leaving the blurred copy (the maker: "after a moment turn into a blur").
     const bpBanner = await ev(`(async () => {
@@ -2591,7 +2654,7 @@ app.whenReady().then(async () => {
     await escape(); await sleep(1200)
     check('Big Picture: Escape leaves', await ev(`!document.querySelector('[data-bigpicture-root]')`))
     check('Big Picture: back to a window', !win.isFullScreen())
-    for (const g of bpWas) bpDb.prepare('UPDATE games SET is_installed = ? WHERE id = ?').run(g.is_installed, g.id)
+    for (const g of bpWas) bpDb.prepare('UPDATE games SET is_installed = ?, banner_local_path = ? WHERE id = ?').run(g.is_installed, g.banner_local_path, g.id)
     Object.assign(bpCheck, bpReal)
     check('Big Picture: no errors', errorsSince(before).length === 0, errorsSince(before).join(' | '))
 
