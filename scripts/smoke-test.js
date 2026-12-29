@@ -3280,13 +3280,14 @@ app.whenReady().then(async () => {
 
     // The Library's and the Game List's bar: the search and dropdown beside the title, the buttons at the
     // right edge, however wide the window is (the maker: "if I increase the size all of them stack on the left").
+    // `left`: how many stand before the free room; in a narrow window the title is hidden.
     const size = win.getContentSize()
     for (const hash of ['#/', '#/game-list']) {
     await go(hash, 900)
     for (const w of [1100, 1440, 1900, 2500]) {
       win.setContentSize(w, 900); await sleep(400)
-      const b = await ev(`(() => { const bar = document.querySelector('.app-main input[aria-label="Search games"]').closest('[class*=toolbar]'); const k = [...bar.children].filter(c => !/spacer/.test(c.className)).map(c => c.getBoundingClientRect()).filter(r => r.width); const gaps = k.slice(1).map((r, i) => Math.round(r.left - k[i].right)); const cs = getComputedStyle(bar); return { gaps, rows: new Set(k.map(r => Math.round((r.top + r.bottom) / 2))).size, right: Math.round(bar.getBoundingClientRect().right - parseFloat(cs.paddingRight) - k[k.length - 1].right) } })()`)
-      check(`${hash === '#/' ? 'Library' : 'Game List'} bar at ${w}: one row, search by the title, buttons at the right edge`, b.gaps.filter(x => x > 16).length <= 1 && Math.max(0, ...b.gaps.slice(0, 2)) <= 16 && Math.abs(b.right) <= 2 && b.rows <= 2, JSON.stringify(b))
+      const b = await ev(`(() => { const bar = document.querySelector('.app-main input[aria-label="Search games"]').closest('[class*=toolbar]'); const all = [...bar.children], sp = all.findIndex(c => /spacer/.test(c.className)), wide = c => c.getBoundingClientRect().width > 0; const left = all.slice(0, sp).filter(wide).length; const k = all.filter((c, i) => i !== sp && wide(c)).map(c => c.getBoundingClientRect()); const gaps = k.slice(1).map((r, i) => Math.round(r.left - k[i].right)); const cs = getComputedStyle(bar); return { gaps, left, rows: new Set(k.map(r => Math.round((r.top + r.bottom) / 2))).size, right: Math.round(bar.getBoundingClientRect().right - parseFloat(cs.paddingRight) - k[k.length - 1].right) } })()`)
+      check(`${hash === '#/' ? 'Library' : 'Game List'} bar at ${w}: one row, search by the title, buttons at the right edge`, b.left >= 2 && b.gaps.every((x, i) => i === b.left - 1 || (x >= 0 && x <= 16)) && Math.abs(b.right) <= 2 && b.rows <= 2, JSON.stringify(b))
     }
     }
 
