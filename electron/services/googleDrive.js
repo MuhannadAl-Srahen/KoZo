@@ -445,7 +445,7 @@ async function sync() {
       // size limit, and of that only what THIS install put there: a fresh install (empty state)
       // thins out nothing of another PC's. What the player deleted by hand goes in any case. It
       // was held to the same rule, so a game whose backups an earlier install had put up stayed
-      // on Drive after Delete all, and the note about it was gone (the maker's a deleted game).
+      // on Drive after Delete all, and the note about it was gone.
       const drop = readDeleted(), noted = new Set(drop)
       for (const g of games) for (const sn of g.snaps) {
         if (plan.keep.has(`${g.key}|${sn.id}`)) continue
