@@ -49,6 +49,7 @@
   font-size: var(--fs-sm); color: var(--text-secondary); line-height: var(--lh-base);
 }
 .steps li > span { display: block; }
+.how { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
 .steps b { color: var(--text-primary); }
 .steps li .btn { margin-top: 6px; }
 
@@ -61,7 +62,5 @@
 .deviceName { flex: 1; min-width: 0; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deviceName em { font-style: normal; color: var(--text-muted); }
 
-/* Your data online: each choice with what it does under it. */
-.choices { display: flex; flex-direction: column; gap: var(--sp-12); }
-.choice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-6); }
+/* Sign out and Delete, side by side; Delete's question takes their place. */
 .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8); }

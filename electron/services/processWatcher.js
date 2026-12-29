@@ -709,7 +709,6 @@ async function tick() {
         logger.info('Session started', { gameId: game.id, name: game.name })
         try { require('../lib/memoryLog').afterGameStart() } catch {}
         sendToRenderer('session:started', enriched)
-        try { require('./notifications').notifySessionStarted({ gameName: game.name }) } catch {}
         // Save backup before playing, for games started outside KoZo (one
         // started from KoZo got it in doLaunch; this one then finds no change).
         setImmediate(() => { try { require('./autoSaveBackup').beforePlay(game, { confirmedOnly: true }) } catch {} })
@@ -874,7 +873,10 @@ async function tick() {
 
         const exePath = pathsByName.get(name) || (front?.name === name && front.path) || null
         // Another program of a game KoZo has (its launcher, a tool): not a forgotten game.
-        const ofLibrary = exePath && games.some(g => g.install_path && sameGameFolder(g.install_path, exePath.replace(/\\[^\\]+$/, '')))
+        const ofLibrary = exePath && games.find(g => g.install_path && sameGameFolder(g.install_path, exePath.replace(/\\[^\\]+$/, '')))
+        if (ofLibrary && !runningExes.has((ofLibrary.exe_name || '').toLowerCase())) {
+          require('./launchCheck').seenRunning(ofLibrary, exePath).catch(e => logger.debug('launchCheck: not asked', { message: e.message }))
+        }
         const signs = exePath && !ofLibrary && !isNonGamePath(exePath) && !unknown.isNever(exePath)
           ? await unknown.inspect(exePath, looksLikeGamePath(exePath)) : null
         if (signs) {
@@ -985,12 +987,6 @@ function endSession(gameId, session, forcedEndAt) {
   if (game?.completion_status === 'playing' && session.before && session.before.completion_status !== 'playing') {
     try { require('./suggestions').askPlan({ gameId: game.id }) } catch {}
   }
-  try {
-    require('./notifications').notifySessionEnded({
-      gameName: game?.name || 'Game',
-      durationSeconds: ended?.duration_seconds || 0,
-    })
-  } catch {}
   emitter.emit('change')
   // Nothing is playing any more — release every job that was deferred to keep
   // the in-session cadence quiet (crack deep scans, the app-data backup flush,

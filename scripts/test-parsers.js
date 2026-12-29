@@ -1488,7 +1488,8 @@ check('name key: other alphabets', nameKey('黒い砂漠') !== '' && nameKey('�
 check('colliding ids: their game 4 becomes our game 5, by Steam id', !byName('Different Name, Same Id'))
 check('same Steam id: no second game', plan.newGames.filter(g => g.steam_app_id === 200).length === 0)
 check('new game added with a new id', byName('PC Only')?.id < 0)
-check('the questions can name what comes in', plan.counts.library.names.includes('PC Only') && plan.counts.library.names.length <= 3 && plan.counts.list.names.length <= 3, JSON.stringify(plan.counts))
+check('the questions name every game that comes in', plan.counts.library.items.map(i => i.name).sort().join() === 'PC Only,Same Name' && plan.counts.list.items.length === 2, JSON.stringify(plan.counts))
+check('and what each one brings', (() => { const i = plan.counts.library.items.find(x => x.name === 'PC Only'); return i.played === 7200 && i.seconds === 7200 && i.unlocks === 1 && i.steam_app_id === 300 })(), JSON.stringify(plan.counts.library.items))
 check('another spelling is the same game', !byName('Red-Alert-2'))
 check('no Steam id here, one there: filled in', plan.gameChanges.get(6)?.steam_app_id === 2229830)
 check('new game: pictures and save folders of that PC dropped', byName('PC Only').banner_local_path === null && byName('PC Only').hero_local_path === null && byName('PC Only').save_paths === null)
@@ -1557,6 +1558,26 @@ function applyToMemory(tables, p) {
   const onlyLib = applyToMemory(local, planMerge([pc], local, { list: false, library: true }))
   check('Library only: new games bring their rows', onlyLib.game_list.some(r => r.steam_app_id === 300))
   check('Library only: rows of other games stay out', !onlyLib.game_list.some(r => r.steam_app_id === 888))
+  // What was removed on this PC is not offered again.
+  const gone = [{ kind: 'library', name: 'pc only', steam_app_id: '300' }, { kind: 'list', name: 'PC Only', steam_app_id: '' }]
+  const kept = planMerge([pc], local, { removed: gone }), whole = planMerge([pc], local, {})
+  check('removed here: neither the game nor its row comes back, the rest does', whole.newGames.some(g => g.name === 'PC Only') && !kept.newGames.some(g => g.name === 'PC Only') && !kept.newList.some(r => r.name === 'PC Only') && kept.counts.library.fresh === whole.counts.library.fresh - 1 && kept.newGames.length === whole.newGames.length - 1)
+  const listGone = planMerge([pc], local, { removed: gone.slice(1) })
+  check('removed from the Game List only: a game the Library brings still has its row', listGone.newGames.some(g => g.name === 'PC Only') && listGone.newList.some(r => r.name === 'PC Only'))
+  // Only the ticked games come in; hours for games already here come with any yes.
+  const keyOf = (name) => whole.counts.library.items.find(i => i.name === name).key
+  const one = planMerge([pc], local, { list: false, library: true, pick: { library: new Set([keyOf('PC Only')]) } })
+  check('ticked: only that game, its own row and its hours', one.newGames.filter(g => !g.is_archived).map(g => g.name).join() === 'PC Only' && one.newList.some(r => r.name === 'PC Only') && one.gameChanges.get(5)?.total_playtime_seconds === 6400, one.newGames.map(g => g.name).join())
+  const noGames = planMerge([pc], local, { list: false, library: true, pick: { library: new Set() } })
+  check('ticked none: no new game, the hours of games here still', !noGames.newGames.some(g => !g.is_archived) && noGames.newSessions.length === 2)
+  const wishKey = whole.counts.list.items.find(i => i.name === 'New Wish').key
+  const wish = planMerge([pc], local, { list: true, library: false, pick: { list: new Set([wishKey]) } })
+  check('ticked on the Game List: only that row', wish.newList.map(r => r.name).join() === 'New Wish')
+  // Asked for in Backups, what was removed is there too, marked; ticked, it comes back.
+  const marked = planMerge([pc], local, { removed: gone, markRemoved: true })
+  check('asked for: a removed game is listed and marked', marked.counts.library.items.find(i => i.name === 'PC Only')?.removed === true && marked.counts.library.items.find(i => i.name === 'Same Name')?.removed === false)
+  const back = planMerge([pc], local, { removed: gone, list: false, pick: { library: new Set([keyOf('PC Only')]) } })
+  check('and a tick brings it back', back.newGames.some(g => g.name === 'PC Only'))
   check('neither: nothing', planIsEmpty(planMerge([pc], local, { list: false, library: false })))
 
   // Two other PCs that both have the same game.
@@ -1587,7 +1608,7 @@ function applyToMemory(tables, p) {
 // ── A library file per PC, and what Drive has that this PC lacks ──────────────
 console.log('\ngoogle drive files')
 {
-  const { pickLibraries, missingSaves } = require(path.join(__dirname, '..', 'electron', 'services', 'googleDrive.js'))
+  const { pickLibraries, missingSaves, notDropped, saveGames } = require(path.join(__dirname, '..', 'electron', 'services', 'googleDrive.js'))
   const f = (name, install, at, games = 1, list = 1) => ({ name, install, at, games, list })
   check('library: this PC\'s own file is never offered', pickLibraries([f('a', 'me', '2')], 'me').length === 0)
   check('library: an empty file is not offered', pickLibraries([f('a', 'pc', '2', 0, 0)], 'me').length === 0)
@@ -1609,6 +1630,13 @@ console.log('\ngoogle drive files')
   const items = missingSaves(remote, 'C:/root', (p) => /here\.gz$/.test(p))
   check('saves: only what this PC lacks, nothing else', items.map(i => i.id).join() === 'n,s,m', items.map(i => i.id).join())
   check('saves: pieces, then restore points, then the owner', items[0].id === 'n' && items[2].id === 'm')
+  const snapOf = (g, id) => ({ name: 'Saves/' + g + '/vault/snapshots/' + id + '.json', game: g, size: 10 })
+  const three = [snapOf('A', '2026-01-02T03-04-05-000Z_manual'), snapOf('A', '2026-02-02T03-04-05-000Z_manual'), { name: 'Saves/A/vault/blobs/x.gz', game: 'A', size: 100 }, { name: 'Saves/B/vault/blobs/y.gz', game: 'B', size: 5 }]
+  const named = saveGames(three, (g) => g === 'A')
+  check('saves: each game by name, with its backups, size and newest date', named.length === 1 && named[0].name === 'A' && named[0].points === 2 && named[0].bytes === 120 && named[0].at === '2026-02-02T03:04:05Z' && named[0].here === true, JSON.stringify(named))
+  const without = (noted, thinned) => saveGames(notDropped(three, new Set(noted), thinned))
+  check('saves: one deleted here is not offered back, before Drive has dropped it', without([three[0].name + '!'])[0].points === 1 && without(['Saves/A/']).length === 0)
+  check('saves: old ones KoZo thinned out here are not offered back', without([], [three[0].name, three[1].name]).length === 0)
 }
 
 // ── Where a restore point goes on another PC ──────────────────────────────────
@@ -1715,7 +1743,7 @@ console.log('\ndrive news')
 // ── Play and the watched file never starts ─────────────────────────────────
 console.log('\nplay check')
 {
-  const { candidatesFor, launchAfterPick } = require(path.join(__dirname, '..', 'electron', 'services', 'launchCheck.js'))
+  const { candidatesFor, launchAfterPick, savedFileIsWrong } = require(path.join(__dirname, '..', 'electron', 'services', 'launchCheck.js'))
   const base = { watched: 'launcher.exe', deny: new Set(['explorer.exe', 'smartscreen.exe']), isHelper: (n) => /crashpad|unins|editor/i.test(n), isGame: (f) => !/cncnetqm|clientdx/i.test(f) }
   const found = candidatesFor({ ...base,
     running: [{ name: 'gamemd.exe' }, { name: 'Discord.exe' }, { name: 'smartscreen.exe' }, { name: 'newtool.exe' }, { name: 'CnCNetQM.exe' }, { name: 'clientdx.exe' }, { name: 'editor.exe' }],
@@ -1733,6 +1761,9 @@ console.log('\nplay check')
   check('pick: not if it is gone', launchAfterPick({ ...pick, oldExists: false }) === null)
   check('pick: not if it was a tool', launchAfterPick({ ...pick, oldIsTool: true }) === null)
   check('pick: not when a launcher is already set', launchAfterPick({ ...pick, hasLauncher: true }) === null)
+  const seen = { savedThere: true, savedIsTool: false, seenIsTool: false, seenIsGame: true, hasLauncher: false }
+  check('running by itself: asks when the saved file is gone, a tool or a launcher', savedFileIsWrong({ ...seen, savedThere: false }) && savedFileIsWrong({ ...seen, savedIsTool: true }))
+  check('running by itself: never when the saved game file is there, or what runs is a tool', !savedFileIsWrong(seen) && !savedFileIsWrong({ ...seen, savedThere: false, seenIsTool: true }) && !savedFileIsWrong({ ...seen, savedThere: false, seenIsGame: false }) && !savedFileIsWrong({ ...seen, savedIsTool: true, hasLauncher: true }))
   check('pick: not when it is the same file', launchAfterPick({ ...pick, newFile: 'c:\\g\\LAUNCHER.exe' }) === null)
 }
 
@@ -1838,6 +1869,36 @@ console.log('\ngame file check')
       JSON.stringify(dsGame && [dsGame.name, dsGame.exe_name, dsGame.install_path, dsGame.steam_app_id]))
     check('scan: a folder of games beside it is still a folder of games', dsScan.some(g => g.name === 'Other Game') && dsScan.length === 2, JSON.stringify(dsScan.map(g => g.name)))
 
+    // HITMAN with Peacock and Simple Mod Framework in its folder: the folders of tools made it a
+    // library of games, and each tool came out as HITMAN.
+    const hm = (rel, buf) => put('Modded/Games/HITMAN/' + rel, buf)
+    hm('Launcher.exe', fakeExe(['d3d11.dll'], 4096)); hm('Retail/HITMAN3.exe', fakeExe(['d3d12.dll', 'steam_api64.dll'], 8192))
+    hm('Peacock/PeacockPatcher.exe', fakeExe(['KERNEL32.dll'])); hm('Simple Mod Framework/Mod Manager.exe', fakeExe(['d3d11.dll'], 9000))
+    hm('Simple Mod Framework/Third-Party/rpkg-cli.exe', fakeExe(['KERNEL32.dll'])); hm('_Redist/QuickSFV.EXE', fakeExe(['KERNEL32.dll']))
+    put('Modded/Games/Next Game/Next Game.exe', fakeExe(['d3d11.dll']))
+    const hmScan = scanner.scanFolder(path.join(root, 'Modded', 'Games'))
+    const hmGame = hmScan.filter(g => /HITMAN/.test(g.install_path))
+    check('scan: a game with mod tools in its folder is one game', hmGame.length === 1 && hmScan.length === 2 && hmGame[0].exe_name === 'HITMAN3.exe' && hmGame[0].install_path.endsWith('Retail'), JSON.stringify(hmScan.map(g => [g.name, g.exe_name, g.install_path])))
+    const hmMenu = (hmGame[0]?.exe_choices || []).map(c => c.exe_name)
+    check('scan: "Change game file" lists the game and its launcher first, and nothing from a mod folder', hmMenu[0] === 'HITMAN3.exe' && hmMenu[1] === 'Launcher.exe' && !hmMenu.some(n => /rpkg|Mod Manager|Quick/.test(n)), hmMenu.join())
+    const lone = scanner.exeChoices([{ name: 'a.exe', dir: 'C:\\G\\Mods', size: 1 }], null, 'C:\\G')
+    check('scan: with no sure game file, every file is still offered', lone.length === 1)
+    check('scan: mod tools are tools, games are not', ['PeacockPatcher.exe', 'Mod Manager.exe', 'ModOrganizer.exe', 'QuickSFV.EXE'].every(scanner.isHelperExe) && !['HITMAN3.exe', 'ModernWarfare.exe', 'Patchwork.exe'].some(scanner.isHelperExe))
+
+    // RPG Maker MV and MZ: a package.json beside the game file is NW.js, not someone's project.
+    put('Maker/Games/Small Story/Game.exe', fakeExe(['KERNEL32.dll'])); put('Maker/Games/Small Story/nw.dll'); put('Maker/Games/Small Story/package.json'); put('Maker/Games/Small Story/www/index.html')
+    put('Maker/Games/My Project/tool.exe', fakeExe(['KERNEL32.dll'])); put('Maker/Games/My Project/package.json')
+    const mk = scanner.scanFolder(path.join(root, 'Maker', 'Games'))
+    check('scan: an RPG Maker game is a game, a project folder is not', mk.length === 1 && mk[0].exe_name === 'Game.exe', JSON.stringify(mk.map(g => [g.name, g.exe_name])))
+
+    // A download's own files can carry another game's Steam id.
+    const idOf = (name, exe, more = {}) => ({ name, exe_name: exe, detected_type: 'Cracked', steam_app_id: '1', ...more })
+    check('scan: another game\'s Steam id is seen', scanner.isOtherGamesId(idOf('Quiet Garden', 'QuietGarden.exe'), 'Star Fleet Command II'))
+    check('scan: a codename, a shorter name or a launcher\'s game keeps its id',
+      !scanner.isOtherGamesId(idOf('P3R', 'P3R.exe'), 'Persona 3 Reload') && !scanner.isOtherGamesId(idOf('Nine Sols', 'NineSols.exe'), 'Nine Sols') &&
+      !scanner.isOtherGamesId(idOf('Khazan', 'BBQ-Win64-Shipping.exe'), 'The First Berserker: Khazan') && !scanner.isOtherGamesId(idOf('Quiet Garden', 'QuietGarden.exe'), null) &&
+      !scanner.isOtherGamesId(idOf('Quiet Garden', 'QuietGarden.exe', { detected_type: 'Steam' }), 'Star Fleet Command II'))
+
     // Same game?
     const same = scanner.sameGameFolder
     check('folder: the same one', same('C:\\Games\\Foo', 'c:/games/foo/'))
@@ -1907,6 +1968,19 @@ console.log('\ngame file check')
     there.add(G('smoke tool').toLowerCase())
     const tool = plan.planChanges(result('Smoke Tool', 'Smoke Tool', 'Smoke Wrong.exe', { extra: [{ exe_name: 'WorldBuilder.exe', dir: G('Smoke Tool'), tool: true }] }), rows[3], { exists })
     check('plan: a tool stored as the game gets a better file offered', tool.offer.exe?.from === 'WorldBuilder.exe' && tool.offer.exe.to === 'Smoke Wrong.exe' && !tool.auto.installed, JSON.stringify(tool))
+    // The file KoZo already watches is still in its folder: never swapped for another one.
+    there.add(G('smoke own').toLowerCase()); there.add(G('smoke own\\own.exe').toLowerCase())
+    const ownRow = { id: 6, name: 'Smoke Own', install_path: G('Smoke Own'), exe_name: 'Own.exe', is_archived: 0, is_installed: 1 }
+    const own = plan.planChanges(result('Smoke Own', 'Smoke Own', 'Other.exe'), ownRow, { exists })
+    check('plan: a game whose own file is still there keeps it', !own.offer.exe && !own.offer.folder, JSON.stringify(own))
+    // And one that was swapped for a tool gets the real file back, with the folder it is in.
+    const retail = G('Smoke Own\\Retail')
+    const swapped = plan.planChanges(result('Smoke Own', 'Smoke Own', 'Real.exe', { install_path: retail, exe_choices: [{ exe_name: 'Real.exe', dir: retail, rel: 'Retail', size: 1, tool: false, sure: true }] }),
+      { ...ownRow, exe_name: 'PeacockPatcher.exe' }, { exists })
+    check('plan: a mod tool stored as the game is offered the real file, in its folder', swapped.offer.exe?.to === 'Real.exe' && swapped.offer.folder?.to === retail, JSON.stringify(swapped))
+    there.add(G('smoke own\\launcher.exe').toLowerCase())
+    const viaLauncher = plan.planChanges(result('Smoke Own', 'Smoke Own', 'Real.exe', { extra: [{ exe_name: 'Launcher.exe', dir: G('Smoke Own'), sure: true }] }), { ...ownRow, exe_name: 'Launcher.exe' }, { exists })
+    check('plan: a launcher stored as the game is offered the game file', viaLauncher.offer.exe?.to === 'Real.exe', JSON.stringify(viaLauncher))
     const unsure = plan.planChanges(result('Smoke Tool', 'Smoke Tool', 'Smoke Wrong.exe', { exe_unsure: true }), rows[3], { exists })
     check('plan: an uncertain file is never offered', !unsure.offer.exe)
     there.add('c:\\games\\smoke tool\\start.bat')
@@ -2492,8 +2566,8 @@ function tidyTests() {
   const hk = require(path.join(__dirname, '..', 'electron', 'services', 'housekeeping.js'))
   check('installer: done once that version runs', hk.pendingIsDone(['KoZo-Setup-1.19.0.exe', 'update-info.json'], '1.19.0') && hk.pendingIsDone(['KoZo-Setup-1.9.0.exe'], '1.19.0'))
   check('installer: a newer one, one with no version, or none at all stays', !hk.pendingIsDone(['KoZo-Setup-1.20.0.exe'], '1.19.0') && !hk.pendingIsDone(['KoZo-Setup-1.19.0.exe', 'KoZo-Setup-1.20.0.exe'], '1.19.0') && !hk.pendingIsDone(['setup.exe'], '1.19.0') && !hk.pendingIsDone([], '1.19.0'))
-  const exe = 'C:\\Program Files\\KoZo\\KoZo.exe', link = { mine: exe.toUpperCase(), installers: exe, exe, osNotifications: false }
-  check('shortcut: only a second one for the same program goes', hk.isExtraShortcut(link) && !hk.isExtraShortcut({ ...link, installers: null }) && !hk.isExtraShortcut({ ...link, mine: 'D:\\KoZo\\KoZo.exe' }) && !hk.isExtraShortcut({ ...link, osNotifications: true }) && !hk.isExtraShortcut({ ...link, mine: null }))
+  const exe = 'C:\\Program Files\\KoZo\\KoZo.exe', link = { mine: exe.toUpperCase(), installers: exe, exe }
+  check('shortcut: only a second one for the same program goes', hk.isExtraShortcut(link) && !hk.isExtraShortcut({ ...link, installers: null }) && !hk.isExtraShortcut({ ...link, mine: 'D:\\KoZo\\KoZo.exe' }) && !hk.isExtraShortcut({ ...link, mine: null }))
 
   const base = tempDir('kozo-tempdir-test-')
   const dead = path.join(base, 'kozo-x-99999999-AbC123'), alive = path.join(base, `kozo-x-${process.ppid}-AbC123`), other = path.join(base, 'kozo-x-mine')
@@ -2502,17 +2576,79 @@ function tidyTests() {
   check('test folders: a finished run\'s is removed, a running one\'s and anything else stay', !fs.existsSync(dead) && fs.existsSync(alive) && fs.existsSync(other) && fs.existsSync(made))
 }
 
+// A game moved to another folder keeps its saves (services/gameMove.js).
+function gameMoveTests() {
+  const { moveOf, follow, followAll } = require('../electron/services/gameMove')
+  const steam = 'C:\\Steam\\steamapps\\common\\Celeste', d = 'D:\\SteamLibrary\\steamapps\\common\\Celeste'
+  const game = { install_path: d, moved_from: JSON.stringify([steam]) }
+  const at = (...have) => (p) => have.some(h => h.toLowerCase() === p.toLowerCase())
+  check('moved game: its save folder is followed', follow(steam + '\\Saves', game, at(d + '\\Saves')) === d + '\\Saves', follow(steam + '\\Saves', game, at(d + '\\Saves')))
+  check('moved game: the old folder gone and the new one not made yet, still the new place', follow(steam + '\\Saves', game, at()) === d + '\\Saves')
+  check('moved game: a copy left behind is still used while the new place has none', follow(steam + '\\Saves', game, at(steam + '\\Saves')) === steam + '\\Saves')
+  const docs = 'C:\\Users\\x\\Documents\\Celeste'
+  check('moved game: a save outside the game stays where it is', follow(docs, game, at()) === docs)
+  check('moved game: another game beside it is not touched', follow('C:\\Steam\\steamapps\\common\\Celeste 2\\Saves', game, at()) === 'C:\\Steam\\steamapps\\common\\Celeste 2\\Saves')
+  check('moved game: nothing for a game that never moved', follow(steam + '\\Saves', { install_path: d }, at()) === steam + '\\Saves')
+  check('moved game: another file of the same folder is no move', moveOf(steam, steam + '\\bin') === null && moveOf(steam + '\\bin', steam) === null)
+  const twice = { install_path: 'E:\\Games\\Celeste', moved_from: JSON.stringify([steam, d]) }
+  check('moved twice: from either old place', [steam, d].every(p => follow(p + '\\Saves', twice, at()) === 'E:\\Games\\Celeste\\Saves'))
+  const both = followAll([steam + '\\Saves', d + '\\Saves'], game, at(d + '\\Saves'))
+  check('moved game: two folders never become one', both[0] === steam + '\\Saves' && both[1] === d + '\\Saves', both.join())
+  check('moved game: a damaged note changes nothing', follow(steam + '\\Saves', { install_path: d, moved_from: '{oops' }, at()) === steam + '\\Saves')
+
+  // Steam's banner: the same picture at another size, or another one (steamApi.samePicture).
+  const { samePicture } = require('../electron/services/steamApi')
+  const pic = (v) => Buffer.alloc(32 * 10 * 4, v)
+  check('banner: a resized copy is the same picture, another one is not', samePicture(pic(100), pic(103)) && !samePicture(pic(100), pic(140)) && !samePicture(pic(100), null))
+}
+
+// Graphics off by itself (lib/gpuGuard.js).
+function gpuGuardTests() {
+  const g = require('../electron/lib/gpuGuard')
+  let asked = 0
+  const drv = (v) => () => { asked++; return v }
+  check('graphics: on when nothing is saved, and Windows is not asked', !g.decide(null, drv('1')).off && !g.decide({ acceleration: true }, drv('1')).off && asked === 0)
+  const old = g.decide({ acceleration: false }, drv('1.0'))
+  check('graphics: a switch turned off before stays off, with its driver noted', old.off && old.write.driver === '1.0' && old.write.acceleration === false)
+  check('graphics: off stays off with the same driver, and when Windows will not say', g.decide({ acceleration: false, driver: '1.0' }, drv('1.0')).off && g.decide({ acceleration: false, driver: '1.0' }, drv('')).off)
+  const again = g.decide({ acceleration: false, driver: '1.0' }, drv('2.0'))
+  check('graphics: a new driver gets a new try', !again.off && again.write.acceleration === true)
+  const gone = (o, e = {}) => g.isBroken({ type: 'GPU', reason: 'crashed', ...o }, { now: 100000, ...e })
+  check('graphics: only an end of its own counts', gone({}) && gone({ reason: 'abnormal-exit' }) && !gone({ reason: 'clean-exit' }) && !gone({ reason: 'killed' }) && !gone({ type: 'Utility' }) && !gone({}, { oursAt: 99000 }) && !gone({}, { quitting: true }))
+  check('graphics: the driver version is read from the registry', g.versionsIn('\r\n    DriverVersion    REG_SZ    32.0.11037.4004\r\n    DriverVersion    REG_SZ    31.0.1.2\r\n') === '31.0.1.2 32.0.11037.4004' && g.versionsIn(undefined) === '')
+}
+
+// The memory line in the log (lib/memoryLog.js): Task Manager's numbers, by what each process is.
+function memoryLogTests() {
+  const { summary } = require('../electron/lib/memoryLog')
+  const p = (pid, type, ws) => ({ pid, type, cpu: { percentCPUUsage: 0.5 }, memory: { workingSetSize: ws * 1024 } })
+  const all = [p(1, 'Browser', 200), p(2, 'GPU', 100), p(3, 'Tab', 150), p(4, 'Tab', 90), p(5, 'Utility', 40)]
+  const kb = new Map([[1, 50 * 1024], [2, 20 * 1024], [3, 60 * 1024], [4, 15 * 1024], [5, 5 * 1024], [9, 28 * 1024]])
+  const r = summary(all, kb, { windowPid: 3, overlayPid: 4, helperPid: 9 })
+  check('memory log: every part and the helper, added up', r.totalMb === 178 && r.backgroundMb === 50 && r.graphicsMb === 20 && r.windowMb === 60 && r.overlayMb === 15 && r.servicesMb === 5 && r.helperMb === 28 && r.cpuPercent === 2.5 && !r.note, JSON.stringify(r))
+  const old = summary(all, null, { windowPid: 3 })
+  check('memory log: without Windows\' answer it says the number is higher', old.totalMb === 580 && /higher than Task Manager/.test(old.note), JSON.stringify(old))
+}
+
 function gpuTrimTests() {
-  const { shouldTrim, retryIn, MIN_GAP_MS } = require(path.join(__dirname, '..', 'electron', 'services', 'gpuTrim.js'))
-  const base = { now: 10 * MIN_GAP_MS, lastAt: 0, windowShown: false, sessionActive: false, compositing: 'enabled', mb: 300 }
+  const { shouldTrim, retryIn, held: stillHeld, ended, FORGIVE_MS } = require(path.join(__dirname, '..', 'electron', 'services', 'gpuTrim.js'))
+  const base = { now: 100 * FORGIVE_MS, ends: { count: 0, at: 0 }, windowShown: false, sessionActive: false, compositing: 'enabled', mb: 300 }
   check('gpuTrim: frees a big graphics process with nothing on screen', shouldTrim(base) === true)
   check('gpuTrim: never with a window on screen', shouldTrim({ ...base, windowShown: true }) === false)
   check('gpuTrim: never during a game', shouldTrim({ ...base, sessionActive: true }) === false)
   check('gpuTrim: as a game starts, before the overlay is up, but not with a window on screen', shouldTrim({ ...base, sessionActive: true, starting: true }) === true && shouldTrim({ ...base, starting: true, windowShown: true }) === false)
-  check('gpuTrim: at most once every 2 hours', shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS + 60000 }) === false && shouldTrim({ ...base, lastAt: base.now - MIN_GAP_MS }) === true)
-  check('gpuTrim: looks again when the 2 hours are over, only when they are what held it back', retryIn({ ...base, lastAt: base.now - MIN_GAP_MS + 60000 }) === 60000 && retryIn(base) === 0 && retryIn({ ...base, mb: 40, lastAt: base.now - 1000 }) === 0 && retryIn({ ...base, windowShown: true, lastAt: base.now - 1000 }) === 0)
+  const justNow = (count, ago) => ({ count, at: base.now - ago })
+  check('gpuTrim: two in a row, never the third that turns the graphics card off', shouldTrim({ ...base, ends: justNow(1, 1000) }) === true && shouldTrim({ ...base, ends: justNow(2, 1000) }) === false)
+  check('gpuTrim: waits longer than the 5 minutes Chromium needs to forgive one', FORGIVE_MS > 5 * 60000 && shouldTrim({ ...base, ends: justNow(2, FORGIVE_MS - 1) }) === false && shouldTrim({ ...base, ends: justNow(2, FORGIVE_MS) }) === true)
+  check('gpuTrim: as a game starts it leaves two spare', shouldTrim({ ...base, starting: true, sessionActive: true, ends: justNow(1, 1000) }) === false)
+  check('gpuTrim: counts like Chromium does', stillHeld(ended(ended({ count: 0, at: 0 }, 1000), 2000), 3000) === 2 && ended({ count: 2, at: 0 }, FORGIVE_MS).count === 2 && stillHeld({ count: 2, at: 0 }, 5 * FORGIVE_MS) === 0)
+  check('gpuTrim: looks again when one is forgiven, only if that is what held it back', retryIn({ ...base, ends: justNow(2, 60000) }) === FORGIVE_MS - 60000 && retryIn(base) === 0 && retryIn({ ...base, mb: 40, ends: justNow(2, 1000) }) === 0 && retryIn({ ...base, windowShown: true, ends: justNow(2, 1000) }) === 0)
   check('gpuTrim: leaves a small process alone (a fresh one holds 20 to 30 MB)', shouldTrim({ ...base, mb: 40 }) === false && shouldTrim({ ...base, mb: 77 }) === true)
   check('gpuTrim: frees what a first evening leaves (141 MB stayed in the tray)', shouldTrim({ ...base, mb: 128 }) === true)
+  const { shouldRelease } = require(path.join(__dirname, '..', 'electron', 'lib', 'trayMemory.js'))
+  const MB = 1048576, held = { windowGone: true, sessionActive: false, used: 30 * MB, lastAfter: 14 * MB }
+  check('tray memory: let go again when work in the tray read something back, never with a window or in a game',
+    shouldRelease(held) && shouldRelease({ ...held, lastAfter: 0 }) && !shouldRelease({ ...held, used: 15 * MB }) && !shouldRelease({ ...held, windowGone: false }) && !shouldRelease({ ...held, sessionActive: true }))
   check('gpuTrim: never when drawing without the graphics card', shouldTrim({ ...base, compositing: 'disabled_software' }) === false && shouldTrim({ ...base, compositing: undefined }) === false)
 }
 
@@ -2641,6 +2777,8 @@ function roundFiveTests() {
   check('probe: the B-held rule is in the probe (B alone, KoZo in front, not while recording)', /b == PAD_B/.test(require('fs').readFileSync(path.join(__dirname, '..', 'electron', 'services', 'desktopProbe.js'), 'utf8')) && /fpid == \(uint\)parentPid\) Emit\("BACK"\)/.test(require('fs').readFileSync(path.join(__dirname, '..', 'electron', 'services', 'desktopProbe.js'), 'utf8')))
   check('probe: a session process exiting', probe.parseLine('X\t4242')?.kind === 'exit' && probe.parseLine('X\t4242').pid === 4242)
   check('probe: controller slots and the wake combo', probe.parseLine('P+0')?.connected === true && probe.parseLine('P-3')?.slot === 3 && probe.parseLine('P-3')?.connected === false && probe.parseLine('WAKE')?.kind === 'WAKE')
+  const mem = probe.parseLine('MEM\t10:2048\t11:512\tx:9')
+  check('probe: memory per process', mem?.kind === 'memory' && mem.kb.get(10) === 2048 && mem.kb.get(11) === 512 && mem.kb.size === 2)
   check('probe: anything else is nothing', probe.parseLine('X\tabc') === null && probe.parseLine('') === null && probe.parseLine('Z\t1') === null)
   check('probe: one compiled loop that reads stdin and waits on handles', /OpenStandardInput/.test(probe.PS_SCRIPT) && /WaitForSingleObject/.test(probe.PS_SCRIPT) && /CreateToolhelp32Snapshot/.test(probe.PS_SCRIPT) && !/Get-Process -Id \$front/.test(probe.PS_SCRIPT))
 
@@ -2649,11 +2787,6 @@ function roundFiveTests() {
   check('controller: the built-in combos', cwk.comboMask('guide') === 0x0400 && cwk.comboMask('viewmenu') === 0x0030 && cwk.comboMask('lbrbmenu') === 0x0310)
   check('controller: a recorded combo needs two buttons', cwk.comboMask('custom:4352') === 4352 && cwk.comboMask('custom:4096') === 0 && cwk.comboMask('custom:abc') === 0 && cwk.comboMask('nonsense') === 0)
 
-  // Which way news goes (services/notifications.js).
-  const notes = fresh('services/notifications.js')
-  const way = (o) => notes.route({ packaged: true, supported: true, enabled: true, sessionActive: false, ...o })
-  check('notify: a Windows notification with no game running', way({}) === 'os')
-  check('notify: the overlay during a game, in a dev build, or with it off', way({ sessionActive: true }) === 'overlay' && way({ packaged: false }) === 'overlay' && way({ enabled: false }) === 'overlay' && way({ supported: false }) === 'overlay' && way({ packaged: false, devOverride: true }) === 'os')
   {
     const bw = require('../electron/lib/busyWork')
     let ran = 0
@@ -2665,7 +2798,6 @@ function roundFiveTests() {
     let now = 0; bw.whenFree(() => now++)
     check('busy work: an update waits until every job is done, then runs once', during === 'downloading your game saves' && afterOne === 0 && ran === 1 && now === 1 && bw.current() === null)
   }
-  check("notify: KoZo's own message unless Windows' is switched on", !notes.osWanted(null) && !notes.osWanted('') && !notes.osWanted('0') && notes.osWanted('1'))
 
   // Release dates (services/releaseWatch.js).
   const rw = fresh('services/releaseWatch.js')
@@ -2960,8 +3092,8 @@ async function settingsSearchTests() {
   const { pathToFileURL } = require('url')
   const ss = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'lib', 'settingsSearch.js')).href)
   const first = (q) => ss.searchSettings(q)[0]?.id
-  check('settings search: everyday words find the setting', first('dark mode') === 'theme' && first('afk') === 'idle' && first('wallpaper') === 'background' && first('gpu') === 'graphics' && first('qr') === 'phone')
-  check('settings search: typos still find it', first('contoller') === 'controller' && first('notfication') === 'notifications' && first('categry') === 'groups' && first('achievments') === 'ach-files' && first('idel') === 'idle')
+  check('settings search: everyday words find the setting', first('dark mode') === 'theme' && first('afk') === 'idle' && first('wallpaper') === 'background' && first('qr') === 'phone')
+  check('settings search: typos still find it', first('contoller') === 'controller' && first('categry') === 'groups' && first('idel') === 'idle')
   check('settings search: filler words are ignored', first('how do I change the theme') === 'theme' && first('where is my backup') === 'auto-backup')
   check('settings search: a typo match never shows beside real ones', !ss.searchSettings('scale').some(r => r.id === 'notifications') && !ss.searchSettings('startup').some(r => r.id === 'game-start'))
   check('settings search: nothing for nonsense or nothing typed', ss.searchSettings('zzzz').length === 0 && ss.searchSettings('  ').length === 0)
@@ -3100,6 +3232,7 @@ function saveLocationTests() {
     // Naruto: KoZo's backup folder must never be a game's save.
     const roots = [path.resolve('C:/Users/X/Documents/Kozo/Kozo Saves/Kozo').toLowerCase()]
     check('saves: a folder inside KoZo\'s backups is never a save', sd.insideBackups('C:/Users/X/Documents/Kozo/Kozo Saves/Kozo/saves/NARUTO', roots) && !sd.insideBackups('C:/Users/X/Documents/NARUTO', roots))
+    check('saves: nor a backup folder KoZo used before', sd.insideBackups('C:/Users/X/Documents/Kozo/Kozo Saves/Kozo/saves/NARUTO', []) && sd.insideBackups('E:/KoZo Backup/Saves/Celeste', []) && !sd.insideBackups('C:/Users/X/Documents/Kozo/CRIMSON', []) && !sd.insideBackups('C:/Games/Kozo Savestate', []))
   } finally {
     for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
     try { fs.rmSync(base, { recursive: true, force: true }) } catch {}
@@ -3230,6 +3363,30 @@ async function priceHistoryTests() {
   const { pathToFileURL } = require('url')
   const lib = (f) => import(pathToFileURL(path.join(__dirname, '..', 'src', 'lib', f)).href)
   // Your year's numbers and its wall of posters.
+  // Big Picture's shelf slide: a frame's time can be from just before the slide started, and the
+  // first frame then went up to 22 px the wrong way.
+  {
+    const { smoothScroll } = await lib('smoothScroll.js')
+    const had = ['document', 'requestAnimationFrame', 'cancelAnimationFrame'].map(k => [k, globalThis[k]])
+    let frame = null
+    try {
+      globalThis.document = { documentElement: { dataset: { motion: 'soft' } } }
+      globalThis.requestAnimationFrame = (fn) => { frame = fn; return 1 }
+      globalThis.cancelAnimationFrame = () => {}
+      const el = { scrollTop: 1000, scrollLeft: 0, scrollHeight: 6000, clientHeight: 600, scrollWidth: 900, clientWidth: 900 }
+      smoothScroll(el, { top: 1600 })
+      const start = performance.now()
+      frame(start - 16)
+      check('Big Picture slide: the first frame never goes the wrong way', el.scrollTop === 1000, el.scrollTop)
+      frame(start + 100)
+      const mid = el.scrollTop
+      frame(start + 1000)
+      check('Big Picture slide: it moves in steps and ends on the shelf', mid > 1000 && mid < 1600 && el.scrollTop === 1600, mid + ' ' + el.scrollTop)
+      globalThis.document.documentElement.dataset.motion = 'off'
+      smoothScroll(el, { top: 400 })
+      check('Big Picture slide: with Animations off it jumps', el.scrollTop === 400, el.scrollTop)
+    } finally { for (const [k, v] of had) { if (v === undefined) delete globalThis[k]; else globalThis[k] = v } }
+  }
   const { statsOf, wallGames, wallPlan } = await lib('yearCard.js')
   const yd = { games: 2, sessions: 1, days: 1, streak: 1, achievements: 0, finished: [{ id: 1 }, { id: null, list_id: 1 }], topGames: [{ id: 1 }, { id: 2 }], monthGames: [[{ id: 2 }, { id: 3 }], []] }
   check('year: numbers worth saying only', statsOf(yd).map(x => `${x.value} ${x.label}`).join(', ') === '2 games, 1 session, 1 day played, 2 games finished', JSON.stringify(statsOf(yd)))
@@ -3396,6 +3553,9 @@ function siteCounterTests() {
   xpRuleTests()
   settingsPathTests()
   gpuTrimTests()
+  gameMoveTests()
+  memoryLogTests()
+  gpuGuardTests()
   stallCatcherTests()
   storageTests()
   crackSaveTests()

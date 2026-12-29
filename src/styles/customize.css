@@ -188,10 +188,6 @@
   --card-hover-glow: 0 12px 26px -10px color-mix(in srgb, var(--a) 40%, rgba(15, 18, 30, 0.35));
 }
 
-/* ── Layout ─────────────────────────────────────────────────────────── */
-:root[data-sidebar-side="right"] .app-layout { flex-direction: row-reverse; }
-:root[data-page-width="centered"] .app-main { padding-inline: max(0px, calc((100% - 1400px) / 2)); }
-
 /* ── Scrollbars ─────────────────────────────────────────────────────── */
 
 /* ── Ambient: a slow accent glow drifting behind the app ────────────── */

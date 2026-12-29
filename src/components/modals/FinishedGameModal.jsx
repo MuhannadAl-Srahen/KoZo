@@ -21,7 +21,7 @@ export default function FinishedGameModal({ g, onClose, onChanged }) {
   const [launchError, setLaunchError] = useState(null)
 
   const cover = g.banner_local_path ? fileUrl(g.banner_local_path, g.banner_rev) : (g.list_banner || g.banner_url || null)
-  const localHero = g.hero_local_path ? fileUrl(g.hero_local_path) : null
+  const localHero = g.hero_local_path ? fileUrl(g.hero_local_path, g.banner_rev) : null
 
   // No hero on disk: ask Steam for the wide art (cached in the main process).
   useEffect(() => {

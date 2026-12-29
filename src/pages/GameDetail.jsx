@@ -669,7 +669,7 @@ export default function GameDetail() {
     setProgressOffer(null)
     if (!quiet) {
       setInfo({ variant: 'success', title: 'Progress brought over',
-        message: `Your progress from ${formatDateTime(offer.createdAt)} is in the game's new save folder. What was there before is kept as a restore point.` })
+        message: `Your progress from ${formatDateTime(offer.createdAt)} is in the game's new save folder. What was there before is kept in its older backups.` })
     }
     return true
   }

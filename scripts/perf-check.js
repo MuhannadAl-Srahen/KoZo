@@ -467,7 +467,7 @@ app.whenReady().then(async () => {
 
   // PERF_TRAY=1 (with PERF_REAL=1 PERF_CACHES=1 for your own library): memory as Task Manager
   // shows it (each process's private working set), with the window open, then in the tray:
-  // KoZo unloads the window 60 s after it is hidden and may end the graphics process 30 s
+  // KoZo unloads the window 8 s after it is hidden and may end the graphics process 3 s
   // later (gpuTrim). PERF_TRAY_SEC: how long it stays in the tray (default 150).
   if (process.env.PERF_TRAY === '1') {
     const { execFile } = require('child_process')
@@ -507,7 +507,7 @@ app.whenReady().then(async () => {
     where = 'tray'
     win.hide()
     await sleep(30000)
-    await mem('Closed to the tray, 30 s later (window still loaded)')
+    await mem('Closed to the tray, 30 s later')
     await sleep(Math.max(0, (Number(process.env.PERF_TRAY_SEC) || 150) * 1000 - 30000))
     await mem(`In the tray, ${Number(process.env.PERF_TRAY_SEC) || 150} s later (window unloaded)`)
     // Back from the tray, then an overlay message: each with its stalls (issue #55: freezes as

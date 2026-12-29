@@ -1,6 +1,6 @@
 // Settings search (the maker: "put a smart search in the settings"). Pure: the list of every
 // setting, where it lives, and the words people may use for it, plus a matcher that forgives
-// typos ("notfication", "contoller") and ignores filler words ("how do I change the theme").
+// typos ("wallpapr", "contoller") and ignores filler words ("how do I change the theme").
 // Settings.jsx shows the answers and finds the setting on the page by its heading text (`find`);
 // QuickSearch (Ctrl+K) offers the same answers.
 
@@ -12,12 +12,9 @@ export const SETTINGS_TABS = {
 // `find`: the text of the heading, row or button that shows it (defaults to the title).
 // `more`: inside that tab's More options.
 export const SETTINGS_INDEX = [
-  { id: 'startup', tab: 'general', title: 'Launch on startup', keys: 'windows boot start automatically login autostart open' },
+  { id: 'startup', tab: 'general', title: 'Launch on startup', keys: 'windows boot start automatically login autostart open tray minimized background' },
   { id: 'game-start', tab: 'general', title: 'Hide KoZo in the tray when a game starts', keys: 'minimize minimise hide tray play launch taskbar memory' },
-  { id: 'notifications', tab: 'general', title: 'Notifications', keys: 'windows notify alert alerts toast action center release sale price popup test' },
   { id: 'suggestions', tab: 'general', title: 'Suggestions in the corner', keys: 'suggest hints tips plan next dropped remove carry stale card ask' },
-  { id: 'start-minimized', tab: 'general', title: 'Start minimized to tray', more: true, keys: 'tray hidden background quiet boot' },
-  { id: 'graphics', tab: 'general', title: 'Graphics acceleration', more: true, keys: 'gpu hardware driver amd crash timeout performance' },
 
   { id: 'theme', tab: 'appearance', title: 'Theme', keys: 'dark light mode night black oled midnight slate nord forest windows background custom tint' },
   { id: 'background-color', tab: 'appearance', title: 'Background color', keys: 'colour custom theme dark light' },
@@ -32,13 +29,9 @@ export const SETTINGS_INDEX = [
   { id: 'share', tab: 'appearance', title: 'Share your look', more: true, keys: 'code export import copy friend' },
   { id: 'reset', tab: 'appearance', title: 'Reset appearance', find: 'Reset appearance', keys: 'default restore undo' },
 
-  { id: 'sidebar', tab: 'layout', title: 'Sidebar', keys: 'menu nav navigation style slim rail icons' },
-  { id: 'groups', tab: 'layout', title: 'Groups and tabs', keys: 'sidebar category categories group rename hide reorder order drag tabs menu' },
+  { id: 'groups', tab: 'layout', title: 'Sidebar', keys: 'nav navigation category categories group rename hide reorder order drag tabs menu' },
   { id: 'start-page', tab: 'layout', title: 'Start page', keys: 'open home first page opens' },
-  { id: 'sidebar-side', tab: 'layout', title: 'Sidebar side and width', more: true, keys: 'left right wide narrow width' },
-  { id: 'page-width', tab: 'layout', title: 'Page width', more: true, keys: 'centered full window wide' },
-  { id: 'list-window', tab: 'layout', title: 'Game List window', more: true, keys: 'edit tab overview status play plan' },
-  { id: 'show-hide', tab: 'layout', title: 'Show or hide', more: true, keys: 'hidden removed tab upcoming banner library' },
+  { id: 'show-hide', tab: 'layout', title: 'Show or hide', keys: 'hidden removed tab upcoming banner library' },
 
   { id: 'keyboard', tab: 'shortcuts', title: 'Keyboard and mouse', keys: 'keys hotkey hotkeys shortcut ctrl alt keyboard' },
   { id: 'controller', tab: 'shortcuts', title: 'Controller', keys: 'gamepad xbox playstation joystick wake combo button pad hold b back to game return hide minimize' },
@@ -47,7 +40,6 @@ export const SETTINGS_INDEX = [
   { id: 'away', tab: 'tracking', title: 'When you switch to another app', keys: 'alt tab background focus second monitor away' },
   { id: 'break', tab: 'tracking', title: 'Break reminder', keys: 'rest pause hours reminder' },
   { id: 'scan', tab: 'tracking', title: 'Scan PC for games', keys: 'folders find detect add games search scan installed' },
-  { id: 'ach-files', tab: 'tracking', title: 'Achievement data on this PC', more: true, keys: 'emulator goldberg achievements found missing games' },
 
   { id: 'steam', tab: 'accounts', title: 'Steam', keys: 'account sign in login steam id connect' },
   { id: 'steam-accounts', tab: 'accounts', title: 'Steam accounts', find: 'Steam', keys: 'shared rented mine account family' },

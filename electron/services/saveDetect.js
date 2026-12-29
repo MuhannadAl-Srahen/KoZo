@@ -158,9 +158,12 @@ function backupFolders() {
   try { out.push(path.resolve(require('./saveBackup').rootPath()).toLowerCase()) } catch {}
   return out
 }
+// A backup folder KoZo used before (Documents\Kozo Saves, an older install's KoZo Backup) counts too:
+// only the one in use was known, and the maker's Naruto listed the old one as its save again.
+const OWN_FOLDER = /[\\/]kozo (saves|backup)([\\/]|$)/i
 function insideBackups(p, roots = backupFolders()) {
   const k = path.resolve(String(p || '')).toLowerCase()
-  return roots.some(r => k === r || k.startsWith(r + path.sep))
+  return OWN_FOLDER.test(k) || roots.some(r => k === r || k.startsWith(r + path.sep))
 }
 
 // Everything known for a game, newest knowledge first. Paths that exist only.
@@ -220,8 +223,7 @@ async function changedFiles(game, from, to, { maxMs = 15000, maxEntries = 80000 
   const started = Date.now()
   let seen = 0
   const out = []
-  let backupRoot = null
-  try { backupRoot = path.resolve(require('./saveBackup').rootPath()).toLowerCase() } catch {}
+  const roots = backupFolders()
   const breathe = require('../lib/yieldEvery').yieldEvery()
   for (const root of saveRoots(game)) {
     const walk = async (dir, rel, depth) => {
@@ -233,7 +235,7 @@ async function changedFiles(game, from, to, { maxMs = 15000, maxEntries = 80000 
         if (++seen > maxEntries) break
         const abs = path.join(dir, e.name)
         if (depth === 0 && SKIP_TOP.has(e.name.toLowerCase())) continue
-        if (backupRoot && abs.toLowerCase().startsWith(backupRoot)) continue
+        if (e.isDirectory() && insideBackups(abs, roots)) continue
         const r = rel ? `${rel}/${e.name}` : e.name
         if (e.isDirectory()) { if (!JUNK_DIRS.test(r)) await walk(abs, r, depth + 1) }
         else if (e.isFile() && !JUNK_EXT.test(e.name)) files.push({ abs, r })
@@ -395,4 +397,4 @@ function confirmAll({ onlyDue = false } = {}) {
   return confirmingAll
 }
 
-module.exports = { unrealProjectNames, unrealSaveDirs, insideBackups, saveBytes, detect, emulatorDirs, steamCloudDirs, confirmFor, confirmAll, learnFromSession, changedFiles, pickChangedFolders, isJunk, onlySaves, JUNK_RULES }
+module.exports = { unrealProjectNames, unrealSaveDirs, insideBackups, backupFolders, saveBytes, detect, emulatorDirs, steamCloudDirs, confirmFor, confirmAll, learnFromSession, changedFiles, pickChangedFolders, isJunk, onlySaves, JUNK_RULES }

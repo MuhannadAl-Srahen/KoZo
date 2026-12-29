@@ -13,6 +13,8 @@ function nameKey(name) {
   return t.replace(/[^\p{L}\p{N}]/gu, '') || t.trim()
 }
 const appKey = (v) => (v == null || v === '' ? null : String(v))
+// One new game or list row in a question, so its tick finds it again when the answer comes.
+const rowKey = (row) => `${appKey(row.steam_app_id) || ''}:${nameKey(row.name)}`
 const isEmpty = (v) => v == null || v === ''
 const timeOf = (iso) => { const t = new Date(iso).getTime(); return Number.isFinite(t) ? t : null }
 const earlier = (a, b) => { const x = timeOf(a), y = timeOf(b); return x == null ? b : y == null || x <= y ? a : b }
@@ -41,18 +43,28 @@ function makeIndex() {
 
 // Pure: what adding `backups` to `local` would do. backups: payloads from autoBackup, newest
 // first. local: this PC's tables (readLocal). Returns the rows to write, with negative ids
-// standing for rows that don't exist yet, and the counts the questions show.
-function planMerge(backups, local, { list: wantList = true, library: wantLibrary = true, exists = () => false } = {}) {
+// standing for rows that don't exist yet, and the counts the questions show, with every new game
+// by name (`items`: the maker, "if I remove like 30 games, how can I know their names?").
+// removed: what the player removed here, left out (or only marked, with markRemoved).
+// pick: { list, library } Sets of item keys: of the new ones, only those come in.
+function planMerge(backups, local, { list: wantList = true, library: wantLibrary = true, removed = null, markRemoved = false, pick = null, exists = () => false } = {}) {
   let nextTemp = -1
   const temp = () => nextTemp--
   const plan = {
     newGames: [], gameChanges: new Map(), newSessions: [], newAchievements: [], newUnlocks: [], unlockChanges: [],
     newList: [], listChanges: new Map(),
-    counts: { list: { total: 0, fresh: 0, names: [] }, library: { total: 0, fresh: 0, sessions: 0, seconds: 0, unlocks: 0, names: [] } },
+    counts: { list: { total: 0, fresh: 0, items: [] }, library: { total: 0, fresh: 0, sessions: 0, seconds: 0, unlocks: 0, items: [] } },
   }
-  // A few of the new names, so a question can say what it brings (the maker: "be more
-  // descriptive"), not only how many.
-  const sample = (list, name) => { if (list.length < 3 && name && !list.includes(name)) list.push(name) }
+
+  const goneGames = makeIndex(), goneList = makeIndex()
+  for (const r of removed || []) (r.kind === 'library' ? goneGames : goneList).add(r)
+  // Is this new row left out? A picked one never is, even when it was removed here once.
+  const leftOut = (kind, row, hidden = false) => {
+    const picked = pick?.[kind]
+    if (picked && !hidden) return !picked.has(rowKey(row))
+    return !!(kind === 'library' ? goneGames : goneList).find(row) && !(markRemoved && !hidden)
+  }
+  const item = (kind, row, more) => ({ key: rowKey(row), name: row.name, steam_app_id: row.steam_app_id ?? null, removed: !!(kind === 'library' ? goneGames : goneList).find(row), ...more })
 
   const games = makeIndex()
   for (const g of local.games || []) games.add({ ...g })
@@ -78,12 +90,13 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
   }
 
   const touchedGames = new Map(), touchedRows = new Set()
-  const shownGames = new Set(), shownFresh = new Set()
+  const shownGames = new Set()
+  const itemOf = new Map()   // a new game's id -> its line in the Library question
 
   for (const b of backups) {
     const gameIds = new Map()     // this backup's id -> this PC's
     const madeHere = new Set()    // games this backup creates: its playtime already counts their sessions
-    const sessionIds = new Map(), achIds = new Map()
+    const sessionIds = new Map(), achIds = new Map(), achGame = new Map()
 
     for (const g of b.games || []) {
       if (!g?.name) continue
@@ -95,18 +108,23 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
           }
         }
       } else if (wantLibrary) {
+        if (leftOut('library', g, !!g.is_archived)) { if (pick?.library) goneGames.add(g); continue }
         const installed = !!g.is_installed && !!g.install_path && exists(g.install_path)
         mine = {
           ...g, id: temp(),
           // Pictures and save folders are that PC's. Art comes back by itself, and saves are found again here.
-          banner_local_path: null, hero_local_path: null, save_paths: null,
+          banner_local_path: null, hero_local_path: null, save_paths: null, moved_from: null,
           is_installed: installed ? 1 : 0,
           exe_name: g.exe_name ?? '', source: g.source || 'manual',
         }
         games.add(mine)
         plan.newGames.push(mine)
         madeHere.add(mine.id)
-        if (!g.is_archived) { shownFresh.add(mine.id); sample(plan.counts.library.names, g.name) }
+        if (!g.is_archived) {
+          const line = item('library', g, { played: Number(g.total_playtime_seconds) || 0, seconds: 0, sessions: 0, unlocks: 0 })
+          itemOf.set(mine.id, line)
+          plan.counts.library.items.push(line)
+        }
       } else continue
       gameIds.set(g.id, mine.id)
       if (wantLibrary) {
@@ -128,6 +146,7 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
         sessionIds.set(s.id, id)
         plan.counts.library.sessions++
         plan.counts.library.seconds += secs
+        if (itemOf.has(gid)) { itemOf.get(gid).sessions++; itemOf.get(gid).seconds += secs }
         if (!madeHere.has(gid)) {
           const mine = touchedGames.get(gid)
           setGame(mine, 'total_playtime_seconds', (Number(mine.total_playtime_seconds) || 0) + secs)
@@ -147,6 +166,7 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
           plan.newAchievements.push({ ...a, id, game_id: gid, display_name: a.display_name || a.steam_api_name })
         }
         achIds.set(a.id, id)
+        achGame.set(a.id, gid)
       }
 
       for (const u of b.achievement_unlocks || []) {
@@ -159,6 +179,8 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
           unlocksSeen.set(aid, row)
           plan.newUnlocks.push(row)
           plan.counts.library.unlocks++
+          const line = itemOf.get(achGame.get(u.achievement_id))
+          if (line) line.unlocks++
         } else if (u.unlocked_at && (!have.unlocked_at || (timeOf(u.unlocked_at) ?? Infinity) < (timeOf(have.unlocked_at) ?? Infinity))) {
           have.unlocked_at = u.unlocked_at
           have.session_id = sid
@@ -191,6 +213,8 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
           rowsByGame.set(mine.game_id, mine)
         }
         if (wantList) touchedRows.add(mine.id)
+      } else if (!(gid != null && madeHere.has(gid)) && leftOut('list', r)) {
+        continue
       } else {
         const row = {
           ...r, id: temp(), game_id: gid ?? games.find(r)?.id ?? null,
@@ -198,14 +222,14 @@ function planMerge(backups, local, { list: wantList = true, library: wantLibrary
         }
         addRow(row)
         plan.newList.push(row)
-        if (wantList) { touchedRows.add(row.id); plan.counts.list.fresh++; sample(plan.counts.list.names, r.name) }
+        if (wantList) { touchedRows.add(row.id); plan.counts.list.items.push(item('list', r, { status: row.status })) }
       }
     }
   }
 
   plan.counts.list.total = touchedRows.size
   plan.counts.library.total = shownGames.size
-  plan.counts.library.fresh = shownFresh.size
+  for (const c of Object.values(plan.counts)) c.fresh = c.items.length
   return plan
 }
 
@@ -271,15 +295,29 @@ function merge(backups, choices) {
 }
 
 // What each question can offer, without writing anything.
-function counts(backups) {
+function counts(backups, removed = null, markRemoved = false) {
   const db = require('../db/database').getDb()
-  return planMerge(backups, readLocal(db), { list: true, library: true, exists: fs.existsSync }).counts
+  return planMerge(backups, readLocal(db), { list: true, library: true, removed, markRemoved, exists: fs.existsSync }).counts
 }
 
 function isEmptyHere() {
   const db = require('../db/database').getDb()
   return db.prepare('SELECT COUNT(*) c FROM games').get().c === 0 && db.prepare('SELECT COUNT(*) c FROM game_list').get().c === 0
 }
+
+// Games and Game List rows the player removed on this PC. null on an empty one: there a backup is
+// wanted whole.
+function removedHere() {
+  return isEmptyHere() ? null : require('../db/database').getDb().prepare("SELECT kind, name, steam_app_id FROM removed_here WHERE kind IN ('list', 'library')").all()
+}
+// Left unticked, or answered with No: not offered again by itself. Backups > Get everything back
+// still shows them. kind: list / library / save (a backup folder's name).
+function leave(kind, items) {
+  const db = require('../db/database').getDb(), at = new Date().toISOString()
+  const put = db.prepare('INSERT OR REPLACE INTO removed_here (kind, name, steam_app_id, at) VALUES (?, ?, ?, ?)')
+  db.transaction(() => { for (const i of items) put.run(kind, i.name, appKey(i.steam_app_id) || '', at) })()
+}
+const leftSaves = () => new Set(require('../db/database').getDb().prepare("SELECT name FROM removed_here WHERE kind = 'save'").all().map(r => r.name))
 
 // Pure: game name (as a backup folder has it) -> this PC's game id, or null. The backups
 // know its Steam id, so another spelling of the name still finds it.
@@ -307,4 +345,4 @@ function newsSince(now, seen) {
 }
 
 module.exports = {
-  newsSince, nameKey, planMerge, planIsEmpty, readLocal, applyPlan, merge, counts, isEmptyHere, gameResolver }
+  newsSince, removedHere, leave, leftSaves, nameKey, planMerge, planIsEmpty, readLocal, applyPlan, merge, counts, isEmptyHere, gameResolver }

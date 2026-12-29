@@ -14,7 +14,7 @@
 // wrong file is worse than none), and the user's own pick always wins.
 
 const path = require('path')
-const { sameGameFolder, isHelperExe } = require('./pcScanner')
+const { sameGameFolder, isHelperExe, isLauncherExe } = require('./pcScanner')
 const { nameKey } = require('./steamGridDb')
 
 const low = (s) => String(s || '').toLowerCase()
@@ -83,11 +83,15 @@ function planChanges(result, row, { exists = () => false, driveGone = () => fals
   const pickOk = hasGame && !!result.exe_name && !result.exe_unsure && !result.launch_uri && !isHelperExe(result.exe_name)
   const keepsLauncher = !!row.launch_file && exists(row.launch_file)
   if (pickOk && !keepsLauncher && low(result.exe_name) !== rowExe && !auto.folder?.exe) {
-    const rowIsTool = !!rowExe && isHelperExe(row.exe_name)
-    if (!rowExe || PLACEHOLDER_EXE.test(row.exe_name) || !rowChoice || (rowIsTool && pick?.sure)) {
+    // A launcher too: it closes once the game is up, so no time is ever counted.
+    const rowIsTool = !!rowExe && (isHelperExe(row.exe_name) || (isLauncherExe(row.exe_name) && !isLauncherExe(result.exe_name)))
+    // Its own file still in its folder is right, though the scan didn't list it: from HITMAN's mod
+    // folder the scan offered PeacockPatcher.exe over the real file, and the update broke its tracking.
+    if (!rowExe || PLACEHOLDER_EXE.test(row.exe_name) || (!rowChoice && !fileAtRow) || (rowIsTool && pick?.sure)) {
       offer.exe = { from: row.exe_name || '', to: result.exe_name, dir: pick?.dir || result.install_path }
       // A game without a launcher lives where its file is.
       if (fromFiles && offer.folder) offer.folder.to = offer.exe.dir
+      else if (fromFiles && folderThere && low(offer.exe.dir) !== low(row.install_path)) offer.folder = { from: row.install_path, to: offer.exe.dir }
     }
   }
   return { auto, offer }

@@ -5,7 +5,7 @@ import {
   IconArrowLeft, IconLoader2, IconCheck, IconHistory, IconDeviceGamepad2, IconHeart, IconExternalLink, IconInfoCircle,
   IconAdjustments, IconDots,
 } from '@tabler/icons-react'
-import { fileUrl, formatPlaytime, timeAgo, parseGenres, formatDateTime } from '../lib/utils'
+import { formatPlaytime, timeAgo, parseGenres, formatDateTime } from '../lib/utils'
 import GeneratedCover from '../components/ui/GeneratedCover'
 import HoneycombLogo from '../components/ui/HoneycombLogo'
 import ContextMenu from '../components/ui/ContextMenu'
@@ -16,7 +16,7 @@ import AchImg from '../components/ui/AchImg'
 import { ratingColor } from '../components/ui/RatingPicker'
 import { setZoomLock, useAppearance, DEFAULT_BIG_PICTURE } from '../context/AppearanceContext'
 import BigPictureCustomize from '../components/bigpicture/BigPictureCustomize'
-import { posterOf, useHeroArt } from '../lib/heroArt'
+import { heroOf, posterOf, useHeroArt } from '../lib/heroArt'
 import useCardCover from '../lib/useCardCover'
 import { smoothScroll } from '../lib/smoothScroll'
 import s from './BigPicture.module.css'
@@ -66,7 +66,7 @@ const LIBRARY_KEY = 'kozo:bp:library'   // 'all', else installed only
 function Poster({ g, wide = false, small = false, eager = false }) {
   const [failed, setFailed] = useState(false)
   const imgRef = useRef(null)
-  const src = wide && g.hero_local_path ? fileUrl(g.hero_local_path) : posterOf(g, { card: small })
+  const src = wide && g.hero_local_path ? heroOf(g) : posterOf(g, { card: small })
   // Decode the shelf about to slide in ahead of time, so the first frame of the slide doesn't
   // decode a screenful of covers itself (the images are still decoding="sync" at paint).
   useEffect(() => {
@@ -638,6 +638,8 @@ export default function BigPicture() {
   const focus = tab !== 'home' || (pointed && (isHere(pointed) || liveIds.has(pointed.id))) ? pointed : rows.recent[0] || rows.here[0] || null
   const shown = opened || focus
   const { src: art, wide } = useHeroArt(shown, { sharp: true })
+  // New art for the same game is a new picture, never the old one until the new has loaded.
+  const artKey = shown && [shown.id, shown.hero_local_path || shown.banner_local_path, shown.banner_rev].join('-')
   const ach = focus?._total > 0 ? `${focus._unlocked ?? 0}/${focus._total}` : null
   const achPct = focus?._total > 0 ? Math.round(((focus._unlocked ?? 0) / focus._total) * 100) : 0
   const genres = focus ? parseGenres(focus).slice(0, 3) : []
@@ -652,8 +654,8 @@ export default function BigPicture() {
       <div className={s.backdrop} aria-hidden="true">
         {/* The art twice: blurred and dark over the whole screen (the rows sit on its colors), and
             sharp at the top, behind the game's name, dimmed once you scroll into the rows. */}
-        {art && <img key={`soft-${shown.id}`} src={art} alt="" className={s.backdropSoft} />}
-        {art && wide && <img key={shown.id} src={art} alt="" className={s.backdropImg} />}
+        {art && <img key={`soft-${artKey}`} src={art} alt="" className={s.backdropSoft} />}
+        {art && wide && <img key={artKey} src={art} alt="" className={s.backdropImg} />}
         <div className={s.backdropShade} />
       </div>
 

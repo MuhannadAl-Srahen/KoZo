@@ -1,20 +1,36 @@
-KoZo 2.0.0
+KoZo 2.0.1
 
-A new Big Picture that shows the game's art, a controller that finally goes where you expect, and more achievements found for games with no launcher.
+KoZo uses a lot less memory, and Scan PC finds the right file for every game.
 
-New in 2.0.0
-• Big Picture: the game's art fills the screen, sharp on 1440p and 4K, with one shelf of covers under it at a time. Shelves and Grid are still there in Customize.
-• Controller: every page starts on its first game instead of the search box. Left goes to the sidebar, right brings you back to the card you were on, and B puts you back on the game you opened.
-• Achievements: more emulators and file types are read, the newest GSE save file too, and a RUNE list that is missing achievements is filled in, so games that never saved an unlock can start to.
-• Tidy up: KoZo keeps its own folder small. Old picture caches, the installer of a version you already have and a second Start menu entry go away by themselves.
-• Your keys: the keys you save for Steam and other services are now locked by Windows to your own account.
+Better in 2.0.1
+• Memory: KoZo no longer carries thousands of files it never used. In our test it went from about 320 to 240 MB with the window open, and it uses about 40 MB less in the tray.
+• Memory: close the window and KoZo gives the memory back in about 15 seconds. It took a minute and a half, and up to 2 hours if you opened and closed it again.
+• Memory: KoZo clears what it read while it sits in the tray, also when it starts there with Windows.
+• Installed size: the app itself takes about 90 MB less space on your PC.
+• Settings: shorter. Notifications, Start minimized and Graphics acceleration are gone, and KoZo handles them by itself. Started with Windows, it always waits in the tray.
+• Settings: if your graphics driver crashes with KoZo open, KoZo stops using the graphics card from the next start, and tries again when you install a new driver.
+• Settings: Layout is shorter too. Sidebar side and width, Page width and the Game List window choice are gone. Full or slim sidebar is the button next to the logo.
+• Settings: hold the mouse over a button to see what it does.
+• Backups: getting a save back is simpler. Open the game's saves, press Restore, done. Older backups and the save folder are one click further down.
+• Backups: games with backups turned off have their own list, out of the way.
+• Google Drive: when another PC has something new, you see every game by name and tick the ones you want. Save backups show their date and size. What you leave out isn't offered again, and Settings, Backups, Get everything back still has it.
+• Phone: the page in Settings is short now. Scan the code, sign in, done.
+• Library: one view, the grid.
 
-Fixed in 2.0.0
-• Controller: an on-screen keyboard opens on every search and text box, and dropdowns, sliders and the 1 to 10 rating now work with it.
-• Controller: the first press moved twice, closing a menu lost your place, and B in a search threw you out of Big Picture.
-• Uninstalled games: a game you put on hold or dropped is no longer asked about again.
-• Backups: the last backup from before a long break is always kept, here and on Google Drive.
-• KoZo files: a backup file that is damaged or cut short is refused before anything is changed.
-• Streaks: a session that ran past midnight counts for both days.
-• Activity: the page has one toolbar again, and small grey text is easier to read.
-• Memory: KoZo gives graphics memory back in the tray even when you open and close it often.
+Fixed in 2.0.1
+• Google Drive: games you removed are no longer offered again the next time you open KoZo, and old save backups KoZo cleared out are not either.
+• Google Drive: backups you delete in KoZo are deleted on Google Drive too, also when another PC uploaded them.
+• Backups: the page updates as soon as you delete a game's backups.
+• Backups: move a game to another folder and its saves and backups stay with it.
+• Backups: a backup folder KoZo used before is no longer taken for a game's save.
+• Backups: messages in the saves window no longer cut words in half.
+• Big Picture: Home's shelves slide from one to the next. They jumped when Windows' own animations were off. Turn Animations off in KoZo and they still jump.
+• Big Picture: covers are ready before a shelf slides in, and the banner no longer changes for every game that passes under the mouse.
+• Big Picture: a game no longer shows its old art for a moment before the new one.
+• Scan PC: a game with mods in its folder shows up once. Its mod tools were listed as games of their own.
+• Scan PC: the update it offers is the game itself, never a mod tool or a launcher. If a scan changed one of your games to the wrong file, scan again and tick its update.
+• Scan PC: "Change game file" shows the file names again, and no longer lists the tools in your mod folders.
+• Scan PC: a game with no launcher no longer gets another game's cover and Steam page.
+• Scan PC: games made with RPG Maker are found.
+• Scan PC: every game is a proper card with a border, the labels can be read on every cover, and a game already in your Library shows the file KoZo watches.
+• Tracking: when a game is running but KoZo has the wrong file for it, KoZo asks which program it is. Before, that play was lost without a word.

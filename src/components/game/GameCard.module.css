@@ -127,9 +127,6 @@
   white-space: nowrap;
 }
 
-.cardSmall .bannerTitle { font-size: var(--fs-md); }
-.cardSmall .artInfo { padding: var(--sp-8) var(--sp-8) 7px; }
-.cardSmall .bannerGenres { display: none; }
 
 .bannerGenres {
   font-size: var(--fs-xs);
@@ -196,7 +193,6 @@
   min-width: 0;
 }
 
-.gameInfoSmall { padding: 7px var(--sp-8) var(--sp-8); gap: 5px; }
 
 /* ── Identity chip ──────────────────────────────────────────── */
 /* ONE chip, top-left. It always carries its own opaque plate: the previous
@@ -277,7 +273,6 @@
   box-shadow: 0 0 8px -2px var(--a);
 }
 
-.gameInfoSmall .achTrack { height: 2px; }
 /* No achievements: the empty track still shows, a plain line, so every card
    keeps the same height. */
 .achTrackNone { opacity: 0.6; }
@@ -332,253 +327,6 @@
 }
 
 .trophies svg, .playtime svg { color: var(--text-muted); }
-
-/* ════════════════════════════════════════════════════════════
-   LIST CARD — individual cards (same family as portrait cards)
-═══════════════════════════════════════════════════════════ */
-
-.listCard {
-  /* Fixed column tracks (thumb | info | fav | play | stats) so conditionally
-     rendered fav/Play buttons never shift the right cluster between rows. */
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 30px 78px auto;
-  column-gap: 12px;
-  padding-right: 16px;
-  align-items: center;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  overflow: hidden;
-  cursor: pointer;
-  min-height: 88px;
-  transition: border-color 0.12s, box-shadow 0.12s, background 0.12s;
-  /* No contain-intrinsic-size needed — min-height already gives the browser
-     a placeholder size for offscreen rows, and width comes from the flex
-     column parent regardless of containment. */
-  content-visibility: auto;
-}
-
-.listCard:hover {
-  border-color: var(--border-accent-soft);
-  box-shadow: inset 3px 0 0 var(--a), var(--glow-1);
-  background: var(--surface-3);
-}
-
-.listCardSelected {
-  border-color: var(--a) !important;
-  box-shadow: 0 0 0 2px var(--ab), inset 3px 0 0 var(--a) !important;
-}
-
-/* LIVE row — same glow-at-rest treatment as the grid card, so the running game
-   is findable in either view. Hover keeps the glow and adds the accent bar. */
-.listCardLive {
-  border-color: var(--success-border);
-  box-shadow: var(--glow-live);
-}
-.listCardLive:hover {
-  border-color: var(--success-border-strong);
-  box-shadow: inset 3px 0 0 var(--a), var(--glow-live);
-  background: var(--surface-3);
-}
-
-/* Portrait thumbnail — flush to card left edge */
-.listThumb {
-  width: 58px;
-  height: 78px;
-  flex-shrink: 0;
-  overflow: hidden;
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--surface-3);
-  margin: 8px 0 8px 8px;
-  border-radius: 6px;
-}
-
-/* Thumbnail cover — fills the frame like the grid cards */
-.listThumbImg {
-  width: 100%; height: 100%;
-  object-fit: cover;
-  object-position: center 30%;
-  position: absolute; inset: 0;
-  z-index: 1;
-}
-
-/* Green bar on left edge of thumbnail when LIVE.
-   Must out-rank .listThumbImg (z-index 1) — without it the bar paints under any
-   cover that fills the box, i.e. every true portrait. */
-.listLiveBar {
-  position: absolute;
-  left: 0; top: 0; bottom: 0;
-  width: 3px;
-  z-index: 2;
-  background: var(--status-playing);
-  border-radius: 0 2px 2px 0;
-}
-
-/* Selection overlay sits on top of thumbnail — same reason as .listLiveBar. */
-.listSelOverlay {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  background: rgba(0,0,0,0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.1s;
-}
-
-.listSelOverlaySelected {
-  background: var(--ab);
-}
-
-.listCheckbox {
-  width: 22px; height: 22px;
-  border-radius: 50%;
-  border: 2px solid rgba(255,255,255,0.65);
-  background: rgba(0,0,0,0.6);
-  display: flex; align-items: center; justify-content: center;
-  flex-shrink: 0;
-  transition: background 0.12s, border-color 0.12s;
-}
-
-.listCheckboxSelected { border-color: var(--a); background: var(--a); color: var(--accent-ink); }
-
-/* Center info */
-.listInfo {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  padding: 10px 12px;
-}
-
-.listName {
-  font-size: var(--fs-base);
-  font-weight: 500;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.listSub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* The list row sits on a solid surface, not on artwork, so these read as plain
-   text rather than plated pills — but they use the same tokens as the grid card
-   so the two views stay one family. */
-.listSourceBadge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.listGenre {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.listLivePill {
-  display: flex; align-items: center; gap: var(--sp-4);
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  color: var(--status-playing);
-}
-
-/* Neutral, not orange: "not installed" is not a warning, and the orange it used
-   was the exact hex of the On-hold status. */
-.listNotInstalledTag {
-  font-size: var(--fs-xs);
-  color: var(--neutral);
-}
-
-.listStatusTag {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-4);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-}
-
-.listHiddenTag {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-}
-
-/* Achievement mini-bar */
-.listAchRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.listAchBar {
-  width: 52px;
-  height: 3px;
-  background: var(--border);
-  border-radius: 2px;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.listAchFill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--a), var(--text-accent-bright));
-  box-shadow: 0 0 8px -2px var(--a);
-  border-radius: 2px;
-}
-
-.listAchText {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-/* Right stats — simple inline, no column headers */
-.listStats {
-  /* Fixed sub-columns (playtime | achievements | date), right-aligned so the
-     numbers line up vertically across rows. Tabular figures so the values
-     read as a HUD column instead of jittering between rows. */
-  display: grid;
-  grid-template-columns: 78px 64px 68px;
-  column-gap: 10px;
-  align-items: center;
-  justify-items: end;
-  font-variant-numeric: tabular-nums;
-}
-
-.listStatItem {
-  display: flex; align-items: center; gap: 4px;
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.listStatItem svg { color: var(--a); }
-.listStatItemDim svg { color: var(--text-muted); }
-.listStatItemDim { color: var(--text-muted); }
-
-/* Playtime of the LIVE row only — it is ticking up right now. */
-.listStatLive { color: var(--text-accent-bright); font-weight: 500; }
-
-.listDate {
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-  min-width: 64px;
-  text-align: right;
-}
 
 /* ── Play button ─────────────────────────────────────────────── */
 /* Centred on the artwork and revealed on hover. It used to be a 32px opaque
@@ -646,22 +394,6 @@
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--favorite) 55%, transparent));
 }
 
-/* Favorite star in the list row */
-.listFavBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px; height: 30px;
-  border-radius: var(--r-input);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: var(--t-color), var(--t-border), var(--t-bg);
-}
-.listFavBtn:hover { color: var(--favorite); border-color: var(--warning-border); }
-.listFavBtnActive { color: var(--favorite); }
-
 /* Star "pop" when a game is favorited — runs once as the active class is added.
    Applied to the icon so it doesn't fight the button's own positioning transform. */
 @keyframes starPop {
@@ -669,36 +401,10 @@
   45%  { transform: scale(1.4); }
   100% { transform: scale(1); }
 }
-.favBtnActive svg,
-.listFavBtnActive svg { animation: starPop 0.3s ease; }
+.favBtnActive svg { animation: starPop 0.3s ease; }
 
 /* Tactile press feedback on click — subtle scale-down, snappier than the hover. */
 .card:active   { transform: scale(0.985); transition: transform 0.07s ease; }
-.listCard:active { transform: scale(0.992); transition: transform 0.07s ease; }
-
-.listPlayBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  gap: 5px;
-  padding: 6px 11px;
-  border-radius: var(--r-input);
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.12s, color 0.12s, border-color 0.12s, box-shadow 0.12s;
-}
-.listPlayBtn:hover {
-  background: var(--a);
-  color: var(--accent-ink);
-  border-color: var(--a);
-  box-shadow: var(--glow-1);
-}
 
 /* Small cards (Ctrl + mouse wheel can shrink them a lot): names get two lines
    instead of being cut short, and the footer drops the date so trophies and
@@ -776,7 +482,6 @@
   border-top: 1px solid color-mix(in srgb, var(--a) 35%, transparent);
   background: linear-gradient(0deg, color-mix(in srgb, var(--surface-1) 94%, transparent), color-mix(in srgb, var(--surface-1) 72%, transparent));
 }
-:global(html[data-card-style="glass"]) .cardSmall .artInfo { bottom: 44px; }
 
 /* Minimal: cover and name, nothing else. */
 :global(html[data-card-style="minimal"]) .gameInfo,

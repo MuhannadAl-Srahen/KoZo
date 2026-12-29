@@ -10,7 +10,8 @@ import s from './ContextMenu.module.css'
  * what makes sense where it was opened.
  *
  * items: falsy entries are skipped, so callers can write `cond && {...}`.
- *   { label, Icon, color, onClick, active, danger, disabled, hint }
+ *   { label, Icon, color, onClick, active, danger, disabled, hint, note }
+ *     hint: a word or two on the right; note: a line under the label, for anything longer
  *   { label, Icon, sub: [items] }      side flyout (hover or click)
  *   { label, Icon, confirm: 'Sure?' }  first click arms it, second runs onClick
  *   { divider: true } / { section: 'Label' }
@@ -76,9 +77,9 @@ export default function ContextMenu({ x, y, header, items, onClose }) {
     const open = hasSub && sub?.i === i
     return (
       <button
-        key={it.label}
+        key={`${it.label}${i}`}
         type="button"
-        className={`${s.item} ${it.active ? s.itemActive : ''} ${it.danger ? s.itemDanger : ''} ${open ? s.itemOpen : ''}`}
+        className={`${s.item} ${it.note ? s.itemTall : ''} ${it.active ? s.itemActive : ''} ${it.danger ? s.itemDanger : ''} ${open ? s.itemOpen : ''}`}
         disabled={it.disabled}
         onMouseEnter={inFlyout ? undefined : (e) => setSub(hasSub ? { i, rect: e.currentTarget.getBoundingClientRect() } : null)}
         onClick={(e) => {
@@ -89,7 +90,10 @@ export default function ContextMenu({ x, y, header, items, onClose }) {
         <span className={s.icon} style={it.color ? { color: it.color } : undefined}>
           {it.Icon ? <it.Icon size={15} stroke={1.7} /> : null}
         </span>
-        <span className={s.label}>{it.confirm && armed === it.label ? it.confirm : it.label}</span>
+        <span className={s.label} title={it.note ? `${it.label}\n${it.note}` : undefined}>
+          {it.confirm && armed === it.label ? it.confirm : it.label}
+          {it.note && <span className={s.note}>{it.note}</span>}
+        </span>
         {it.hint && <span className={s.hint}>{it.hint}</span>}
         {inFlyout && it.active && <IconCheck size={14} className={s.check} />}
         {hasSub && <IconChevronRight size={14} className={s.chev} />}

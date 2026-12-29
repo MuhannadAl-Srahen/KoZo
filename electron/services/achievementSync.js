@@ -67,7 +67,6 @@ function emitNewUnlocks(game, newUnlocks) {
   broadcastToRenderers('achievement:unlocked', payload)
   // Show over the running game in the overlay window
   try { require('../overlayWindow').sendAchievements(payload) } catch {}
-  try { require('./notifications').notifyAchievements({ gameName: game.name, achievements: newUnlocks }) } catch {}
   // Unlocks earn XP — check for a level-up right away.
   // Mid-session, only advance the level baseline — consuming the gain here
   // would shrink the session-end "+N XP" summary to just the time since this unlock.

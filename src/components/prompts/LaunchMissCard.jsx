@@ -38,7 +38,9 @@ export default function LaunchMissCard() {
     <div className={s.card} role="status" data-launch-miss={miss.gameId}>
       <div className={s.title}><IconDeviceGamepad2 size={16} stroke={1.7} /> Which program is {miss.name}?</div>
       <p className={s.text}>
-        KoZo started it, but <b>{miss.exe_name}</b> never showed up, so your play isn't being counted.
+        {miss.byItself
+          ? <>It's running, but KoZo is waiting for <b>{miss.exe_name}</b>, so your play isn't being counted.</>
+          : <>KoZo started it, but <b>{miss.exe_name}</b> never showed up, so your play isn't being counted.</>}
         {miss.candidates?.length ? ' Is it this one?' : ' If the game is open, choose its program from All programs.'}
       </p>
       {all ? (

@@ -44,7 +44,8 @@ export function smoothScroll(el, { top, left, duration } = {}) {
   const startedAt = performance.now()
   const run = { raf: 0, toTop, toLeft }
   const step = (now) => {
-    const p = Math.min(1, (now - startedAt) / ms)
+    // A frame's time can be from just before the start: below 0 the slide first went the wrong way.
+    const p = Math.min(1, Math.max(0, (now - startedAt) / ms))
     const k = easeOutCubic(p)
     el.scrollTop = fromTop + (toTop - fromTop) * k
     el.scrollLeft = fromLeft + (toLeft - fromLeft) * k

@@ -305,13 +305,15 @@ Phone smoothness, ${label} (fps, worst frame ms, frames over 50 ms, long tasks m
 
   // Settings on the PC: the row and the panel.
   await win.webContents.executeJavaScript(`location.hash = '#/settings?tab=phone'; true`); await sleep(2500)
+  // A new profile on a PC with a KoZo backup is offered it (RestoreOffer): closed, it covers the page.
+  await win.webContents.executeJavaScript(`document.querySelector('[role=dialog] [aria-label="Close"]')?.click(); true`); await sleep(500)
   await win.webContents.executeJavaScript(`document.querySelector('[data-phone-panel]')?.scrollIntoView({ block: 'center' }); true`); await sleep(500)
   win.setContentSize(1300, 900); await sleep(500)
   try { fs.writeFileSync(path.join(OUT, 'pc-settings-phone.png'), (await win.webContents.capturePage()).toPNG()) } catch {}
   const panel = await win.webContents.executeJavaScript(`({ qr: !!document.querySelector('[data-phone-qr]'), devices: document.querySelectorAll('[data-phone-device]').length, text: document.querySelector('[data-phone-panel]')?.innerText || '' })`)
   check('Settings, Phone shows the QR code and both devices', panel.qr && panel.devices === 2, JSON.stringify(panel).slice(0, 300))
-  const online = await win.webContents.executeJavaScript(`document.querySelector('[data-phone-online]')?.innerText || ''`)
-  check('Settings, Phone says what Delete the online copy does', /Delete the online copy/.test(online) && /Nothing on this PC changes/.test(online), online.slice(0, 200))
+  const online = await win.webContents.executeJavaScript(`(async () => { document.querySelector('[data-phone-delete]')?.click(); await new Promise(r => setTimeout(r, 200)); const t = document.querySelector('[data-phone-online]')?.innerText || ''; [...document.querySelectorAll('[data-phone-delete-confirm] button')].at(-1)?.click(); return t })()`)
+  check('Settings, Phone says what Delete the online copy does', /Yes, delete it/.test(online) && /Nothing on this PC is deleted/.test(online), online.slice(0, 200))
 
   // Sign out of the PC: the service forgets this PC.
   await cs.signOut()

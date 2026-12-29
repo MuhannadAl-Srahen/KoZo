@@ -118,8 +118,7 @@ function findSaveLocations(game) {
 
   // KoZo's own backup folder (default Documents\KoZo Saves\<Game>) name-matches
   // the game perfectly — never offer it as the save, or backups copy into themselves.
-  let backupRoot = null
-  try { backupRoot = path.resolve(require('./saveBackup').rootPath()).toLowerCase() } catch {}
+  const { insideBackups, backupFolders } = require('./saveDetect'), own = backupFolders()
 
   const results = []
   const seen = new Set()
@@ -127,10 +126,7 @@ function findSaveLocations(game) {
     if (!p) return
     const key = p.toLowerCase()
     if (seen.has(key)) return
-    if (backupRoot) {
-      const abs = path.resolve(p).toLowerCase()
-      if (abs === backupRoot || abs.startsWith(backupRoot + path.sep)) return
-    }
+    if (insideBackups(p, own)) return
     try { if (!fs.existsSync(p)) return } catch { return }
     seen.add(key)
     const { files, saveLike } = inspect(p)

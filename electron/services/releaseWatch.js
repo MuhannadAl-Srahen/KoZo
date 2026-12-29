@@ -253,7 +253,7 @@ async function announceTomorrow(rows) {
   const body = one ? `Releasing ${one.release_date}.` : names(games)
   const n = require('./notifications')
   await n.notify({
-    kind: 'reminder', title, body, artPath: art.artPath, artUrl: art.artUrl, open: TRACKED,
+    kind: 'reminder', title, open: TRACKED,
     // The toast's heading says what it is, so its title is the game (a sentence was cut off).
     overlay: n.overlayNotice({ kind: 'reminder', header: 'Out tomorrow', title: one ? one.name : title, body, artPath: art.artPath, artUrl: art.artUrl }),
   })
@@ -274,7 +274,7 @@ async function announceDates(moved) {
     : moved.slice(0, 4).map(m => `${m.name}: ${m.kind === 'removed' ? 'no date' : m.release_date}`).join(' · ') + (moved.length > 4 ? ` and ${moved.length - 4} more` : '')
   const n = require('./notifications')
   await n.notify({
-    kind: 'date', title, body, artPath: art.artPath, artUrl: art.artUrl, open: TRACKED,
+    kind: 'date', title, open: TRACKED,
     overlay: n.overlayNotice({ kind: 'date', header: one ? 'New release date' : 'Release dates', title: one ? one.name : title, body, artPath: art.artPath, artUrl: art.artUrl }),
   })
 }
@@ -315,13 +315,10 @@ async function releaseArt(rows) {
 
 async function sendReleaseToast(rows) {
   const games = await releaseArt(rows)
-  const one = games.length === 1 ? games[0] : null
-  const art = games.find(g => g.artPath || g.artUrl) || {}
   await require('./notifications').notify({
     kind: 'release',
-    title: one ? `${one.name} is out now` : `${games.length} games you're waiting for are out`,
-    body: one ? `Released ${one.release_date}. It's under Out now in Upcoming.` : names(games),
-    artPath: art.artPath, artUrl: art.artUrl, open: TRACKED,
+    title: `${names(games)} out now`,
+    open: TRACKED,
     overlay: (extra) => require('../overlayWindow').sendReleaseFlash({ games, ...extra }),
   })
 }

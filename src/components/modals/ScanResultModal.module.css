@@ -84,21 +84,27 @@
   transform: translateZ(0);
 }
 
+/* One step lighter than the window behind it, with an edge: both had the same color and the
+   border was see-through, so a card was a picture with loose text under it. */
 .card {
+  display: flex;
+  flex-direction: column;
   border-radius: var(--r-card);
   overflow: hidden;
-  border: 2px solid transparent;
+  border: 1px solid var(--neutral-border);
   cursor: pointer;
-  background: var(--surface-2);
+  background: var(--surface-3);
   content-visibility: auto;
   contain-intrinsic-size: auto 260px;
-  transition: border-color var(--dur-slow) var(--ease), transform var(--dur-fast) var(--ease);
+  transition: var(--t-border);
 }
 /* :not(.cardSelected) rather than an !important on .cardSelected — hovering a
    picked card must not swap its accent border back to the plain hover tint. */
-.card:hover:not(.cardDim):not(.cardSelected) { border-color: var(--ab); transform: translateY(-1px); }
-.cardSelected.cardSelected { border-color: var(--a); }
-.cardDim { filter: saturate(0.4) brightness(0.62); cursor: default; }
+.card:hover:not(.cardDim):not(.cardSelected) { border-color: var(--ab); }
+.cardSelected.cardSelected { border-color: var(--a); box-shadow: inset 0 0 0 1px var(--a); }
+/* Nothing to do here: only the picture is dimmer, the card and its text stay like the others. */
+.cardDim { cursor: default; }
+.cardDim .bannerImg { filter: brightness(0.55) saturate(0.8); }
 
 /* ── Banner ── */
 .banner {
@@ -139,8 +145,8 @@
   width: 22px;
   height: 22px;
   border-radius: var(--r-md);
-  border: 2px solid color-mix(in srgb, var(--on-art) 40%, transparent);
-  background: var(--scrim-soft);
+  border: 2px solid color-mix(in srgb, var(--on-art, #fff) 75%, transparent);
+  background: color-mix(in srgb, black 60%, transparent);   /* seen on a white cover too */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -152,17 +158,26 @@
   border-color: var(--a);
 }
 
-.typeBadge {
+/* The labels on a cover: one shape, dark enough for a white cover. */
+.chip {
+  composes: kz-dark from global;
   position: absolute;
   bottom: var(--sp-6);
-  right: var(--sp-6);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  padding: var(--sp-2) var(--sp-6);
-  border-radius: var(--r-sm);
-  border: 1px solid;
   z-index: var(--z-card);
+  padding: 2px var(--sp-6);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, black 82%, transparent);
+  color: var(--on-art, #fff);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.typeBadge {
+  composes: chip;
+  right: var(--sp-6);
   cursor: pointer;
   transition: var(--t-opacity);
 }
@@ -184,7 +199,12 @@
 
 /* ── Info section ── */
 .info {
-  padding: var(--sp-6) var(--sp-8) var(--sp-8);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  padding: var(--sp-8);
+  border-top: 1px solid var(--neutral-border);
 }
 
 .nameInput {
@@ -197,6 +217,8 @@
   font-family: var(--font);
   cursor: pointer;
   line-height: var(--lh-snug);
+  padding: 0;
+  text-overflow: ellipsis;
 }
 .nameInput:focus {
   background: var(--surface-3);
@@ -216,22 +238,14 @@
   display: flex;
   gap: var(--sp-8);
   font-size: var(--fs-2xs);
-  color: var(--text-secondary);
-  margin-top: 3px;
+  color: var(--text-muted);
+  margin-top: auto;   /* at the bottom of the card, whatever its neighbours hold */
 }
 
 .installedTag {
-  position: absolute;
-  bottom: var(--sp-6);
+  composes: chip;
   left: var(--sp-6);
-  font-size: 10px;
-  font-weight: 500;
-  padding: var(--sp-2) 5px;
-  border-radius: var(--r-xs);
-  background: var(--success-bg-hover);
   color: var(--success);
-  border: 1px solid var(--success-border-strong);
-  z-index: var(--z-card);
 }
 
 /* Which file KoZo chose, so it can be checked before adding. */
@@ -240,7 +254,6 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  margin-top: 3px;
   font-size: var(--fs-2xs, 10px);
   color: var(--text-muted);
 }
@@ -255,20 +268,10 @@
 
 /* A game KoZo already has: a chip on the cover instead of a scrim over all of it. */
 .libChip {
-  composes: kz-dark from global;
-  position: absolute;
+  composes: chip;
   left: var(--sp-6);
   right: var(--sp-6);
-  bottom: var(--sp-6);
-  z-index: 3;
-  padding: 2px 8px;
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, black 72%, transparent);
-  color: var(--on-art, #fff);
-  font-size: var(--fs-2xs);
-  font-weight: 600;
   text-align: center;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -276,22 +279,23 @@
 /* What updating it changes */
 .changes {
   list-style: none;
-  margin: 3px 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--sp-4);
   font-size: var(--fs-2xs, 10px);
-  color: var(--a);
+  line-height: var(--lh-snug);
+  color: var(--text-primary);
 }
-.changes li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.changes li::before { content: '+ '; opacity: 0.7; }
+/* Whole, on as many lines as it takes: "(was ..." said nothing. */
+.changes li { padding-left: var(--sp-8); border-left: 2px solid var(--a); overflow-wrap: anywhere; }
+.changesLabel { display: block; color: var(--text-muted); }
 
 .fixedLine {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 3px;
   font-size: var(--fs-2xs, 10px);
   color: var(--status-playing);
 }
@@ -305,17 +309,16 @@
   gap: 4px;
   width: 100%;
   min-width: 0;
-  margin-top: 3px;
-  padding: 2px 4px;
-  border: 1px solid transparent;
-  border-radius: var(--r-xs, 4px);
-  background: none;
+  padding: 4px var(--sp-6);
+  border: 1px solid var(--neutral-border);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
   font: inherit;
   font-size: var(--fs-2xs, 10px);
-  color: var(--text-muted);
+  color: var(--text-secondary);
   cursor: pointer;
   text-align: left;
 }
-.exeBtn:hover { border-color: var(--border); color: var(--text-secondary); }
+.exeBtn:hover { border-color: var(--ab); color: var(--text-primary); }
 .exeBtn span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .exeBtn svg { flex-shrink: 0; }

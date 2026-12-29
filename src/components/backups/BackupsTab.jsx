@@ -61,7 +61,9 @@ export default function BackupsTab({ onManageSaves }) {
   const [placesKnown, setPlacesKnown] = useState({ copy: false, drive: false })
   const known = (k) => () => setPlacesKnown(p => (p[k] ? p : { ...p, [k]: true }))
   const loadCopy = () => Promise.resolve(api()?.backup?.copyStatus?.()).then(r => { if (r?.ok) setCopy(r.data) }).catch(() => {}).finally(known('copy'))
-  const loadOverview = () => api()?.saves?.overview?.().then(r => { if (r?.ok) setOverview(r.data) })
+  // Only the newest answer counts: one asked for before a delete could arrive after it.
+  const overviewAsk = useRef(0)
+  const loadOverview = () => { const mine = ++overviewAsk.current; return api()?.saves?.overview?.().then(r => { if (r?.ok && mine === overviewAsk.current) setOverview(r.data) }) }
   const loadStorage = () => api()?.saves?.storage?.().then(r => { if (r?.ok) setStorage(r.data) })
   const loadDrive = () => Promise.resolve(api()?.drive?.status?.()).then(r => { if (r?.ok) setDrive(r.data) }).catch(() => {}).finally(known('drive'))
 
@@ -108,7 +110,7 @@ export default function BackupsTab({ onManageSaves }) {
   const [driveOffer, setDriveOffer] = useState(null)
   async function offerFromDrive() {
     setBusy('restoreDrive'); setMsg(null)
-    const r = await api()?.drive?.offer?.()
+    const r = await api()?.drive?.offer?.({ all: true })
     setBusy('')
     setGetBackOpen(false)
     if (r?.ok === false) setMsg({ type: 'error', text: r.error || 'Google Drive did not answer.' })
@@ -189,9 +191,10 @@ export default function BackupsTab({ onManageSaves }) {
   else { title = `${safe.length} game${safe.length === 1 ? '' : 's'} protected`; sub = `Backed up before and after every session${lastAt ? `. Last backup ${timeAgo(lastAt)}` : ''}.${waiting.length ? ` ${waiting.length} more waiting for a first backup.` : ''}${turnedOff.length ? ` Backups are off for ${turnedOff.length}.` : ''}` }
 
   // Put a save back: the games with backups first (newest first), then the ones waiting for a
-  // first backup. Five show, the rest behind Show all; a search finds any.
-  const ordered = [...backedUp].sort((a, x) => String(x.latestAt || '').localeCompare(String(a.latestAt || ''))).concat(waiting, turnedOff.filter(g => !g.count))
-  const shown = query.trim() ? ordered.filter(g => matchesSearch(g.name, query)) : showAll ? ordered : ordered.slice(0, 5)
+  // first backup. Five show, the rest behind Show all; a search finds any. Games whose backups the
+  // player turned off sit closed under it (the maker: "I stop the backup but they still there").
+  const ordered = safe.slice().sort((a, x) => String(x.latestAt || '').localeCompare(String(a.latestAt || ''))).concat(waiting)
+  const shown = query.trim() ? [...ordered, ...turnedOff].filter(g => matchesSearch(g.name, query)) : showAll ? ordered : ordered.slice(0, 5)
   const open = (g) => onManageSaves?.({ id: g.id, name: g.name })
   const pct = (p) => (p ? ` ${Math.round((p.done / Math.max(1, p.total)) * 100)}%` : '')
 
@@ -232,11 +235,8 @@ export default function BackupsTab({ onManageSaves }) {
           I can retrieve the saves"). One row per game, Restore opens its restore points. */}
       <section className={st.section} data-backups-restore="">
         <div className={st.sectionHeader}><IconRestore size={15} stroke={1.6} /><span>Put a save back</span></div>
-        <p className={st.sectionDesc}>
-          Pick a game to see its backups and restore one. The save there now is backed up first, so you can always
-          undo. Close the game before you restore. A game's backups can be turned off there too.
-        </p>
-        {ordered.length > 5 && (
+        <p className={st.sectionDesc}>Press Restore on a game. The save you have now is kept, so you can undo.</p>
+        {ordered.length + turnedOff.length > 5 && (
           <div className={`${st.keyInputWrap} ${b.search} hasRing`}>
             <IconSearch size={14} className={b.searchIcon} />
             <input className={st.keyInput} placeholder="Find a game" value={query} onChange={e => setQuery(e.target.value)}
@@ -245,7 +245,7 @@ export default function BackupsTab({ onManageSaves }) {
         )}
         {!overview ? (
           <div className={st.connList}>{[0, 1, 2].map(i => <div key={i} className={st.connRow}><Skeleton w={38} h={38} r={10} /><div className={st.connText}><Skeleton w={160} h={12} /><Skeleton w={240} h={10} style={{ marginTop: 4 }} /></div></div>)}</div>
-        ) : ordered.length === 0 ? (
+        ) : ordered.length + turnedOff.length === 0 ? (
           <div className={`${st.statusLine} ${st.statusNeutral}`}><IconInfoCircle size={14} className={st.statusIcon} /><span>No backups yet. Play a game and KoZo finds where it saves, then backs it up before and after every session.</span></div>
         ) : (
           <div className={st.connList}>
@@ -260,11 +260,18 @@ export default function BackupsTab({ onManageSaves }) {
             </button>
           )}
           {backedUp.length > 1 && (
-            <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => setRestoreAll(true)} data-backups-restore-all="">
+            <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => setRestoreAll(true)} data-backups-restore-all=""
+              title="Tick the games you want and their newest backups go back in one go. Made for a new PC. The saves there now are backed up first.">
               <IconHistory size={14} /> Put back several at once
             </button>
           )}
         </div>
+        {turnedOff.length > 0 && !query.trim() && (
+          <details className={b.quiet} data-backups-off="">
+            <summary>Backups off ({turnedOff.length})</summary>
+            <div className={st.connList}>{turnedOff.map(g => <GameRow key={g.id} g={g} quiet onOpen={() => open(g)} />)}</div>
+          </details>
+        )}
         {quiet.length > 0 && (
           <details className={b.quiet}>
             <summary>Not played on this PC yet ({quiet.length})</summary>
@@ -285,7 +292,7 @@ export default function BackupsTab({ onManageSaves }) {
                 : <Skeleton w={150} h={11} style={{ marginTop: 3 }} />}
             </div>
             <div className={st.connActions}>
-              <button type="button" className={st.testBtn} onClick={() => storage?.base && api()?.shell?.openPath?.(storage.base)} disabled={!storage}>
+              <button type="button" className={st.testBtn} title="Open the backup folder in Windows" onClick={() => storage?.base && api()?.shell?.openPath?.(storage.base)} disabled={!storage}>
                 <IconExternalLink size={14} /> Open
               </button>
             </div>
@@ -323,7 +330,7 @@ export default function BackupsTab({ onManageSaves }) {
                 <strong>Off this PC</strong>
                 <span className={`${st.connStatus} ${st.conn_warn}`}>{drive?.error === 'signed_out' ? 'Google signed KoZo out. Set it up again.' : 'Not set up. If this PC dies, your backups go with it.'}</span>
               </div>
-              <div className={st.connActions}><button type="button" className={st.testBtn} onClick={() => setOffPcOpen(true)}>Set up</button></div>
+              <div className={st.connActions}><button type="button" className={st.testBtn} title="Google Drive, a cloud folder or another drive" onClick={() => setOffPcOpen(true)}>Set up</button></div>
             </div>
           )}
 
@@ -369,19 +376,17 @@ export default function BackupsTab({ onManageSaves }) {
             </div>
           )}
         </div>
-        {drive?.last?.over && <p className={st.sectionDescQuiet}>Not every restore point fits in your Google Drive space for KoZo. The newest one of every game is there.</p>}
+        {drive?.last?.over && <p className={st.sectionDescQuiet}>Not every backup fits in your Google Drive space for KoZo. The newest one of every game is there.</p>}
         {drive?.last?.big?.length > 0 && <p className={st.sectionDescQuiet}>Kept on this PC only (over 2 GB): {drive.last.big.join(', ')}.</p>}
       </section>
 
       {/* 4. Another PC, or a new Windows */}
       <section className={st.section}>
         <div className={st.sectionHeader}><IconDeviceDesktopUp size={15} stroke={1.6} /><span>A new PC or a new Windows</span></div>
-        <p className={st.sectionDesc}>
-          Bring back your library, playtime and every save from Google Drive, a backup folder or a .kozo file. Or keep
-          everything in one file you can carry to another PC.
-        </p>
+        <p className={st.sectionDesc}>Bring everything back, or carry it to another PC.</p>
         <div className={st.keyRow}>
-          <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => setGetBackOpen(true)}>
+          <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => setGetBackOpen(true)}
+            title="Your library, playtime and saves from Google Drive, a backup folder or a .kozo file">
             <IconHistory size={14} /> Get everything back
           </button>
           <button type="button" className={st.testBtn} disabled={!!busy} onClick={exportPack} title="Your library, playtime and every save backup in one .kozo file. Open it on any PC.">
@@ -403,32 +408,32 @@ export default function BackupsTab({ onManageSaves }) {
               options={[['1', '1 GB'], ['2', '2 GB'], ['5', '5 GB'], ['0', 'No limit']]} />
           </Row>
           {drive?.connected && (
-            <Row label="Google Drive space for KoZo" hint="Older restore points stay on this PC when it's full.">
+            <Row label="Google Drive space for KoZo" hint="Older backups stay on this PC when it's full.">
               <Seg value={String(drive?.budgetGb ?? 1)} onChange={async v => { await api()?.drive?.setBudget?.(Number(v)); loadDrive() }}
                 options={[['0.5', '500 MB'], ['1', '1 GB'], ['2', '2 GB'], ['5', '5 GB']]} />
             </Row>
           )}
           <div className={st.keyRow}>
-            <button type="button" className={st.testBtn} disabled={!!busy}
+            <button type="button" className={st.testBtn} disabled={!!busy} title="A new backup for every game whose save changed since its last one"
               onClick={() => run('all', () => api().saves.backupAll(), (d) => `${d?.backedUp ?? 0} games backed up.`)}>
               {busy === 'all' ? <IconLoader2 size={14} className="spin" /> : <IconArchive size={14} />} Back up every game now
             </button>
             {(copy?.configured || drive?.connected) && (
-              <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => setOffPcOpen(true)}>
+              <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => setOffPcOpen(true)} title="The copy that survives if this PC dies: Google Drive, a cloud folder or another drive">
                 <IconCloudUp size={14} /> Change where copies go
               </button>
             )}
-            <button type="button" className={st.testBtn} disabled={!!busy}
+            <button type="button" className={st.testBtn} disabled={!!busy} title="Pick another folder or drive. The backups you have move there too."
               onClick={() => run('move', () => api().saves.moveBase(), (d) => d ? `Backups moved to ${d}.` : null)}>
               <IconFolder size={14} /> Move backups on this PC
             </button>
             {copy?.configured && (
-              <button type="button" className={st.testBtn} disabled={!!busy} onClick={() => run('copyOff', () => api().backup.copyOff(), 'Stopped copying. The files already in that folder stay.')}>
+              <button type="button" className={st.testBtn} disabled={!!busy} title="The files already in that folder stay" onClick={() => run('copyOff', () => api().backup.copyOff(), 'Stopped copying. The files already in that folder stay.')}>
                 <IconCloudOff size={14} /> Stop copying to my cloud folder
               </button>
             )}
             {drive?.connected && (
-              <button type="button" className={st.testBtn} onClick={() => run('disc', () => api().drive.disconnect(), 'Google Drive disconnected. The copy there stays.')}>
+              <button type="button" className={st.testBtn} title="The copy on Google Drive stays" onClick={() => run('disc', () => api().drive.disconnect(), 'Google Drive disconnected. The copy there stays.')}>
                 <IconCloudOff size={14} /> Disconnect Google Drive
               </button>
             )}
@@ -517,14 +522,14 @@ function GameRow({ g, quiet, onOpen }) {
       <div className={st.connText}>
         <strong>{g.name}</strong>
         <span className={`${st.connStatus} ${g.count && !g.off ? st.conn_ok : ''}`}>
-          {g.off ? `Backups off${g.count ? ` · ${g.count} older restore point${g.count === 1 ? '' : 's'} kept` : ''}`
+          {g.off ? `Backups off${g.count ? ` · ${g.count} kept` : ''}`
             : quiet ? 'No save on this PC yet'
-            : g.count ? `Last backup ${timeAgo(g.latestAt)} · ${g.count} restore point${g.count === 1 ? '' : 's'} · newest ${fmtSize(g.latestBytes)}${g.count > 1 ? ` · ${fmtSize(g.bytes)} on disk in all` : ''}`
+            : g.count ? `Last backup ${timeAgo(g.latestAt)} · ${g.count} backup${g.count === 1 ? '' : 's'} · ${fmtSize(g.bytes)}`
             : 'Saves found. KoZo backs them up when you play.'}
         </span>
       </div>
       <div className={st.connActions}>
-        <button type="button" className={st.testBtn} onClick={e => { e.stopPropagation(); onOpen() }}>
+        <button type="button" className={st.testBtn} title={g.count ? 'See its backups and put one back' : 'Where its saves are, and its backups on or off'} onClick={e => { e.stopPropagation(); onOpen() }}>
           {g.count ? <><IconRestore size={14} /> Restore</> : <><IconFolder size={14} /> Saves</>}
         </button>
       </div>
@@ -584,11 +589,11 @@ function RestoreAllModal({ onClose }) {
           </>}>
       {state === 'done' ? (
         <p className={b.foldNote}>
-          {result.length - failed.length} restored.{failed.length ? ` ${failed.length} could not be restored (is the game running?).` : ''} Each game's save from before is kept as a restore point.
+          {result.length - failed.length} restored.{failed.length ? ` ${failed.length} could not be restored (is the game running?).` : ''} Each game's save from before is kept in its older backups.
         </p>
       ) : (
         <>
-          <p className={b.foldNote}>Each game gets its newest backup back. The save there now is kept as a restore point first, so nothing is lost.</p>
+          <p className={b.foldNote}>Each game gets its newest backup back. The save you have now is kept too, so nothing is lost.</p>
           {!rows ? <p className={b.foldNote}>Loading…</p> : (
             <div className={b.pickList}>
               {rows.map(r => (

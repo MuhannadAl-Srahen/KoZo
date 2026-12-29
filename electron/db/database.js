@@ -8,7 +8,6 @@ let db = null
 const DEFAULT_SETTINGS = [
   ['accent_color', '#a78bfa'],
   ['launch_on_startup', 'false'],
-  ['start_minimized', 'false'],
   ['detection_sensitivity_seconds', '15'],
   ['keep_history_when_uninstalled', 'true'],
   ['show_playtime_format', 'hm'],
@@ -164,6 +163,20 @@ function runMigrations() {
     try { db.exec('ALTER TABLE games ADD COLUMN save_paths TEXT') } catch (_) {}
     // 1 = the player turned this game's automatic save backups off (its Saves window).
     try { db.exec('ALTER TABLE games ADD COLUMN save_backup_off INTEGER DEFAULT 0') } catch (_) {}
+    // Games and Game List rows removed here on purpose: another PC's copy on Google Drive never
+    // offers them again (services/libraryMerge.js).
+    db.exec(`CREATE TABLE IF NOT EXISTS removed_here (
+      kind TEXT NOT NULL, name TEXT NOT NULL, steam_app_id TEXT NOT NULL DEFAULT '', at TEXT NOT NULL,
+      PRIMARY KEY (kind, name, steam_app_id))`)
+    // Where the game was before its folder changed (a JSON list), kept by the database itself so
+    // no way of moving a game is missed: its saves are followed (services/gameMove.js).
+    try { db.exec('ALTER TABLE games ADD COLUMN moved_from TEXT') } catch (_) {}
+    try {
+      db.exec(`CREATE TRIGGER IF NOT EXISTS games_moved AFTER UPDATE OF install_path ON games
+        WHEN IFNULL(OLD.install_path, '') != '' AND IFNULL(NEW.install_path, '') != '' AND lower(OLD.install_path) != lower(NEW.install_path)
+          AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(OLD.moved_from, '[]')) WHERE lower(value) = lower(OLD.install_path))
+        BEGIN UPDATE games SET moved_from = json_insert(COALESCE(OLD.moved_from, '[]'), '$[#]', OLD.install_path) WHERE id = NEW.id; END`)
+    } catch (_) {}
     // Settings > Data > Storage (services/gameSizes.js): the game folder's size, and when it was counted.
     try { db.exec('ALTER TABLE games ADD COLUMN size_bytes INTEGER') } catch (_) {}
     try { db.exec('ALTER TABLE games ADD COLUMN size_at TEXT') } catch (_) {}

@@ -25,10 +25,10 @@ function keyOf(r) {
 
 // Badge colors come from LAUNCHERS (§14c single source of truth) so a game looks
 // identical here and on its Library card — every detected_type lowercases to its
-// LAUNCHERS key. Alpha suffixes match GameCard's sourceBadge.
+// LAUNCHERS key.
 function typeStyle(type) {
   const l = LAUNCHERS[String(type).toLowerCase()] || LAUNCHERS.manual
-  return { color: l.color, bg: l.color + '18', border: l.color + '44' }
+  return { color: l.color }
 }
 
 // Badge click cycles detected → Cracked → Steam → detected, so the genuinely
@@ -51,7 +51,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 function viewOf(r, type, edit) {
   const lib = r.library || null
   const fromFiles = type === 'Cracked'
-  const exe = edit?.exe_name ?? r.exe_name ?? null
+  // A game KoZo keeps as it is shows the file KoZo watches, which can be another than the scan's pick.
+  const exe = edit?.exe_name ?? (((lib && !r.changes?.exe && lib.exe_name) || r.exe_name) ?? null)
   const dir = edit ? edit.dir : null
   let changes = lib ? { ...(r.changes || {}) } : null
   if (lib && edit) {
@@ -202,11 +203,16 @@ export default function ScanResultModal({ results, onClose, onAdd, title }) {
   const menuFor = menu && results.find(r => keyOf(r) === menu.key)
   const menuItems = menuFor ? (() => {
     const cur = view(menuFor)
-    const items = (menuFor.exe_choices || []).map(c => ({
+    // Only one is the chosen one: Hades has a Hades.exe in three folders.
+    const choices = menuFor.exe_choices || []
+    const pickedDir = exeEdits[menu.key]?.dir
+    const named = choices.filter(c => low(c.exe_name) === low(cur.exe))
+    const chosen = named.find(c => pickedDir && low(c.dir) === low(pickedDir)) || named[0]
+    const items = choices.map(c => ({
       label: c.exe_name,
       Icon: c.tool ? IconTool : IconFile,
-      hint: [bytesText(c.size), c.rel || 'Game folder', c.tool ? 'Tool' : !c.sure ? 'Not sure' : null].filter(Boolean).join(', '),
-      active: low(c.exe_name) === low(cur.exe),
+      note: [bytesText(c.size), c.rel || 'Game folder', c.tool ? 'Tool' : !c.sure ? 'Not sure' : null].filter(Boolean).join(', '),
+      active: c === chosen,
       onClick: () => pickExe(menu.key, { exe_name: c.exe_name, dir: c.dir, launch_file: null }),
     }))
     if (items.length) items.push({ divider: true })
@@ -352,9 +358,8 @@ export default function ScanResultModal({ results, onClose, onAdd, title }) {
                       onError={handleImgError} />
                   </>
                 )}
-                {!bannerUrl && (
-                  <IconDeviceGamepad2 size={28} stroke={1.1} style={{ color: 'rgba(255,255,255,0.15)' }} />
-                )}
+                {/* Under the picture, so a cover that can't be found leaves this and not an empty block */}
+                <IconDeviceGamepad2 size={28} stroke={1.1} style={{ color: 'rgba(255,255,255,0.15)' }} />
 
                 {/* Checkbox overlay */}
                 {v.canTick ? (
@@ -363,9 +368,9 @@ export default function ScanResultModal({ results, onClose, onAdd, title }) {
                   </div>
                 ) : null}
 
-                {/* Type badge */}
-                <div className={s.typeBadge}
-                  style={{ color: ts.color, background: ts.bg, borderColor: ts.border }}
+                {/* Type badge. The chip below takes its place on a game KoZo already has. */}
+                {!v.lib && <div className={s.typeBadge}
+                  style={{ color: ts.color }}
                   onClick={e => {
                     e.stopPropagation()
                     if (!editable) return
@@ -380,7 +385,7 @@ export default function ScanResultModal({ results, onClose, onAdd, title }) {
                   title={!editable ? undefined : 'Click to change type'}
                 >
                   {typeLabel(type)}
-                </div>
+                </div>}
 
                 {r.isInstalled && editable && (
                   <div className={s.installedTag}>Installed</div>
@@ -402,6 +407,7 @@ export default function ScanResultModal({ results, onClose, onAdd, title }) {
                 <input
                   className={s.nameInput}
                   value={v.lib?.name && !isNew ? v.lib.name : name}
+                  title={v.lib?.name && !isNew ? v.lib.name : name}
                   onChange={e => { e.stopPropagation(); setNameEdits(p => ({ ...p, [key]: e.target.value })) }}
                   onClick={e => e.stopPropagation()}
                   disabled={!editable}
@@ -413,8 +419,8 @@ export default function ScanResultModal({ results, onClose, onAdd, title }) {
                   <ul className={s.changes} data-scan-changes>
                     {c.restore && <li>Back in your Library</li>}
                     {c.installed && <li>Installed again</li>}
-                    {c.folder && <li title={`${c.folder.from || 'No folder'} to ${c.folder.to}`}>Folder: {lastTwo(c.folder.to)}</li>}
-                    {c.exe && <li title={c.exe.dir}>Game file: {c.exe.to}{c.exe.from ? ` (was ${c.exe.from})` : ''}</li>}
+                    {c.folder && <li title={`${c.folder.from || 'No folder'} to ${c.folder.to}`}><span className={s.changesLabel}>Folder</span>{lastTwo(c.folder.to)}</li>}
+                    {c.exe && <li title={c.exe.dir}><span className={s.changesLabel}>Game file</span>{c.exe.to}{c.exe.from ? `, was ${c.exe.from}` : ''}</li>}
                   </ul>
                 )}
                 {r.fixed && !done.has(key) && (
@@ -448,11 +454,11 @@ export default function ScanResultModal({ results, onClose, onAdd, title }) {
                 {exeEdits[key]?.launch_file && (
                   <div className={s.exeLine}><span>Starts with {String(exeEdits[key].launch_file).split(/[\\/]/).pop()}</span></div>
                 )}
-                <div className={s.metaLine}>
+                {(r.playtime > 0 || r.steam_app_id || (!r.isInstalled && r.detected_type === 'Steam')) && <div className={s.metaLine}>
                   {r.playtime > 0 && <span>{Math.round(r.playtime / 60)}h</span>}
                   {r.steam_app_id && <span>#{r.steam_app_id}</span>}
                   {!r.isInstalled && r.detected_type === 'Steam' && <span style={{ color: 'var(--text-muted)' }}>not installed</span>}
-                </div>
+                </div>}
               </div>
             </div>
           )

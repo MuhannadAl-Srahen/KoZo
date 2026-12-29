@@ -74,6 +74,7 @@ const GAME_INDICATORS = new Set([
   'physx', 'fmod',
 ])
 
+const isLauncherExe = (name) => /launcher[-_. 0-9]*\.exe$/i.test(String(name || ''))
 function isGameExe(name) {
   return name.toLowerCase().endsWith('.exe') && !NOT_GAME_EXES.has(name.toLowerCase())
 }
@@ -257,6 +258,19 @@ function steamNameFor(folderName, steamName) {
   return String(steamName).trim()
 }
 
+// Pure: a no-launcher game's Steam id came from its emulator's settings, and Steam's name for that id
+// is another game's. A download can carry one (a small game whose steam_emu.ini held the id of
+// a strategy game came in with that game's cover). Only when the game file goes by the folder's name
+// and not by Steam's, and the folder isn't a short codename ("P3R", "BBQ"), whose id is right.
+function isOtherGamesId(g, steamName) {
+  if (!g || !steamName || g.detected_type !== 'Cracked' || !g.steam_app_id) return false
+  const { nameWords } = require('./steamGridDb')
+  const folder = nameWords(g.name), steam = new Set(nameWords(steamName))
+  if (folder.length < 2 || !steam.size || folder.some(w => w.length > 2 && steam.has(w))) return false
+  if (alnum(steamName).includes(alnum(g.name)) || alnum(g.name).includes(alnum(steamName))) return false
+  return namesTheGame(g.exe_name, g.name) && !namesTheGame(g.exe_name, steamName)
+}
+
 // The app id and Steam's own name for a game in a Steam library, from its appmanifest. The folder
 // name isn't the game's: EA installs Need for Speed Unbound to "Excalibur", and KoZo called it that.
 function lookupAcf(gamePath) {
@@ -344,6 +358,7 @@ const HELPER_EXE_RE = new RegExp([
   '[-_. ](installer|setup)[-_. 0-9]*\\.exe$',          // CnCNet5_YR_Installer.exe
   '(^|[-_. ])(map|level|world)[-_. ]?(editor|edit|builder)[-_. 0-9]*\\.exe$',   // WorldBuilder.exe
   '(^|[-_. ])editor[-_. 0-9]*\\.exe$|modkit|modtools',
+  'patcher[-_. 0-9]*\\.exe$|mod[-_. ]?(manager|organi[sz]er|installer)|quicksfv|^node\\.exe$',   // PeacockPatcher.exe, Mod Manager.exe, a repack's checksum tool
   'resolution[-_. 0-9]*\\.exe$',                       // YuriScreenResolution.exe
   '^(7z|7za|7zr|8za)([-_. ]?v?[0-9.]*)?\\.exe$',      // archivers shipped beside a game: 8za_v2.exe
 ].join('|'), 'i')
@@ -480,6 +495,23 @@ function gameBearingChildCount(dir, cap = 2) {
   return n
 }
 
+// Is `dir` itself one game, whatever else sits in it? Its own game file is right there, or in one of a
+// game's own folders (Retail, Bin\x64). A game with mod tools in it has several folders with programs:
+// the maker's HITMAN (Retail\HITMAN3.exe beside Peacock and Simple Mod Framework) was taken for a
+// library of games, so every tool came out as a game and the game itself was never seen.
+const GAME_FILE_FOLDERS = new Set(['binaries', 'bin', 'win64', 'win32', 'x64', 'x86', 'retail', 'shipping'])
+function holdsItsOwnGame(dir) {
+  const search = (d, depth) => {
+    let entries
+    try { entries = fs.readdirSync(d, { withFileTypes: true }) } catch { return false }
+    for (const e of entries) {
+      if (e.isFile() && isGameExe(e.name) && !isHelperExe(e.name) && looksLikeGame(path.join(d, e.name))) return true
+    }
+    return depth < 2 && entries.some(e => e.isDirectory() && GAME_FILE_FOLDERS.has(e.name.toLowerCase()) && search(path.join(d, e.name), depth + 1))
+  }
+  return search(dir, 0)
+}
+
 // A game folder sitting directly inside a store's game root
 // (…\steamapps\common\<game>, …\Epic Games\<game>, …\XboxGames\<game>). Such a
 // folder IS the game — we must never split its internal subfolders (Binaries,
@@ -499,6 +531,8 @@ function hasNonGameIndicator(gamePath) {
   let entries
   try { entries = fs.readdirSync(gamePath, { withFileTypes: true }) } catch { return false }
   const lower = new Set(entries.filter(e => !e.isDirectory()).map(e => e.name.toLowerCase()))
+  // RPG Maker MV and MZ games ship with NW.js, whose package.json sits beside the game file.
+  if (lower.has('nw.dll')) lower.delete('package.json')
   for (const ni of NON_GAME_INDICATORS) if (lower.has(ni.toLowerCase())) return true
   return false
 }
@@ -554,16 +588,22 @@ function buildEntry(gamePath, lenient) {
     return { name, exe_name: null, install_path: gamePath, detected_type: type, steam_app_id: appid, is_cracked: 1, no_game_file: true,
       game_root: gamePath, exe_choices: exeChoices(exes, null, gamePath) }
   }
-  const usable = real.length ? real : exes
+  const outsideMods = real.filter(e => !inModFolder(e, gamePath))
+  const usable = outsideMods.length ? outsideMods : real.length ? real : exes
   for (const e of usable) e.looksGame = looksLikeGame(path.join(e.dir, e.name))
   const isSure = (e) => e.looksGame || namesTheGame(e.name, folderName) || (acf?.name && namesTheGame(e.name, acf.name)) || /-shipping\.exe$/i.test(e.name)
 
+  // KoZo counts time by this file's name, and a launcher closes once the game is up: HITMAN's
+  // Launcher.exe sits in its folder and the game is Retail\HITMAN3.exe. Only without another file
+  // that is surely the game does a launcher count.
+  const noLauncher = usable.filter(e => !isLauncherExe(e.name))
+  const starts = noLauncher.some(isSure) ? noLauncher : usable
   // A file directly in the game folder is the real start, unless only a file further in
   // shows any sign of being the game.
-  const directExes = usable.filter(e => e.dir === gamePath)
+  const directExes = starts.filter(e => e.dir === gamePath)
   const pool = directExes.some(isSure) ? directExes
-    : usable.some(isSure) ? usable.filter(isSure)
-    : directExes.length ? directExes : usable
+    : starts.some(isSure) ? starts.filter(isSure)
+    : directExes.length ? directExes : starts
   const bestName = pickBestExe(pool, folderName, acf?.name)
   const bestExe  = pool.find(e => e.name === bestName) || pool[0]
   if (!appid && bestExe?.dir) appid = detectSteamAppId(gamePath, bestExe.dir)
@@ -589,8 +629,14 @@ function buildEntry(gamePath, lenient) {
   }
 }
 
+// Folders of mod and helper tools inside a game: HITMAN's "Simple Mod Framework\Third-Party" holds ten.
+const MOD_FOLDER_RE = /(^|[\\/])(third[-_ ]?party|mods?|mod[-_ ]?tools?|[^\\/]*\bmod[-_ ]?(framework|manager|loader|organi[sz]er)[^\\/]*)([\\/]|$)/i
+const inModFolder = (e, gamePath) => MOD_FOLDER_RE.test(path.relative(gamePath, e.dir))
+
 // The files a user may choose from: the scan's pick first, then files that look like the
-// game, then the rest by size, tools last (marked). At most 12.
+// game, then those in the game's own folder, then the rest by size, tools last (marked). At most 12.
+// When the pick is surely the game, mod folders are left out: the menu for HITMAN was ten mod
+// tools. Browse still reaches every file.
 function exeChoices(exes, best, gamePath) {
   const seen = new Set()
   const list = []
@@ -605,7 +651,9 @@ function exeChoices(exes, best, gamePath) {
       pick: !!best && e.name === best.name && e.dir === best.dir,
     })
   }
-  list.sort((a, b) => (b.pick - a.pick) || (a.tool - b.tool) || (b.sure - a.sure) || (b.size - a.size))
+  const sure = list.some(c => c.pick && c.sure)
+  if (sure) list.splice(0, list.length, ...list.filter(c => c.pick || !inModFolder(c, gamePath)))
+  list.sort((a, b) => (b.pick - a.pick) || (a.tool - b.tool) || (b.sure - a.sure) || (!a.rel === !b.rel ? 0 : a.rel ? 1 : -1) || (b.size - a.size))
   return list.slice(0, 12).map(({ pick, ...c }) => c)
 }
 
@@ -634,7 +682,7 @@ function scanFolder(folderPath) {
       // descended into any launcher — so it found none of their games. `walk`
       // still refuses to import a container folder itself, which is the part
       // SKIP_FOLDERS was protecting.
-      if (!CONTAINER_NAMES.has(lower) && (SKIP_FOLDERS.has(lower) || STRUCT_FOLDERS.has(lower))) continue
+      if (!CONTAINER_NAMES.has(lower) && (SKIP_FOLDERS.has(lower) || STRUCT_FOLDERS.has(lower) || INSTALLER_FOLDER_RE.test(lower))) continue
       walk(path.join(dir, ent.name), depth + 1)
     }
   }
@@ -655,7 +703,7 @@ function scanFolder(folderPath) {
     if (isStoreGameDir(dir)) { push(buildEntry(dir, true)); return }
 
     // 3) Structurally a library of ≥2 separate games → recurse.
-    if (gameBearingChildCount(dir, 2) >= 2) { descend(dir, depth); return }
+    if (gameBearingChildCount(dir, 2) >= 2 && !holdsItsOwnGame(dir)) { descend(dir, depth); return }
 
     // 4) Single-game candidate.
     const entry = buildEntry(dir, depth === 0)
@@ -696,4 +744,4 @@ function getDefaultScanPaths() {
   return [...new Set(found)]
 }
 
-module.exports = { collectExesAsync, detectSteamAppId, steamNameFor, scanFolder, getDefaultScanPaths, pickBestExe, isGameExe, isHelperExe, isLauncherApp, isJunkFolder, cleanGameName, tidyFolderName, collectExes, sameGameFolder, namesTheGame, exeChoices }
+module.exports = { isLauncherExe, isOtherGamesId, collectExesAsync, detectSteamAppId, steamNameFor, scanFolder, getDefaultScanPaths, pickBestExe, isGameExe, isHelperExe, isLauncherApp, isJunkFolder, cleanGameName, tidyFolderName, collectExes, sameGameFolder, namesTheGame, exeChoices }

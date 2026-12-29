@@ -440,12 +440,10 @@ function applyAlerts(alerts) {
   }
   if (fire.length) {
     const games = fire.map(a => ({ name: a.name, artUrl: a.portrait || a.header, priceText: a.price?.finalText || null, targetText: a.targetText }))
-    const one = games.length === 1 ? games[0] : null
     require('./notifications').notify({
       kind: 'price',
-      title: one ? `${one.name} is at your price` : `${games.length} games reached your price`,
-      body: one ? (one.priceText ? `Now ${one.priceText} on Steam. Your alert was ${one.targetText}.` : 'See it under Discounts.') : listNames(games),
-      artUrl: games[0].artUrl, open: '/deals?tab=mine',
+      title: `${listNames(games)} at your price`,
+      open: '/deals?tab=mine',
       overlay: (extra) => require('../overlayWindow').sendPriceFlash({ games, ...extra }),
     }).catch(e => logger.warn('deals: price notice failed', { message: e.message }))
   }
@@ -505,7 +503,7 @@ function announceSales(yours) {
       const one = lows.length === 1 ? lows[0] : null
       const title = one ? `${one.name} is at its lowest price ever` : `${lows.length} games on your list are at their lowest price ever`
       const body = one ? `${deal(one)} on Steam.` : listNames(lows)
-      n.notify({ kind: 'lowest', title, body, artUrl: art(lows[0]), open: '/deals?tab=mine',
+      n.notify({ kind: 'lowest', title, open: '/deals?tab=mine',
         overlay: n.overlayNotice({ kind: 'lowest', header: 'Lowest price ever', title: one ? one.name : title, body, artUrl: art(lows[0]) }) })
         .catch(() => {})
     }
@@ -514,7 +512,7 @@ function announceSales(yours) {
       const one = sale.length === 1 ? sale[0] : null
       const title = one ? `${one.name} is on sale` : `${sale.length} games on your list are on sale`
       const body = one ? `${deal(one)} on Steam.` : listNames(sale)
-      n.notify({ kind: 'sale', title, body, artUrl: art(sale[0]), open: '/deals?tab=mine',
+      n.notify({ kind: 'sale', title, open: '/deals?tab=mine',
         overlay: n.overlayNotice({ kind: 'sale', header: 'On sale', title: one ? one.name : title, body, artUrl: art(sale[0]) }) })
         .catch(() => {})
     }
